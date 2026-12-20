@@ -16,6 +16,7 @@ import (
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/candidates"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/tuner"
 )
 
@@ -54,6 +55,9 @@ type Config struct {
 	Audit  func(ctx context.Context, action string, details map[string]any)
 	Now    func() time.Time
 	Logger *slog.Logger
+	// RealMoney reports whether orders use real money; if so every
+	// promotion needs a person's approval (optional; nil = never).
+	RealMoney func() bool
 }
 
 // Autopilot is the promotion engine.
@@ -88,7 +92,9 @@ func New(ctx context.Context, cfg Config) (*Autopilot, error) {
 	}
 	if ok {
 		s := DefaultSettings()
-		if err := json.Unmarshal([]byte(raw), &s); err == nil && s.Validate() == nil {
+		err := json.Unmarshal([]byte(raw), &s)
+		normalizeLive(&s)
+		if err == nil && s.Validate() == nil {
 			a.settings = s
 		} else {
 			cfg.Logger.Warn("stored autopilot settings are invalid; using defaults")
@@ -112,6 +118,7 @@ func (a *Autopilot) Settings() Settings {
 
 // SetSettings validates and stores new settings.
 func (a *Autopilot) SetSettings(ctx context.Context, s Settings) (Settings, error) {
+	normalizeLive(&s)
 	if err := s.Validate(); err != nil {
 		return Settings{}, err
 	}
@@ -248,6 +255,7 @@ var errSkip = errors.New("skipped")
 // evaluate does the work of a cycle.
 func (a *Autopilot) evaluate(ctx context.Context, run *Run, log *slog.Logger) error {
 	s := a.Settings()
+	a.expireProposals(ctx)
 	// Monitoring first: a promotion under watch may need a rollback.
 	a.setStep("checking the last promotion")
 	if err := a.Monitor(ctx); err != nil {
@@ -300,6 +308,8 @@ func (a *Autopilot) evaluate(ctx context.Context, run *Run, log *slog.Logger) er
 			sc.Status, sc.Reasons = "rejected", []string{"no evaluator handles this candidate"}
 		} else if err := ev.Check(ctx, c, s.Step()); err != nil {
 			sc.Status, sc.Reasons = "rejected", splitErr(err)
+		} else if err := a.checkDrift(ctx, s, c); err != nil {
+			sc.Status, sc.Reasons = "rejected", []string{err.Error()}
 		} else {
 			a.setStep(fmt.Sprintf("candidate %d of %d · in-sample", i+1, len(cands)))
 			m, err := ev.Evaluate(ctx, c, split.in())
@@ -335,13 +345,28 @@ func (a *Autopilot) evaluate(ctx context.Context, run *Run, log *slog.Logger) er
 		run.Candidates[i].Rank = rank + 1
 	}
 
-	// Out-of-sample: in-sample leaders that passed the screen, in order.
+	// Out-of-sample: in-sample leaders that passed the screen, in order,
+	// within the holdout budget.
+	hold, err := a.holdout(ctx, split)
+	if err != nil {
+		return err
+	}
 	var winner = -1
 	finalists := 0
+	blockBase := map[string]money.Cents{}
 	for _, i := range evaluated {
 		sc := &run.Candidates[i]
 		if sc.Status != "eligible" || finalists >= oosFinalists {
 			continue
+		}
+		if hold.Peeks >= s.HoldoutBudget {
+			sc.Status, sc.Reasons = "not_applied", []string{fmt.Sprintf(
+				"holdout budget used: %d out-of-sample replays on the sessions from %s; waiting for newer sessions before testing more", hold.Peeks, hold.OutFrom)}
+			continue
+		}
+		hold.Peeks++
+		if err := a.saveHoldout(ctx, hold); err != nil {
+			return err
 		}
 		finalists++
 		a.setStep(fmt.Sprintf("finalist %d · out-of-sample", finalists))
@@ -356,6 +381,17 @@ func (a *Autopilot) evaluate(ctx context.Context, run *Run, log *slog.Logger) er
 		seg := SegmentOf(m, split.out())
 		sc.Result.OutOfSample = &seg
 		if r := Guard(s, run.Baseline, sc.Result); len(r) > 0 {
+			sc.Status, sc.Reasons = "failed_guardrails", r
+			continue
+		}
+		a.setStep(fmt.Sprintf("finalist %d · consistency blocks", finalists))
+		if r, err := a.consistency(ctx, s, split, a.evaluator(sc.Candidate), sc.Candidate, blockBase); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			sc.Status, sc.Reasons = "failed", []string{err.Error()}
+			continue
+		} else if len(r) > 0 {
 			sc.Status, sc.Reasons = "failed_guardrails", r
 			continue
 		}
@@ -397,6 +433,17 @@ func (a *Autopilot) evaluate(ctx context.Context, run *Run, log *slog.Logger) er
 		sc.Status = "not_applied"
 		sc.Reasons = []string{blocked}
 		run.Outcome = "A candidate passed every guardrail but was not applied: " + blocked
+		return nil
+	}
+	if a.approvalRequired(s) {
+		a.setStep("proposing the winner")
+		id, err := a.propose(ctx, run, sc)
+		if err != nil {
+			return err
+		}
+		sc.Status, sc.Reasons = "proposed", []string{"waiting for approval"}
+		run.ChangeID = id
+		run.Outcome = fmt.Sprintf("Proposed a change to %s from %s (change #%d); it applies only when approved.", sc.Candidate.StrategyID, sc.Candidate.Source, id)
 		return nil
 	}
 	a.setStep("promoting the winner")
@@ -445,7 +492,7 @@ func (a *Autopilot) split(ctx context.Context, s Settings) (*Split, error) {
 	out := max(5, (len(sessions)*s.OOSPct+50)/100)
 	in := len(sessions) - out
 	return &Split{Symbols: symbols, InFrom: sessions[0], InTo: sessions[in-1], OutFrom: sessions[in], OutTo: sessions[len(sessions)-1],
-		InSessions: in, OutSessions: out}, nil
+		InSessions: in, OutSessions: out, OutDates: slices.Clone(sessions[in:]), dates: sessions}, nil
 }
 
 // collect asks every source for candidates. Sources whose name ends in
@@ -570,8 +617,9 @@ func (a *Autopilot) promotionBlocked(ctx context.Context, s Settings) string {
 		if c.Action == ActionPromote && c.Status == StatusMonitoring {
 			return fmt.Sprintf("change #%d is still being monitored", c.ID)
 		}
-		if c.Action == ActionReject {
-			continue
+		if c.Action == ActionReject || (c.Action == ActionPromote && c.Status != StatusMonitoring && c.Status != StatusConfirmed &&
+			c.Status != StatusRolledBack && c.Status != StatusReverted && c.Status != StatusSuperseded) {
+			continue // rejections and proposals never applied do not start a cooldown
 		}
 		if until := c.CreatedAt.Add(time.Duration(s.CooldownHours) * time.Hour); now.Before(until) {
 			return fmt.Sprintf("cooldown after change #%d until %s", c.ID, until.UTC().Format(time.RFC3339))

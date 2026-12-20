@@ -1175,6 +1175,10 @@ components:
         cooldown_hours: { type: integer, minimum: 0, maximum: 720 }
         monitor_sessions: { type: integer, minimum: 1, maximum: 30 }
         rollback_drawdown_mult: { type: number, minimum: 1, maximum: 5 }
+        require_approval: { type: boolean, description: "Winners become proposals that change nothing until approved (always on with real money)" }
+        max_drift_pct: { type: number, minimum: 10, maximum: 100, description: "Max distance of any parameter from its anchor, % of its range" }
+        holdout_budget: { type: integer, minimum: 5, maximum: 500, description: Out-of-sample replays allowed on one holdout before promotions wait for newer sessions }
+        consistency_blocks: { type: integer, minimum: 0, maximum: 5, description: "Holdout blocks; the winner may trail the current settings in at most one (0 = off)" }
     AutopilotChange:
       type: object
       description: One stored decision (promotion, rollback, manual revert or rejection).
@@ -1945,3 +1949,36 @@ paths:
       operationId: getOps
       responses:
         "200": { description: Ops status, content: { application/json: { schema: { $ref: "#/components/schemas/OpsView" } } } }
+  /autopilot/approve/{id}:
+    post:
+      summary: Approve a proposal (approval mode); re-checked against the current settings, then applied and monitored (audited)
+      operationId: approveAutopilotChange
+      security: [{ bearerToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200": { description: The promotion, now monitoring, content: { application/json: { schema: { $ref: "#/components/schemas/AutopilotChange" } } } }
+        "401": { description: Missing or invalid token }
+        "404": { description: Unknown change, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: Not a live proposal (expired, superseded, blocked), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /autopilot/dismiss/{id}:
+    post:
+      summary: Decline a proposal (audited)
+      operationId: dismissAutopilotChange
+      security: [{ bearerToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200": { description: The dismissed proposal, content: { application/json: { schema: { $ref: "#/components/schemas/AutopilotChange" } } } }
+        "401": { description: Missing or invalid token }
+        "404": { description: Unknown change, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: Not a proposal, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /autopilot/reanchor:
+    post:
+      summary: Accept the current strategy settings as the drift anchor (audited)
+      operationId: reanchorAutopilot
+      security: [{ bearerToken: [] }]
+      responses:
+        "200": { description: Autopilot status, content: { application/json: { schema: { type: object } } } }
+        "401": { description: Missing or invalid token }
+

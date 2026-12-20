@@ -192,3 +192,10 @@ AI-designed strategies are declarative RuleSpec JSON over a fixed feature whitel
 - Everything that matters day to day already rolls over per exchange date: daily loss state, trade counts, daily reports, account-level weekly/drawdown limits (D-043). The 30-day final report is generated only when a session ends (on Stop for a continuous one).
 - The 30-day simulation (Phase 8) still uses the configured `SIMULATION_DURATION_DAYS`.
 
+## D-047 Autopilot rules for real money — 2026-12-20
+- **Drift cap:** each parameter stays within `max_drift_pct` (default 50%) of its range from an anchor, however many 25% steps it takes. The anchor is the strategy's parameters when the autopilot first saw it, or whatever a person last accepted (`POST /autopilot/reanchor`).
+- **Holdout budget:** every out-of-sample replay "peeks" at the held-out sessions; after `holdout_budget` (default 40) peeks on one holdout, finalists are marked `not_applied` until the holdout has rolled forward by a fifth of its length. This limits winners found by repeated testing on the same data.
+- **Consistency:** the holdout is cut into `consistency_blocks` (default 3) blocks; a winner may trail the current settings in at most one.
+- **Approval:** with `require_approval`, or whenever real money is at stake (`LIVE_TRADING_ENABLED`, which cannot be on today), a winner becomes a proposal (`action=promote, status=proposed`) that changes nothing until approved (`POST /autopilot/approve/{id}`; re-checked against the current settings, then monitored) or dismissed; proposals expire after 72 hours and a newer one replaces an older one. Unapplied proposals do not start a cooldown.
+- For the future live phase: a change should run its monitoring period on paper or simulation before it is proposed for the live account. That is part of the live-trading build (needs Jason's authorization, D-018).
+

@@ -146,6 +146,10 @@ type Split struct {
 	OutTo       string   `json:"out_to"`
 	InSessions  int      `json:"in_sessions"`
 	OutSessions int      `json:"out_sessions"`
+	// OutDates are the held-out sessions (consistency blocks); dates is
+	// every session in the split (holdout budget). Not stored.
+	OutDates []string `json:"-"`
+	dates    []string
 }
 
 func (s Split) in() Window  { return Window{Symbols: s.Symbols, From: s.InFrom, To: s.InTo} }
@@ -277,13 +281,27 @@ type Settings struct {
 	// RollbackDrawdownMult: roll back when the live drawdown exceeds this
 	// multiple of the backtest's out-of-sample drawdown.
 	RollbackDrawdownMult float64 `json:"rollback_drawdown_mult"`
+	// Real-money rules (live.go, D-047).
+	// RequireApproval stores winners as proposals that a person approves.
+	// Always in force when real money is at stake.
+	RequireApproval bool `json:"require_approval"`
+	// MaxDriftPct caps each parameter's distance from its anchor (% of
+	// its range), however many steps it takes.
+	MaxDriftPct float64 `json:"max_drift_pct"`
+	// HoldoutBudget is how many out-of-sample replays one holdout allows
+	// before promotions wait for it to roll forward.
+	HoldoutBudget int `json:"holdout_budget"`
+	// ConsistencyBlocks cuts the holdout into blocks; the winner may trail
+	// the current settings in at most one (0 = off).
+	ConsistencyBlocks int `json:"consistency_blocks"`
 }
 
 // DefaultSettings: on (Jason wants autonomy), nightly and weekly.
 func DefaultSettings() Settings {
 	return Settings{Enabled: true, Nightly: true, Weekly: true, UseAI: true, NightlyCandidates: 8, WeeklyCandidates: 24,
 		OOSPct: 30, MinTrades: 6, MarginPct: 10, MarginCents: 200, MaxDrawdownWorsenPct: 10, MaxStepPct: 25,
-		CooldownHours: 72, MonitorSessions: 5, RollbackDrawdownMult: 1.5}
+		CooldownHours: 72, MonitorSessions: 5, RollbackDrawdownMult: 1.5,
+		MaxDriftPct: 50, HoldoutBudget: 40, ConsistencyBlocks: 3}
 }
 
 // Validate keeps every knob inside hard bounds.
@@ -305,6 +323,7 @@ func (s Settings) Validate() error {
 	rng("cooldown_hours", float64(s.CooldownHours), 0, 720)
 	rng("monitor_sessions", float64(s.MonitorSessions), 1, 30)
 	rng("rollback_drawdown_mult", s.RollbackDrawdownMult, 1, 5)
+	errs = append(errs, s.validateLive()...)
 	if len(s.PausedReason) > 300 {
 		errs = append(errs, errors.New("paused_reason is too long"))
 	}

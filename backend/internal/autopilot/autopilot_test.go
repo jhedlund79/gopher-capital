@@ -123,6 +123,9 @@ type fakeEval struct {
 	applied  []string
 	restored int
 	evals    map[string]int
+	// blockResult, when set, overrides results for other windows
+	// (consistency blocks); ok=false falls back to the normal result.
+	blockResult func(w Window) (backtest.Metrics, bool)
 }
 
 func (f *fakeEval) Handles(c candidates.Candidate) bool { return c.Kind == candidates.KindParams }
@@ -139,6 +142,11 @@ func (f *fakeEval) Evaluate(_ context.Context, c candidates.Candidate, w Window)
 	r, ok := f.results[c.ID]
 	if !ok {
 		return backtest.Metrics{}, errors.New("replay failed")
+	}
+	if f.blockResult != nil {
+		if m, ok := f.blockResult(w); ok {
+			return m, nil
+		}
 	}
 	if w.From == "2026-01-02" {
 		return r.in, nil
@@ -245,6 +253,9 @@ func newRig(t *testing.T, results map[string]res, cands ...candidates.Candidate)
 	r.ap = ap
 	return r
 }
+
+// lastSplitOut is the out-of-sample start of the 100-session test history.
+func (r *rig) lastSplitOut() string { return sessions(100)[70] }
 
 func (r *rig) run(t *testing.T) Run {
 	t.Helper()

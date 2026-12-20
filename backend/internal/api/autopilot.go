@@ -21,6 +21,9 @@ type AutopilotService interface {
 	Revert(ctx context.Context, id int64, actor string) (autopilot.Change, error)
 	Settings() autopilot.Settings
 	SetSettings(ctx context.Context, s autopilot.Settings) (autopilot.Settings, error)
+	Approve(ctx context.Context, id int64, actor string) (autopilot.Change, error)
+	Dismiss(ctx context.Context, id int64, actor string) (autopilot.Change, error)
+	Reanchor(ctx context.Context, strategyIDs []string) error
 }
 
 // AutopilotOptions configures the /api/v1/autopilot endpoints.
@@ -42,6 +45,9 @@ func (s *server) registerAutopilot(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/autopilot/cancel", s.autopilotCancel)
 	mux.HandleFunc("POST /api/v1/autopilot/revert/{id}", s.autopilotRevert)
 	mux.HandleFunc("PUT /api/v1/autopilot/settings", s.autopilotSettings)
+	mux.HandleFunc("POST /api/v1/autopilot/approve/{id}", s.autopilotDecide(true))
+	mux.HandleFunc("POST /api/v1/autopilot/dismiss/{id}", s.autopilotDecide(false))
+	mux.HandleFunc("POST /api/v1/autopilot/reanchor", s.autopilotReanchor)
 }
 
 func (s *server) autopilotStatus(w http.ResponseWriter, r *http.Request) {
@@ -197,4 +203,50 @@ func (s *server) autopilotSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, "autopilot", action, map[string]any{"reason": "changed from the dashboard", "before": before, "after": saved})
 	writeJSON(w, http.StatusOK, saved)
+}
+
+// autopilotDecide approves or dismisses a proposal (approval mode).
+func (s *server) autopilotDecide(approve bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id < 1 {
+			writeError(w, http.StatusBadRequest, "invalid change id")
+			return
+		}
+		do, verb := s.o.Autopilot.Service.Dismiss, "dismiss"
+		if approve {
+			do, verb = s.o.Autopilot.Service.Approve, "approve"
+		}
+		ch, err := do(r.Context(), id, "user")
+		switch {
+		case errors.Is(err, autopilot.ErrNotFound):
+			writeError(w, http.StatusNotFound, "autopilot change not found")
+			return
+		case err != nil:
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+		s.audit(r, "autopilot", verb, map[string]any{"change_id": id})
+		writeJSON(w, http.StatusOK, ch)
+	}
+}
+
+// autopilotReanchor accepts the current strategy settings as the drift anchor.
+func (s *server) autopilotReanchor(w http.ResponseWriter, r *http.Request) {
+	st, err := s.o.Autopilot.Service.Status(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not read the autopilot status")
+		return
+	}
+	ids := make([]string, 0, len(st.Bounds))
+	for id := range st.Bounds {
+		ids = append(ids, id)
+	}
+	if err := s.o.Autopilot.Service.Reanchor(r.Context(), ids); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.audit(r, "autopilot", "reanchor", map[string]any{"strategies": ids})
+	st, _ = s.o.Autopilot.Service.Status(r.Context())
+	writeJSON(w, http.StatusOK, st)
 }
