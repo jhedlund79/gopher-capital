@@ -4,6 +4,7 @@ import { presetFixture } from './presetMocks'
 import { marketContextFixture } from './marketContextMocks'
 import { liveFixture, mockLiveEvents } from './liveMocks'
 import { productFixture } from './productMocks'
+import { safeguardsFixture } from './safeguardsMocks'
 import { setupStatus } from './setupMocks'
 import { backtestList, backtestResult, events, fills, orders, simView, trades } from '../src/test/fixtures'
 
@@ -99,6 +100,8 @@ export async function mockApi(page: Page, opts: { autoToken?: boolean } = {}) {
     if (mctx !== undefined) return json(mctx)
     const live = liveFixture(p)
     if (live !== undefined) return json(live)
+    const guards = safeguardsFixture(p)
+    if (guards !== undefined) return json(guards)
     const product = productFixture(p, url)
     if (product !== undefined) return json(product)
     switch (true) {

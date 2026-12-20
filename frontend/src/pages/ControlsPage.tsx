@@ -1,5 +1,9 @@
+import { KillSwitchPanel, brokerLabel, useSafeguards } from '@/components/SafeguardsCard'
 import { SimControls } from '@/components/SimControls'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Skeleton } from '@/components/ui/skeleton'
+import { useApiToken } from '@/lib/token'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { PollView } from '@/components/LoadState'
 import { usePolling } from '@/hooks/usePolling'
 import { usd } from '@/lib/format'
@@ -54,6 +58,28 @@ function Execution({ v }: { v: SimulationView }) {
   )
 }
 
+/** The global kill switch, next to the simulation controls. */
+function KillSwitchCard() {
+  const [view, error, reload] = useSafeguards()
+  const [token] = useApiToken()
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Kill switch</CardTitle>
+        <CardDescription>Blocks every new entry, across restarts, until released. Details and pre-trade checks are in Settings → Safeguards.</CardDescription>
+        {view && (
+          <CardAction>
+            <Badge variant="outline" className="font-mono text-[11px] tracking-wider">{brokerLabel(view.broker).toUpperCase()}</Badge>
+          </CardAction>
+        )}
+      </CardHeader>
+      <CardContent>
+        {view ? <KillSwitchPanel view={view} token={token} onChange={reload} /> : error ? <p className="text-sm">{error}</p> : <Skeleton className="h-20 w-full" />}
+      </CardContent>
+    </Card>
+  )
+}
+
 export function ControlsPage() {
   const sim = usePolling(getSimulation, 5_000)
   const v = sim.kind === 'ready' ? sim.data : undefined
@@ -61,6 +87,9 @@ export function ControlsPage() {
     <div className="grid items-start gap-6 lg:grid-cols-2">
       <div className="lg:col-span-2">
         <SimControls view={v} />
+      </div>
+      <div className="lg:col-span-2">
+        <KillSwitchCard />
       </div>
       <Card>
         <CardHeader>
