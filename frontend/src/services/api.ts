@@ -28,6 +28,8 @@ import type {
   Signal,
   SimulationView,
   Trade,
+  SetupStatus,
+  SyncReport,
 } from '@/types/api'
 
 const BASE = '/api/v1'
@@ -205,3 +207,10 @@ export const sendTestAlert = (token: string) => postJSON<{ alerts: AlertItem[] }
 export const getBackups = (signal?: AbortSignal) => getJSON<{ backups: BackupInfo[] }>('/backups', signal)
 
 export const runBackup = (token: string) => postJSON<{ backup: BackupInfo }>('/backups', token, {})
+
+// --- First-run setup ---
+
+export const getSetupStatus = (signal?: AbortSignal) => getJSON<SetupStatus>('/setup/status', signal)
+
+/** Syncs calendar, bars and quotes for the watchlist (POST /market/sync). */
+export const syncMarketData = (token: string) => postJSON<SyncReport>('/market/sync', token, {})

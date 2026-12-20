@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { SetupCard } from '@/features/setup/SetupWizard'
 import { usePolling } from '@/hooks/usePolling'
 import { ago, human, usd } from '@/lib/format'
 import { browserNotifyEnabled, browserNotifySupported, enableBrowserNotify } from '@/lib/notify'
@@ -402,6 +403,7 @@ export function SettingsPage() {
   if (!view) return <Skeleton className="h-96 w-full" />
   return (
     <div className="space-y-6">
+      <SetupCard />
       {token.kind !== 'auto' && <ApiTokenField state={token} onChange={setToken} />}
       <SymbolsCard view={view} token={token} onSaved={setView} />
       <RiskCard view={view} token={token} onSaved={setView} />

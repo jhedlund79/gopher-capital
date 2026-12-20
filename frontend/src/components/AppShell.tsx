@@ -6,6 +6,7 @@ import { CommandPalette } from '@/components/CommandPalette'
 import { ModeBadge } from '@/components/ModeBadge'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { Badge } from '@/components/ui/badge'
+import { SetupLauncher, SetupWizard } from '@/features/setup/SetupWizard'
 import { Separator } from '@/components/ui/separator'
 import {
   Sidebar,
@@ -130,6 +131,7 @@ export function AppShell({ route, children }: { route: string; children: ReactNo
             <Clock />
           </span>
           <SessionBadge />
+          <SetupLauncher />
           <AlertsBell />
           <ThemeToggle />
         </header>
@@ -138,6 +140,7 @@ export function AppShell({ route, children }: { route: string; children: ReactNo
           {children}
         </div>
       </SidebarInset>
+      <SetupWizard />
     </SidebarProvider>
   )
 }

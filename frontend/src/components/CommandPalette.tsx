@@ -1,4 +1,4 @@
-import { Download, Monitor, Moon, Search, Sun } from 'lucide-react'
+import { Download, Monitor, Moon, Rocket, Search, Sun } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -15,6 +15,7 @@ import {
 import { navigate } from '@/hooks/useHashRoute'
 import { usePolling } from '@/hooks/usePolling'
 import { routeGroups, routes } from '@/lib/routes'
+import { openSetup } from '@/lib/setup'
 import { setTheme } from '@/lib/theme'
 import { exportUrl, getMarketStatus } from '@/services/api'
 
@@ -115,6 +116,9 @@ export function CommandPalette() {
           )}
           <CommandSeparator />
           <CommandGroup heading="Commands">
+            <CommandItem value="setup checklist first run wizard install keys ollama" onSelect={() => run(openSetup)}>
+              <Rocket /> Open setup checklist
+            </CommandItem>
             <CommandItem value="theme light" onSelect={() => run(() => setTheme('light'))}>
               <Sun /> Light theme
             </CommandItem>
