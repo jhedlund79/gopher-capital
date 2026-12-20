@@ -102,6 +102,22 @@ type Config struct {
 	// dashboard (frontend/dist) on the same address: single-process
 	// production mode used by the launchd agent. "" serves the API only.
 	FrontendDir string
+
+	// Unattended operation (dead-man's switch, phone kill switch).
+	// HeartbeatURL is pinged every HeartbeatInterval seconds while the app
+	// is healthy (healthchecks.io style). HeartbeatFailURL, if set, is
+	// pinged while unhealthy; otherwise pings stop so the service alerts.
+	HeartbeatURL      string
+	HeartbeatFailURL  string
+	HeartbeatInterval int
+	// RemoteKill* let a message on a private ntfy topic ENGAGE the kill
+	// switch from a phone ("kill <secret>" or "flatten <secret>"). It can
+	// never release it.
+	RemoteKillServer string
+	RemoteKillTopic  string
+	RemoteKillSecret string
+	// MinFreeDiskMB: below this, the self-check reports a problem.
+	MinFreeDiskMB int
 }
 
 // RiskLimits converts the configured limits to risk.Limits.
@@ -260,6 +276,13 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		ScreenerEnabled:           atob("SCREENER_ENABLED", "true"),
 		ScreenerMaxPicks:          atoi("SCREENER_MAX_PICKS", "10"),
 		FrontendDir:               get("FRONTEND_DIR", ""),
+		HeartbeatURL:              get("HEARTBEAT_URL", ""),
+		HeartbeatFailURL:          get("HEARTBEAT_FAIL_URL", ""),
+		HeartbeatInterval:         atoi("HEARTBEAT_INTERVAL_SECONDS", "60"),
+		RemoteKillServer:          strings.TrimRight(get("REMOTE_KILL_NTFY_SERVER", "https://ntfy.sh"), "/"),
+		RemoteKillTopic:           get("REMOTE_KILL_TOPIC", ""),
+		RemoteKillSecret:          get("REMOTE_KILL_SECRET", ""),
+		MinFreeDiskMB:             atoi("MIN_FREE_DISK_MB", "2048"),
 	}
 
 	// Without a model, AI is off by default; with one, it gates entries.
@@ -383,6 +406,7 @@ func (c Config) validate() []error {
 	if c.ScreenerMaxPicks < 0 || c.ScreenerMaxPicks > 25 {
 		errs = append(errs, errors.New("SCREENER_MAX_PICKS must be between 0 and 25"))
 	}
+	errs = append(errs, c.validateOps()...)
 	if c.MarketSyncInterval < 15 {
 		errs = append(errs, errors.New("MARKET_SYNC_INTERVAL_SECONDS must be at least 15"))
 	}
@@ -447,4 +471,47 @@ func checkURL(key, raw string) error {
 		}
 	}
 	return fmt.Errorf("%s must use https (http is allowed only for localhost), got %q", key, raw)
+}
+
+var remoteTopicRE = regexp.MustCompile(`^[A-Za-z0-9_-]{16,64}$`)
+
+// validateOps checks the unattended-operation settings.
+func (c Config) validateOps() []error {
+	var errs []error
+	if c.HeartbeatURL != "" {
+		if err := checkURL("HEARTBEAT_URL", c.HeartbeatURL); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if c.HeartbeatFailURL != "" {
+		if c.HeartbeatURL == "" {
+			errs = append(errs, errors.New("HEARTBEAT_FAIL_URL needs HEARTBEAT_URL"))
+		} else if err := checkURL("HEARTBEAT_FAIL_URL", c.HeartbeatFailURL); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if c.HeartbeatInterval < 15 || c.HeartbeatInterval > 3600 {
+		errs = append(errs, errors.New("HEARTBEAT_INTERVAL_SECONDS must be between 15 and 3600"))
+	}
+	if (c.RemoteKillTopic == "") != (c.RemoteKillSecret == "") {
+		errs = append(errs, errors.New("REMOTE_KILL_TOPIC and REMOTE_KILL_SECRET must be set together"))
+	}
+	if c.RemoteKillTopic != "" {
+		if !remoteTopicRE.MatchString(c.RemoteKillTopic) {
+			errs = append(errs, errors.New("REMOTE_KILL_TOPIC must be 16-64 letters, digits, - or _ (it is public on ntfy.sh, so make it hard to guess)"))
+		}
+		if len(c.RemoteKillSecret) < 12 || strings.ContainsAny(c.RemoteKillSecret, " \t\n") {
+			errs = append(errs, errors.New("REMOTE_KILL_SECRET must be at least 12 characters with no spaces"))
+		}
+		if c.RemoteKillTopic == c.AlertsNtfyTopic {
+			errs = append(errs, errors.New("REMOTE_KILL_TOPIC must differ from ALERTS_NTFY_TOPIC"))
+		}
+		if err := checkURL("REMOTE_KILL_NTFY_SERVER", c.RemoteKillServer); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if c.MinFreeDiskMB < 0 {
+		errs = append(errs, errors.New("MIN_FREE_DISK_MB must not be negative"))
+	}
+	return errs
 }

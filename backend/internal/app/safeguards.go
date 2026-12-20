@@ -62,6 +62,22 @@ func (a *App) buildSafeguards(ctx context.Context) error {
 			LiveTradingEnabled: a.cfg.LiveTradingEnabled, APITokenSet: a.cfg.APIToken != "",
 			Loopback: a.cfg.Host == "localhost" || (host != nil && host.IsLoopback()), BackupsEnabled: a.cfg.BackupDir != ""},
 		Now: a.market.Now,
+		Loss: safeguards.LossDeps{
+			Equity: a.engine.Equity,
+			EquitySince: func(ctx context.Context, acct string, since time.Time) ([]safeguards.EquityPoint, error) {
+				snaps, err := sims.Snapshots(ctx, acct, since, 5000)
+				if err != nil {
+					return nil, err
+				}
+				out := make([]safeguards.EquityPoint, 0, len(snaps))
+				for _, s := range snaps {
+					out = append(out, safeguards.EquityPoint{At: s.TakenAt, Equity: s.Equity})
+				}
+				return out, nil
+			},
+			OrdersSince: sims.CountOrdersSince,
+			DayStart:    simulation.ExchangeDayStart,
+		},
 	}
 	if a.paper != nil {
 		d.Remote = a.paper

@@ -558,6 +558,24 @@ func (e *Engine) enter(ctx context.Context, sig strategy.Signal, aiAllowed bool,
 	return SignalOutcome{Status: "order_submitted", Reason: d.Reason, Order: &o, Decision: &d}
 }
 
+// ExchangeDayStart is midnight New York time for now's exchange date.
+func ExchangeDayStart(now time.Time) time.Time { return exchangeDayStart(now) }
+
+// Equity is the active account's marked equity (ok=false without an
+// active session).
+func (e *Engine) Equity(ctx context.Context) (accountID string, equity money.Cents, ok bool, err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.session == nil {
+		return "", 0, false, nil
+	}
+	v, err := e.value(ctx)
+	if err != nil {
+		return "", 0, false, err
+	}
+	return e.acct, v.Equity, true, nil
+}
+
 // exchangeDayStart is midnight New York time for now's exchange date.
 func exchangeDayStart(now time.Time) time.Time {
 	y, m, d := now.In(market.Exchange).Date()

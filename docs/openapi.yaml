@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MicroTrader AI API
-  version: 0.6.0
+  version: 0.7.0
   description: |
     Local-only API for the MicroTrader AI simulation. Binds to 127.0.0.1 by default.
     State-changing requests (POST, PUT, PATCH, DELETE) require `Authorization: Bearer <API_TOKEN>`;
@@ -979,13 +979,17 @@ components:
         max_quote_age_seconds: { type: integer, description: Older quotes block entries }
         enforce_settlement: { type: boolean, description: "Cash account: today's sale proceeds (T+1) cannot fund buys" }
         flatten_on_kill: { type: boolean, description: Default for closing every position when the kill switch is engaged }
+        max_weekly_loss_pct: { type: number, description: "Engage the kill switch and flatten when equity falls this % below its value 7 days ago (or since re-arming). Default 5" }
+        max_drawdown_pct: { type: number, description: "Engage the kill switch and flatten when equity falls this % below its peak since re-arming. Default 10" }
+        max_entries_per_minute: { type: integer, description: Entries above this rate are blocked. Default 4 }
+        max_orders_per_day: { type: integer, description: "More orders than this in one exchange day engages the kill switch without flattening (runaway breaker). Default 20" }
     KillSwitch:
       type: object
       required: [engaged, flattened]
       properties:
         engaged: { type: boolean }
         reason: { type: string }
-        source: { type: string, enum: [dashboard, cli, api] }
+        source: { type: string, enum: [dashboard, cli, api, phone, loss_limit] }
         flattened: { type: boolean }
         at: { type: string, format: date-time }
     ReconcileState:
@@ -1023,11 +1027,76 @@ components:
             blocked: { type: boolean }
             note: { type: string }
         fetched_at: { type: string, format: date-time }
+    LossState:
+      type: object
+      description: Account-level loss tracking. Releasing the kill switch re-arms it from the equity at that moment.
+      properties:
+        account_id: { type: string }
+        peak_equity_cents: { type: integer }
+        peak_at: { type: string, format: date-time }
+        armed_at: { type: string, format: date-time }
+        halted: { type: boolean }
+        reason: { type: string }
+        halted_at: { type: string, format: date-time }
+        equity_cents: { type: integer }
+        week_start_equity_cents: { type: integer }
+        weekly_loss_pct: { type: number }
+        drawdown_pct: { type: number }
+        orders_today: { type: integer }
+        entries_last_minute: { type: integer }
+        checked_at: { type: string, format: date-time }
+    OpsCheck:
+      type: object
+      required: [name, ok, detail, critical]
+      properties:
+        name: { type: string, description: "clock | disk | sleep | power_restart | slept | ..." }
+        ok: { type: boolean }
+        detail: { type: string }
+        critical: { type: boolean, description: A failing critical check makes the heartbeat report unhealthy }
+    OpsView:
+      type: object
+      description: Unattended-operation health. Never contains the heartbeat URL, ntfy topic or secret.
+      properties:
+        healthy: { type: boolean }
+        problems: { type: array, items: { type: string } }
+        checks: { type: array, items: { $ref: "#/components/schemas/OpsCheck" } }
+        checked_at: { type: string, format: date-time }
+        heartbeat:
+          type: object
+          properties:
+            enabled: { type: boolean }
+            last_ping: { type: string, format: date-time }
+            last_ok: { type: boolean }
+            healthy: { type: boolean }
+            summary: { type: string }
+            error: { type: string }
+            interval_seconds: { type: integer }
+            fail_url_set: { type: boolean }
+        remote_kill:
+          type: object
+          properties:
+            enabled: { type: boolean }
+            connected: { type: boolean }
+            error: { type: string }
+            last_command: { type: string, format: date-time }
+        last_sleep:
+          type: object
+          properties:
+            ended: { type: string, format: date-time }
+            duration_ns: { type: integer }
+        power:
+          type: object
+          properties:
+            system_sleep_minutes: { type: integer, description: "0 = never; -1 = unknown" }
+            autorestart: { type: boolean }
+            known: { type: boolean }
+        caffeinate: { type: boolean, description: Running under caffeinate (launchd agent) }
     SafeguardsView:
       type: object
       properties:
         kill_switch: { $ref: "#/components/schemas/KillSwitch" }
         reconciliation: { $ref: "#/components/schemas/ReconcileState" }
+        loss_limits: { $ref: "#/components/schemas/LossState" }
         config: { $ref: "#/components/schemas/SafeguardConfig" }
         account: { $ref: "#/components/schemas/AccountSnapshot" }
         account_error: { type: string, description: Set when the account could not be read; entries are then blocked (fail closed) }
@@ -1870,3 +1939,9 @@ paths:
         "200": { description: Saved settings, content: { application/json: { schema: { $ref: "#/components/schemas/AutopilotSettings" } } } }
         "400": { description: Invalid or unknown setting, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "401": { description: Missing or invalid token }
+  /ops:
+    get:
+      summary: Unattended-operation health (heartbeat, phone kill switch, clock, disk, sleep and power self-check)
+      operationId: getOps
+      responses:
+        "200": { description: Ops status, content: { application/json: { schema: { $ref: "#/components/schemas/OpsView" } } } }

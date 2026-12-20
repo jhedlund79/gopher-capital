@@ -1,0 +1,39 @@
+# Unattended operation runbook
+
+How MicroTrader AI tells you something is wrong while you are away, and what to do.
+
+## One-time setup
+
+1. `make mac-setup` shows what is not ready; `make mac-setup APPLY=1` turns off system sleep and Power Nap and turns on restart-after-power-failure (asks for your password).
+2. `make install-agents` starts the server at login under `caffeinate` (keeps the Mac awake while it runs) and restarts it if it exits.
+3. Heartbeat (dead-man's switch): create a free check at healthchecks.io (period 1 minute, grace 5 minutes, alerts to your phone), then put its ping URL in `.env` as `HEARTBEAT_URL` and `<ping URL>/fail` as `HEARTBEAT_FAIL_URL`. Restart the server. The dashboard Settings page shows the last ping.
+4. Phone alerts: install the ntfy app, subscribe to a hard-to-guess topic, set `ALERTS_NTFY_TOPIC`.
+5. Phone kill switch: subscribe to a second hard-to-guess topic, set `REMOTE_KILL_TOPIC` and `REMOTE_KILL_SECRET` (12+ characters, no spaces). Test it once in simulation: publish `kill <secret>` to the topic, see the kill switch engage on the dashboard, then release it on the dashboard.
+6. Optional but recommended: a small UPS for the Mac and the router.
+
+## What each alert means
+
+| Alert | Meaning | What to do |
+|---|---|---|
+| Heartbeat check is DOWN (from healthchecks.io) | The app has not pinged for 5+ minutes: crash, Mac asleep, power or internet loss | If you have open positions and the market is open, close them in the Alpaca app (below). Then check the Mac. |
+| Heartbeat reports FAIL | App alive but unhealthy (kill switch, loss halt, reconciliation halt, stale data, low disk, clock off) | Open the dashboard; the Settings > Unattended operation card lists the problems. |
+| Kill switch engaged | Entries blocked (you, the CLI, the phone or an account limit) | Read the reason. Release it on the dashboard only once you understand it. Releasing re-arms the weekly and drawdown limits from today's equity. |
+| Account limit: weekly loss / drawdown | Equity fell past the limit; positions were closed | Review the trades before releasing. |
+| Account limit: orders today exceeds | Possible runaway loop; entries stopped, exits keep working | Check the Activity log; report it before releasing. |
+| The Mac was asleep | Nothing ran for that time; stops were not checked | Fix the power settings (`make mac-setup`). |
+| Reconciliation mismatch | The local book and the broker disagree | Compare positions in the Alpaca dashboard; clear the halt in Settings once they match. |
+
+## If the Mac is unreachable and positions are open
+
+The app cannot help while it is down. Use Alpaca directly:
+
+1. Open the Alpaca app or app.alpaca.markets (paper or live account, whichever is in use).
+2. Positions > Close all positions (or close each one). Orders > Cancel all.
+3. When the Mac is back, the app reconciles at startup. If its book does not match, it pauses the session and shows the mismatch; clear it in Settings once it matches.
+
+## Phone commands (REMOTE_KILL_TOPIC)
+
+- `kill <secret>` or `stop <secret>`: block new entries. Positions keep their stops, targets and end-of-day exits.
+- `flatten <secret>`: block new entries, cancel working orders and close every position at market.
+- There is no remote release or resume, on purpose. Release on the dashboard or with `make kill-switch-release`.
+- Commands sent while the app was down are ignored when it comes back (only new messages count).

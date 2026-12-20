@@ -446,3 +446,16 @@ func (s *SimStore) AllFills(ctx context.Context, accountID string) ([]broker.Fil
 	}
 	return out, nil
 }
+
+// CountOrdersSince counts the account's orders created since t (entries
+// only when entriesOnly), whatever their status: the order-rate breaker
+// counts attempts, not fills.
+func (s *SimStore) CountOrdersSince(ctx context.Context, accountID string, since time.Time, entriesOnly bool) (int, error) {
+	q := `SELECT COUNT(*) FROM orders WHERE account_id = ? AND created_at >= ?`
+	if entriesOnly {
+		q += ` AND intent = 'entry'`
+	}
+	var n int
+	err := s.db.QueryRowContext(ctx, q, accountID, sinceTS(since)).Scan(&n)
+	return n, err
+}

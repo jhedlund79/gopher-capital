@@ -3,6 +3,12 @@
 _Last updated: 2026-12-20_
 
 ## Current phase
+**Production readiness (2026-12-20, Jason: "Do all must have"):** building the 11 must-haves from the readiness review (doc: https://claude.ai/artifact/X5pa5QZDpFCs4xVctdwC2u) on branch `claude/project-thread-u7m99b` (PR 2). Real-money trading stays off: the live broker (must-have 12) needs Jason's separate go-ahead.
+- PR-1 done: dead-man heartbeat (`HEARTBEAT_URL`/`HEARTBEAT_FAIL_URL`) + phone kill switch over a private ntfy topic (`REMOTE_KILL_TOPIC`/`REMOTE_KILL_SECRET`, engage only) in `internal/heartbeat`; GET /api/v1/ops.
+- PR-2 done: unattended Mac: self-check every 5 min (clock vs Alpaca, free disk, pmset sleep/autorestart, caffeinate, sleep detection with alert); launchd agent runs the server under `caffeinate -ism`; `make mac-setup [APPLY=1]`; docs/runbook.md.
+- PR-3 done: account-level limits in safeguards (D-043): weekly loss 5%, drawdown from peak 10% (both engage kill switch + flatten), 4 entries/min (blocks), 20 orders/day (kill switch, no flatten). Releasing the kill switch re-arms from current equity.
+- Next: PR-4 safe upgrades, PR-5 broker-held stops, PR-6 cash/fill reconciliation, PR-7 continuous mode, PR-8 autopilot live rules, PR-9 paper-vs-sim calibration, PR-10/11 account type + live feed settings, then dashboard cards.
+
 **Full-product features (2026-12-20, branch `claude/project-thread-t7s4cn`, merged into u7m99b):** all 21 suggested features plus Jason's later asks are built and merged: performance, journal, reports, activity, settings, alerts, backups/CSV, mode badge, ⌘K, screener (D-034), risk presets + header switch (D-035), deeper backtesting/comparisons, regime filter + news/earnings (D-036), ORB second strategy (D-037), live updates + AI leaderboard (D-038), launchd/setup wizard/PWA (D-039), autopilot (D-040), AI strategy lab (D-041), paper broker + safeguards, off by default (D-042). Built with parallel worker agents in git worktrees, then merged and tested. Tests: Go `go test ./...` pass, Vitest 62/62, typecheck clean. Not yet verified on Jason's Mac: launchd agents, paper broker, screener against live Alpaca screener endpoints.
 
 Phase 7 — Backtesting: **complete** (2026-12-20). Run from the dashboard (Backtesting page) or `make backtest FETCH=1`.

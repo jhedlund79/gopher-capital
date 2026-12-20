@@ -62,6 +62,9 @@ type Options struct {
 	Autopilot *AutopilotOptions
 	// Lab is the AI strategy lab (optional).
 	Lab *LabOptions
+	// Ops, when set, serves GET /api/v1/ops: unattended-operation health
+	// (heartbeat, phone kill switch, self-check). Never URLs or secrets.
+	Ops func(ctx context.Context) any
 }
 
 // symbols returns the live universe, or static when no provider is set.
@@ -100,6 +103,11 @@ func NewHandler(o Options) http.Handler {
 	s.registerSafeguards(mux)
 	s.registerAutopilot(mux)
 	s.registerLab(mux)
+	if o.Ops != nil {
+		mux.HandleFunc("GET /api/v1/ops", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, http.StatusOK, o.Ops(r.Context()))
+		})
+	}
 	// Unknown /api/v1 routes return JSON 404s rather than the default text.
 	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")

@@ -74,6 +74,7 @@ type App struct {
 	autopilot  *autopilot.Autopilot // automatic strategy tuning with guardrails (autopilot.go)
 	aiProvider ai.Provider          // local Ollama runtime (nil if unavailable)
 	lab        *lab.Lab             // AI strategy lab (lab.go)
+	ops        *opsState            // heartbeat, phone kill switch, self-check (ops.go)
 }
 
 // New opens the database (running migrations) and builds the HTTP server.
@@ -117,6 +118,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		db.Close()
 		return nil, err
 	}
+	a.buildOps()
 	a.buildBacktest()
 	if err := a.buildLab(ctx); err != nil {
 		db.Close()
@@ -188,6 +190,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Safeguards:    &api.SafeguardsOptions{Manager: a.guards},
 		Autopilot:     &api.AutopilotOptions{Service: a.autopilot, Base: a.btCtx},
 		Lab:           &api.LabOptions{Lab: a.lab},
+		Ops:           a.OpsStatus,
 	})
 	if handler, err = a.withFrontend(handler); err != nil {
 		db.Close()
@@ -387,6 +390,7 @@ func (a *App) Run(ctx context.Context) error {
 	go a.shadow.Run(ctx)
 	go a.safeguardLoop(ctx)
 	go a.autopilot.Loop(ctx)
+	go a.opsLoop(ctx)
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- a.server.Serve(ln) }()

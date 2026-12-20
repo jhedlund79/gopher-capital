@@ -56,11 +56,21 @@ type Config struct {
 	// FlattenOnKill closes every position when the kill switch is engaged
 	// from the dashboard without an explicit choice.
 	FlattenOnKill bool `json:"flatten_on_kill"`
+	// Account-level limits (limits.go). A loss breach engages the kill
+	// switch and flattens; releasing it re-arms from the current equity.
+	MaxWeeklyLossPct float64 `json:"max_weekly_loss_pct"`
+	MaxDrawdownPct   float64 `json:"max_drawdown_pct"`
+	// MaxEntriesPerMinute blocks entries above this rate.
+	MaxEntriesPerMinute int `json:"max_entries_per_minute"`
+	// MaxOrdersPerDay engages the kill switch (no flatten) above this
+	// many orders in one exchange day: a runaway-loop breaker.
+	MaxOrdersPerDay int `json:"max_orders_per_day"`
 }
 
 // DefaultConfig is conservative for the $1,000 account.
 func DefaultConfig() Config {
-	return Config{MaxOrderNotionalCents: 50000, PriceCollarBps: 100, MaxQuoteAgeSeconds: 90, EnforceSettlement: true, FlattenOnKill: true}
+	return Config{MaxOrderNotionalCents: 50000, PriceCollarBps: 100, MaxQuoteAgeSeconds: 90, EnforceSettlement: true, FlattenOnKill: true,
+		MaxWeeklyLossPct: DefaultWeeklyLossPct, MaxDrawdownPct: DefaultDrawdownPct, MaxEntriesPerMinute: DefaultOrdersPerMinute, MaxOrdersPerDay: DefaultOrdersPerDay}
 }
 
 // Validate checks the configuration.
@@ -73,7 +83,7 @@ func (c Config) Validate() error {
 	case c.MaxQuoteAgeSeconds < 5 || c.MaxQuoteAgeSeconds > 600:
 		return errors.New("max quote age must be between 5 and 600 seconds")
 	}
-	return nil
+	return c.validateLimits()
 }
 
 // KillSwitch is the persisted kill switch state.
@@ -146,6 +156,8 @@ type Deps struct {
 	CompletedSessionDays func(ctx context.Context) int
 	Static               Static
 	Now                  func() time.Time
+	// Loss feeds the account-level loss and order-rate limits (limits.go).
+	Loss LossDeps
 }
 
 // Manager runs the safeguards.
@@ -158,6 +170,7 @@ type Manager struct {
 	acctErr   string
 	acctAt    time.Time
 	reconBusy sync.Mutex
+	lossMu    sync.Mutex
 }
 
 // New builds the manager and loads the stored configuration.
@@ -178,7 +191,10 @@ func New(ctx context.Context, d Deps) (*Manager, error) {
 	}
 	if raw, ok := kv[KeyConfig]; ok {
 		c := DefaultConfig()
-		if json.Unmarshal([]byte(raw), &c) == nil && c.Validate() == nil {
+		if json.Unmarshal([]byte(raw), &c) == nil {
+			normalizeLimits(&c) // configs saved before the account limits existed
+		}
+		if c.Validate() == nil {
 			m.cfg = c
 		}
 	}
@@ -194,6 +210,7 @@ func (m *Manager) Config() Config {
 
 // SetConfig validates, stores and applies a configuration.
 func (m *Manager) SetConfig(ctx context.Context, c Config) error {
+	normalizeLimits(&c)
 	if err := c.Validate(); err != nil {
 		return err
 	}
@@ -276,6 +293,9 @@ func (m *Manager) Release(ctx context.Context, source string) (KillSwitch, error
 	k := KillSwitch{Engaged: false, Source: source, At: &now}
 	if err := m.save(ctx, KeyKillSwitch, k); err != nil {
 		return k, err
+	}
+	if err := m.rearm(ctx); err != nil {
+		return k, fmt.Errorf("kill switch released, but re-arming the loss limits failed: %w", err)
 	}
 	if prev.Engaged {
 		_ = m.d.Store.PutSettings(ctx, map[string]string{KeyKillTested: now.Format(time.RFC3339)}, now)
@@ -435,6 +455,7 @@ func (m *Manager) Run(ctx context.Context, every time.Duration) {
 			return
 		case <-t.C:
 			_, _ = m.Reconcile(ctx)
+			_, _ = m.CheckLossLimits(ctx)
 			if m.d.Remote != nil {
 				m.refreshAccount(ctx)
 			}
@@ -602,6 +623,7 @@ func (m *Manager) Guard(ctx context.Context, r simulation.GuardRequest) []risk.C
 	} else {
 		add("reconciliation", !s.Halted, "book matches broker%s", map[bool]string{true: ": HALTED on mismatch", false: ""}[s.Halted])
 	}
+	out = append(out, m.lossChecks(ctx, r.AccountID, r.Now)...)
 	add("max_order_notional", r.EstCost <= cfg.MaxOrderNotionalCents, "order %s (max %s)", r.EstCost, cfg.MaxOrderNotionalCents)
 	age := r.Now.Sub(r.Quote.Time)
 	fresh := r.QuoteOK && r.Quote.Source == "quote" && !r.Quote.Time.IsZero() && age <= time.Duration(cfg.MaxQuoteAgeSeconds)*time.Second
@@ -639,6 +661,7 @@ func (m *Manager) Guard(ctx context.Context, r simulation.GuardRequest) []risk.C
 type View struct {
 	KillSwitch   KillSwitch       `json:"kill_switch"`
 	Reconcile    ReconcileState   `json:"reconciliation"`
+	LossLimits   LossState        `json:"loss_limits"`
 	Config       Config           `json:"config"`
 	Account      *AccountSnapshot `json:"account,omitempty"`
 	AccountError string           `json:"account_error,omitempty"`
@@ -658,7 +681,11 @@ func (m *Manager) Status(ctx context.Context) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	v := View{KillSwitch: k, Reconcile: rs, Config: m.Config(), Broker: m.brokerName(), TradingMode: m.d.Static.TradingMode}
+	ls, err := m.LossStatus(ctx)
+	if err != nil {
+		return View{}, err
+	}
+	v := View{KillSwitch: k, Reconcile: rs, LossLimits: ls, Config: m.Config(), Broker: m.brokerName(), TradingMode: m.d.Static.TradingMode}
 	if a, err := m.Account(ctx, m.d.Engine.AccountID(ctx)); err != nil {
 		v.AccountError = err.Error()
 	} else {

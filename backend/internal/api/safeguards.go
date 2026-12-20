@@ -40,7 +40,7 @@ func (s *server) safeguardsStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) safeguardsSettings(w http.ResponseWriter, r *http.Request) {
-	var c safeguards.Config
+	c := s.guards().Config() // fields the client leaves out keep their current value
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&c); err != nil {

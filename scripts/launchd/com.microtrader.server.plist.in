@@ -10,6 +10,12 @@
   <string>com.microtrader.server</string>
   <key>ProgramArguments</key>
   <array>
+    <!-- caffeinate keeps the Mac from sleeping (idle and system sleep) for as
+         long as the server runs; the display may still sleep. -->
+    <string>/usr/bin/caffeinate</string>
+    <string>-i</string>
+    <string>-s</string>
+    <string>-m</string>
     <string>@REPO@/backend/bin/server</string>
     <string>-env-file</string>
     <string>@REPO@/.env</string>

@@ -188,3 +188,33 @@ func TestPaperBrokerSelection(t *testing.T) {
 		}
 	}
 }
+
+func TestOpsConfig(t *testing.T) {
+	ok := map[string]string{"HEARTBEAT_URL": "https://hc-ping.com/abc", "HEARTBEAT_FAIL_URL": "https://hc-ping.com/abc/fail",
+		"REMOTE_KILL_TOPIC": "mt-kill-7f3a9c2b1d", "REMOTE_KILL_SECRET": "correct-horse-1"}
+	c, err := FromLookup(lookupFrom(ok))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.HeartbeatInterval != 60 || c.RemoteKillServer != "https://ntfy.sh" || c.MinFreeDiskMB != 2048 {
+		t.Fatalf("%+v", c)
+	}
+	bad := map[string]map[string]string{
+		"http heartbeat":   {"HEARTBEAT_URL": "http://example.com/x"},
+		"fail without url": {"HEARTBEAT_FAIL_URL": "https://hc-ping.com/abc/fail"},
+		"interval":         {"HEARTBEAT_INTERVAL_SECONDS": "5"},
+		"topic only":       {"REMOTE_KILL_TOPIC": "mt-kill-7f3a9c2b1d"},
+		"secret only":      {"REMOTE_KILL_SECRET": "correct-horse-1"},
+		"short topic":      {"REMOTE_KILL_TOPIC": "kill", "REMOTE_KILL_SECRET": "correct-horse-1"},
+		"short secret":     {"REMOTE_KILL_TOPIC": "mt-kill-7f3a9c2b1d", "REMOTE_KILL_SECRET": "short"},
+		"same as alerts":   {"REMOTE_KILL_TOPIC": "mt-kill-7f3a9c2b1d", "REMOTE_KILL_SECRET": "correct-horse-1", "ALERTS_NTFY_TOPIC": "mt-kill-7f3a9c2b1d"},
+		"negative disk":    {"MIN_FREE_DISK_MB": "-1"},
+	}
+	for name, env := range bad {
+		t.Run(name, func(t *testing.T) {
+			if _, err := FromLookup(lookupFrom(env)); err == nil {
+				t.Fatalf("expected error for %v", env)
+			}
+		})
+	}
+}
