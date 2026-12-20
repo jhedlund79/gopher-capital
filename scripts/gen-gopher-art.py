@@ -49,47 +49,49 @@ def arm(points, paw=True):
         add(f'<circle cx="{x}" cy="{y}" r="13" fill="{MUZZLE}" stroke="{INK}" stroke-width="4"/>')
 
 
-def eye(cx, cy, r, look):
+def eye(cx, cy, rx, ry, look):
     lx, ly = look
-    add(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="#fff" stroke="{INK}" stroke-width="5"/>')
-    px, py = cx + lx * r * 0.42, cy + ly * r * 0.42
-    add(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="{r * 0.36:.1f}" fill="{INK}"/>')
-    add(f'<circle cx="{px - r * 0.12:.1f}" cy="{py - r * 0.14:.1f}" r="{r * 0.11:.1f}" fill="#fff"/>')
+    add(f'<ellipse cx="{cx}" cy="{cy}" rx="{rx}" ry="{ry}" fill="#fff" stroke="{INK}" stroke-width="5"/>')
+    px, py = cx + lx * rx * 0.55, cy + ly * ry * 0.5
+    add(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="{rx * 0.24:.1f}" fill="{INK}"/>')
+    add(f'<circle cx="{px - rx * 0.08:.1f}" cy="{py - rx * 0.09:.1f}" r="{rx * 0.07:.1f}" fill="#fff"/>')
 
 
-def face(look, eye_y=20):
-    eye(-40, eye_y, 34, look)
-    eye(40, eye_y, 34, look)
-    # muzzle, nose, buck teeth
-    add(f'<rect x="-11" y="{eye_y + 66}" width="22" height="22" rx="4" fill="#fff" stroke="{INK}" stroke-width="4"/>')
-    add(f'<line x1="0" y1="{eye_y + 70}" x2="0" y2="{eye_y + 86}" stroke="{INK}" stroke-width="3"/>')
-    add(f'<ellipse cx="0" cy="{eye_y + 56}" rx="32" ry="20" fill="{MUZZLE}" stroke="{INK}" stroke-width="5"/>')
-    add(f'<ellipse cx="0" cy="{eye_y + 45}" rx="14" ry="9" fill="{NOSE}"/>')
-    add(f'<ellipse cx="-4" cy="{eye_y + 42}" rx="4" ry="2.5" fill="#fff" opacity=".6"/>')
+def face(look):
+    # big, slightly bulging eyes that meet in the middle
+    eye(-50, 22, 46, 42, look)
+    eye(50, 22, 46, 42, look)
+    # small snout: teeth, muzzle, nose
+    add(f'<rect x="-9" y="72" width="18" height="17" rx="3" fill="#fff" stroke="{INK}" stroke-width="4"/>')
+    add(f'<line x1="0" y1="75" x2="0" y2="88" stroke="{INK}" stroke-width="3"/>')
+    add(f'<ellipse cx="0" cy="66" rx="20" ry="13" fill="{MUZZLE}" stroke="{INK}" stroke-width="4.5"/>')
+    add(f'<ellipse cx="0" cy="60" rx="9" ry="6" fill="{NOSE}"/>')
 
 
 def ears():
-    for x in (-68, 68):
-        add(f'<circle cx="{x}" cy="-18" r="19" fill="{FUR}" stroke="{INK}" stroke-width="5"/>')
-        add(f'<circle cx="{x}" cy="-18" r="9" fill="{FUR_DARK}"/>')
+    for x in (-62, 62):
+        add(f'<circle cx="{x}" cy="-26" r="14" fill="{FUR}" stroke="{INK}" stroke-width="5"/>')
+        add(f'<circle cx="{x}" cy="-26" r="6" fill="{FUR_DARK}"/>')
 
 
-BODY = ("M-84,55 C-88,-12 -48,-42 0,-42 C48,-42 88,-12 84,55 "
-        "L90,215 C93,252 58,262 0,262 C-58,262 -93,252 -90,215 Z")
+# short, round, bean-shaped body (about as wide as it is tall)
+BODY = ("M-96,40 C-100,-28 -55,-38 0,-38 C55,-38 100,-28 96,40 "
+        "L100,128 C103,176 62,184 0,184 C-62,184 -103,176 -100,128 Z")
+SHADE = "M-80,10 C-90,60 -88,130 -70,165 C-82,160 -92,140 -92,110 L-90,40 C-90,20 -86,12 -80,10 Z"
 
 
 def gopher_body(look):
     ears()
     add(f'<path d="{BODY}" fill="{FUR}" stroke="{INK}" stroke-width="5" stroke-linejoin="round"/>')
-    # a little belly shading so the body is not one flat slab
-    add('<path d="M-60,150 C-50,235 50,235 60,150" fill="none" '
-        f'stroke="{FUR_DARK}" stroke-width="6" stroke-linecap="round" opacity=".7"/>')
+    add(f'<path d="{SHADE}" fill="{FUR_DARK}" opacity=".8"/>')
+    add('<path d="M70,-14 C80,-6 86,6 88,18" fill="none" stroke="#fff" stroke-width="6" '
+        'stroke-linecap="round" opacity=".55"/>')
     face(look)
 
 
 def feet():
-    for x in (-44, 44):
-        add(f'<ellipse cx="{x}" cy="262" rx="32" ry="14" fill="{MUZZLE}" stroke="{INK}" stroke-width="5"/>')
+    for x in (-46, 46):
+        add(f'<ellipse cx="{x}" cy="186" rx="28" ry="12" fill="{MUZZLE}" stroke="{INK}" stroke-width="5"/>')
 
 
 def open_g(x, y, s=1.0, flip=False):
@@ -249,10 +251,10 @@ def build() -> str:
     add(f'<line x1="0" y1="530" x2="{W}" y2="530" stroke="#3f3f46" stroke-width="2"/>')
 
     # small gopher peeking over the watchlist monitor (drawn before the monitor)
-    open_g(860, 112, 0.42)
+    open_g(860, 106, 0.45)
     ears()
     add(f'<path d="{BODY}" fill="{FUR}" stroke="{INK}" stroke-width="6"/>')
-    face((-0.55, 0.55))
+    face((-0.5, 0.6))
     close_g()
 
     desk()
@@ -266,25 +268,24 @@ def build() -> str:
         add(f'<ellipse cx="{px}" cy="132" rx="12" ry="8" fill="{MUZZLE}" stroke="{INK}" stroke-width="3.5"/>')
 
     # left gopher with a magnifying glass on the chart
-    open_g(140, 262, 1.0)
-    add('<ellipse cx="0" cy="268" rx="110" ry="12" fill="#000" opacity=".35"/>')
-    arm([(-78, 130), (-94, 190)])                    # resting arm
-    gopher_body((0.75, -0.25))
+    open_g(145, 330, 1.0)
+    add('<ellipse cx="0" cy="190" rx="115" ry="11" fill="#000" opacity=".35"/>')
+    gopher_body((0.8, -0.3))
     feet()
-    arm([(70, 120), (115, 95), (150, 70)])           # raised arm, holds the glass
+    arm([(88, 95), (120, 72), (150, 45)])            # raised arm, holds the glass
     close_g()
-    magnifier(290, 332, 352, 262)
+    magnifier(295, 375, 352, 292)
 
     # right gopher with a coffee mug, pointing at the watchlist
-    open_g(1068, 262, 1.0)
-    add('<ellipse cx="0" cy="268" rx="110" ry="12" fill="#000" opacity=".35"/>')
-    gopher_body((-0.8, -0.2))
+    open_g(1055, 330, 1.0)
+    add('<ellipse cx="0" cy="190" rx="115" ry="11" fill="#000" opacity=".35"/>')
+    gopher_body((-0.8, -0.3))
     feet()
-    arm([(-70, 125), (-100, 100), (-118, 78)])       # pointing arm
+    arm([(-88, 95), (-122, 70), (-145, 45)])         # pointing arm
     close_g()
-    mug(1098, 360)
-    open_g(1068, 262, 1.0)
-    arm([(78, 150), (84, 124)])                      # holds the mug
+    mug(1088, 412)
+    open_g(1055, 330, 1.0)
+    arm([(92, 125), (96, 100)])                      # holds the mug
     close_g()
 
     add("</g>")
