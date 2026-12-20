@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { AlertsBell } from '@/components/AlertsBell'
 import { CommandPalette } from '@/components/CommandPalette'
 import { ModeBadge } from '@/components/ModeBadge'
+import { ServerGate } from '@/components/ServerStatus'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { Badge } from '@/components/ui/badge'
 import { SetupLauncher, SetupWizard } from '@/features/setup/SetupWizard'
@@ -137,7 +138,7 @@ export function AppShell({ route, children }: { route: string; children: ReactNo
         </header>
         <div className="mx-auto w-full max-w-7xl flex-1 space-y-1 p-4 md:p-6">
           <p className="text-muted-foreground mb-5 text-sm">{current.description}</p>
-          {children}
+          <ServerGate>{children}</ServerGate>
         </div>
       </SidebarInset>
       <SetupWizard />
