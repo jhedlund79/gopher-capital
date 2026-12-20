@@ -22,6 +22,7 @@ import { SetupCard } from '@/features/setup/SetupWizard'
 import { usePolling } from '@/hooks/usePolling'
 import { ago, human, usd } from '@/lib/format'
 import { browserNotifyEnabled, browserNotifySupported, enableBrowserNotify } from '@/lib/notify'
+import { useLiveEvent } from '@/hooks/useLiveEvents'
 import { rememberManualToken, tokenOf, useApiToken, type TokenState } from '@/lib/token'
 import {
   getAIStatus,
@@ -277,7 +278,7 @@ function AlertsCard({ view, token, onSaved }: { view: SettingsView; token: Token
     <SectionCard title="Alerts" desc="Trades, risk halts, stale data, AI outages and daily summaries. Alerts never include keys or account numbers."
       footer={<Footer dirty={dirty} busy={s.busy} overridden={view.overridden.alerts} error={s.error} saved={s.saved} token={tokenOf(token)}
         onSave={() => s.run(() => saveSettings({ alerts: a }, tokenOf(token)))} onReset={() => s.run(() => resetSettings(['alerts'], tokenOf(token)))} />}>
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid items-start gap-4 md:grid-cols-3">
         <label className="flex items-start gap-3 rounded-lg border p-3">
           <Switch checked={a.desktop} onCheckedChange={(c) => (setA({ ...a, desktop: c }), s.clear())} aria-label="Mac notifications" />
           <span className="space-y-0.5">
@@ -386,6 +387,13 @@ export function SettingsPage() {
     getSettings().then(setView, () => undefined)
     setStrategyRev((x) => x + 1)
   }
+  // A profile applied elsewhere (header switch, command palette) reloads the cards here.
+  useLiveEvent(['settings.changed'], (ev) => {
+    if (ev.data?.profile && ev.data.origin !== 'settings-card') {
+      onProfileApplied()
+      setProfileRev((x) => x + 1)
+    }
+  })
   const onSaved = (v: SettingsView) => {
     setView(v)
     setProfileRev((x) => x + 1)

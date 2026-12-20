@@ -17,11 +17,12 @@ export function ModeBadge() {
       <TooltipTrigger asChild>
         <Badge
           variant={live ? 'destructive' : 'outline'}
-          className="h-6 gap-1.5 rounded-md px-2 font-mono text-[11px] font-semibold tracking-wider"
+          className="h-6 shrink-0 gap-1.5 overflow-visible rounded-md px-2 font-mono text-[11px] font-semibold tracking-wider"
           data-testid="mode-badge"
         >
           {live ? <ShieldAlert className="size-3.5" /> : <FlaskConical className="size-3.5" />}
-          {label}
+          <span className="hidden @2xl/hdr:inline">{label}</span>
+          <span className="@2xl/hdr:hidden">{label === 'SIMULATION' ? 'SIM' : label}</span>
         </Badge>
       </TooltipTrigger>
       <TooltipContent className="max-w-64">

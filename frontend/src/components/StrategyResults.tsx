@@ -43,7 +43,7 @@ export function StrategyResultsTable({ rows, signals = false, empty = 'No closed
                 <div className="flex items-center gap-2">
                   <div className="bg-muted relative h-2 flex-1 overflow-hidden rounded-full">
                     <div
-                      className={r.net_pnl_cents >= 0 ? 'bg-foreground h-full rounded-full' : 'bg-muted-foreground/60 h-full rounded-full'}
+                      className={r.net_pnl_cents >= 0 ? 'bg-chart-up h-full rounded-full' : 'bg-chart-down h-full rounded-full'}
                       style={{ width: `${share * 100}%` }}
                     />
                   </div>

@@ -25,12 +25,12 @@ export function RegimeBadge({ level, className }: { level: RegimeLevel; classNam
 }
 
 /** Compact header chip: the current regime, with its explanation on hover. */
-export function RegimeChip() {
+export function RegimeChip({ always = false }: { always?: boolean }) {
   const mc = usePolling(getMarketContext, 60_000)
   if (mc.kind !== 'ready') return null
   const r = mc.data.regime
   return (
-    <a href="#/" className="hidden md:inline-flex" title={`${r.summary}\n${r.enabled ? r.effect : 'Regime filter off'}`} aria-label={`Market regime ${labels[r.level]}`}>
+    <a href="#/" className={always ? 'inline-flex' : 'hidden md:inline-flex'} title={`${r.summary}\n${r.enabled ? r.effect : 'Regime filter off'}`} aria-label={`Market regime ${labels[r.level]}`}>
       <RegimeBadge level={r.level} className={cn(!r.enabled && 'opacity-60')} />
     </a>
   )
@@ -97,8 +97,9 @@ export function RegimeCard() {
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex items-start gap-3">
-          <div className={cn('flex size-10 shrink-0 items-center justify-center rounded-lg border', r.level === 'risk_on' && 'bg-foreground text-background',
-            r.level === 'risk_off' && 'bg-destructive text-destructive-foreground border-transparent')}>
+          <div className={cn('flex size-10 shrink-0 items-center justify-center rounded-lg border',
+            r.level === 'risk_on' && 'border-chart-up/40 bg-chart-up/15 text-chart-up',
+            r.level === 'risk_off' && 'border-chart-down/40 bg-chart-down/15 text-chart-down')}>
             <Icon className="size-5" />
           </div>
           <div className="min-w-0 space-y-0.5">

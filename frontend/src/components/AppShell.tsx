@@ -7,7 +7,11 @@ import { LiveIndicator } from '@/components/LiveIndicator'
 import { ModeBadge } from '@/components/ModeBadge'
 import { RegimeChip } from '@/components/RegimeCard'
 import { ServerGate } from '@/components/ServerStatus'
+import { RiskSwitch } from '@/components/RiskSwitch'
 import { ThemeToggle } from '@/components/ThemeToggle'
+import { Toaster } from '@/components/Toaster'
+import { Button } from '@/components/ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Badge } from '@/components/ui/badge'
 import { SetupLauncher, SetupWizard } from '@/features/setup/SetupWizard'
 import { Separator } from '@/components/ui/separator'
@@ -29,6 +33,7 @@ import {
 import { usePolling } from '@/hooks/usePolling'
 import { exchangeTime } from '@/lib/format'
 import { routeGroups, routes } from '@/lib/routes'
+import { cn } from '@/lib/utils'
 import { getMarketStatus, getSimulation } from '@/services/api'
 
 const MARKET_EVENTS = ['market.sync', 'session'] as const
@@ -41,32 +46,100 @@ function Clock() {
     const id = setInterval(() => setNow(new Date()), 1000)
     return () => clearInterval(id)
   }, [])
-  return <span className="font-mono text-xs tabular-nums">{clockFmt.format(now)} ET</span>
+  return <span className="text-muted-foreground font-mono text-xs tabular-nums">{clockFmt.format(now)} ET</span>
 }
 
-function MarketBadge() {
+function useMarket() {
   const m = usePolling(getMarketStatus, 30_000, MARKET_EVENTS)
   if (m.kind !== 'ready') return null
   const mk = m.data.market
-  const label = !mk.calendar_known ? 'Calendar unknown' : mk.is_open ? 'Market open' : 'Market closed'
-  const hint = mk.is_open ? `Closes ${exchangeTime(mk.next_close)}` : mk.next_open ? `Opens ${exchangeTime(mk.next_open)}` : ''
+  return {
+    open: mk.is_open,
+    label: !mk.calendar_known ? 'Calendar unknown' : mk.is_open ? 'Market open' : 'Market closed',
+    short: !mk.calendar_known ? 'Unknown' : mk.is_open ? 'Open' : 'Closed',
+    hint: mk.is_open ? `Closes ${exchangeTime(mk.next_close)}` : mk.next_open ? `Opens ${exchangeTime(mk.next_open)}` : '',
+  }
+}
+
+const MarketDot = ({ open }: { open: boolean }) => (
+  <span className={cn('size-2 shrink-0 rounded-full', open ? 'bg-foreground' : 'border-muted-foreground border')} aria-hidden />
+)
+
+function MarketBadge() {
+  const mk = useMarket()
+  if (!mk) return null
   return (
-    <span className="hidden items-center gap-2 sm:flex" title={hint}>
-      <span className={`size-2 rounded-full ${mk.is_open ? 'bg-foreground' : 'border-muted-foreground border'}`} aria-hidden />
-      <span className="text-xs font-medium">{label}</span>
-      <span className="text-muted-foreground hidden text-xs 2xl:inline">{hint}</span>
+    <span className="flex items-center gap-1.5 whitespace-nowrap" title={mk.hint} data-testid="market-badge">
+      <MarketDot open={mk.open} />
+      <span className="hidden text-xs font-medium @[68rem]/hdr:inline">{mk.label}</span>
+      <span className="text-xs font-medium @[68rem]/hdr:hidden">{mk.short}</span>
     </span>
   )
 }
 
-function SessionBadge() {
+function useSessionStatus() {
   const s = usePolling(getSimulation, 15_000)
-  if (s.kind !== 'ready') return null
-  const st = s.data.session?.status ?? 'no session'
+  return s.kind === 'ready' ? (s.data.session?.status ?? 'no session') : null
+}
+
+function SessionBadge() {
+  const st = useSessionStatus()
+  if (!st) return null
   return (
-    <Badge variant={st === 'running' ? 'default' : 'outline'} className="capitalize">
+    <Badge variant={st === 'running' ? 'default' : 'outline'} className="capitalize" title="Simulation session">
       <Activity /> {st}
     </Badge>
+  )
+}
+
+const Divider = () => <span className="bg-border h-4 w-px shrink-0" aria-hidden />
+
+/** Secondary status (live stream, market, regime, clock, session) in one
+ * compact group; it collapses into a popover on small screens. */
+function StatusCluster() {
+  return (
+    <>
+      <div className="bg-muted/30 hidden h-8 shrink-0 items-center gap-2.5 rounded-md border px-2.5 @2xl/hdr:flex" role="group" aria-label="Status">
+        <LiveIndicator />
+        <Divider />
+        <MarketBadge />
+        <span className="hidden items-center gap-2.5 @4xl/hdr:flex">
+          <Divider />
+          <RegimeChip always />
+        </span>
+        <span className="hidden items-center gap-2.5 @7xl/hdr:flex">
+          <Divider />
+          <Clock />
+        </span>
+        <Divider />
+        <SessionBadge />
+      </div>
+      <MobileStatus />
+    </>
+  )
+}
+
+function MobileStatus() {
+  const mk = useMarket()
+  const st = useSessionStatus()
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" size="icon" className="relative size-8 @2xl/hdr:hidden" aria-label="Status">
+          <Activity className="size-4" />
+          {mk && <span className={cn('absolute top-1.5 right-1.5 size-1.5 rounded-full', mk.open ? 'bg-foreground' : 'border-muted-foreground border')} />}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-64 p-3">
+        <dl className="space-y-2.5 text-xs">
+          <div className="flex items-center justify-between gap-3"><dt className="text-muted-foreground">Market</dt>
+            <dd className="text-right font-medium">{mk ? <>{mk.label}<span className="text-muted-foreground block font-normal">{mk.hint}</span></> : '…'}</dd></div>
+          <div className="flex items-center justify-between gap-3"><dt className="text-muted-foreground">Regime</dt><dd><RegimeChip always /></dd></div>
+          <div className="flex items-center justify-between gap-3"><dt className="text-muted-foreground">Session</dt><dd className="font-medium capitalize">{st ?? '…'}</dd></div>
+          <div className="flex items-center justify-between gap-3"><dt className="text-muted-foreground">Time</dt><dd><Clock /></dd></div>
+        </dl>
+      </PopoverContent>
+    </Popover>
   )
 }
 
@@ -121,33 +194,31 @@ export function AppShell({ route, children }: { route: string; children: ReactNo
           </div>
         </SidebarFooter>
       </Sidebar>
-      <SidebarInset>
-        <header className="bg-background/95 sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b px-4 backdrop-blur">
-          <SidebarTrigger className="-ml-1" />
-          <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            <h1 className="shrink-0 text-sm font-semibold whitespace-nowrap">{current.title}</h1>
+      <SidebarInset className="min-w-0">
+        <header className="@container/hdr bg-background/95 supports-[backdrop-filter]:bg-background/80 sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b px-3 backdrop-blur md:px-4">
+          <SidebarTrigger className="-ml-1 shrink-0" />
+          <Separator orientation="vertical" className="mr-1 hidden data-[orientation=vertical]:h-4 md:block" />
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <h1 className="sr-only min-w-0 truncate text-sm font-semibold md:not-sr-only">{current.title}</h1>
             <ModeBadge />
           </div>
-          <CommandPalette />
-          <LiveIndicator />
-          <MarketBadge />
-          <RegimeChip />
-          <Separator orientation="vertical" className="hidden data-[orientation=vertical]:h-4 sm:block" />
-          <span className="hidden xl:inline">
-            <Clock />
-          </span>
-          <SessionBadge />
-          <SetupLauncher />
-          <AlertsBell />
-          <ThemeToggle />
+          <div className="flex shrink-0 items-center gap-1 md:gap-2">
+            <CommandPalette />
+            <StatusCluster />
+            <RiskSwitch />
+            <SetupLauncher />
+            <AlertsBell />
+            <ThemeToggle />
+          </div>
         </header>
         <div className="mx-auto w-full max-w-7xl flex-1 space-y-1 p-4 md:p-6">
+          <p className="mb-0.5 text-lg font-semibold tracking-tight md:hidden" aria-hidden>{current.title}</p>
           <p className="text-muted-foreground mb-5 text-sm">{current.description}</p>
           <ServerGate>{children}</ServerGate>
         </div>
       </SidebarInset>
       <SetupWizard />
+      <Toaster />
     </SidebarProvider>
   )
 }

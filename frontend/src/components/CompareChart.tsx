@@ -1,7 +1,7 @@
 import { createChart, LineSeries, LineStyle, type UTCTimestamp } from 'lightweight-charts'
 import { useEffect, useRef } from 'react'
 
-import { chartOptions, fitSoon, grays } from '@/lib/chartTheme'
+import { chartColors, chartOptions, fitSoon, grays } from '@/lib/chartTheme'
 import { useResolvedTheme } from '@/lib/theme'
 import { usd } from '@/lib/format'
 
@@ -11,11 +11,11 @@ export interface CompareSeries {
   points: { time: string; equity_cents: number }[]
 }
 
-/** Monochrome series styles (D-019): identity comes from line style and
- * weight plus the legend, never from color alone. Fixed order, never cycled. */
-const tones = ['line', 'line', 'line', 'muted', 'muted'] as const
-const dashes = ['', '6 4', '2 3', '10 5', '1 5']
-const lineStyles = () => [LineStyle.Solid, LineStyle.Dashed, LineStyle.Dotted, LineStyle.LargeDashed, LineStyle.SparseDotted]
+/** Series colours follow the chart palette in a fixed order (D-029): chart-3,
+ * chart-2, chart-1, chart-4, chart-5. The legend repeats label and value, so
+ * colour is never the only cue. */
+const order = ['c3', 'c2', 'c1', 'c4', 'c5'] as const
+const twClass = ['bg-chart-3', 'bg-chart-2', 'bg-chart-1', 'bg-chart-4', 'bg-chart-5']
 
 const toData = (pts: CompareSeries['points']) => {
   const seen = new Set<number>()
@@ -25,14 +25,9 @@ const toData = (pts: CompareSeries['points']) => {
     .filter((p) => (seen.has(p.time) ? false : (seen.add(p.time), true)))
 }
 
-/** Legend swatch drawn with the same dash pattern as the line. */
+/** Legend swatch in the series colour. */
 function Swatch({ i }: { i: number }) {
-  const dash = dashes[i % dashes.length]
-  return (
-    <svg width="28" height="8" aria-hidden className={tones[i % tones.length] === 'muted' ? 'text-muted-foreground' : 'text-foreground'}>
-      <line x1="1" y1="4" x2="27" y2="4" stroke="currentColor" strokeWidth="2" strokeDasharray={dash} strokeLinecap="round" />
-    </svg>
-  )
+  return <span aria-hidden className={`${twClass[i % twClass.length]} h-0.5 w-5 shrink-0 rounded-full`} />
 }
 
 /** Several equity curves on one price scale, with a starting-capital baseline. */
@@ -42,11 +37,11 @@ export function CompareChart({ series, baselineCents, height = 320 }: { series: 
   useEffect(() => {
     if (!el.current) return
     const g = grays()
+    const c = chartColors()
     const chart = createChart(el.current, chartOptions(height))
-    const ls = lineStyles()
     series.forEach((s, i) => {
       const line = chart.addSeries(LineSeries, {
-        color: tones[i % tones.length] === 'muted' ? g.muted : g.line, lineWidth: 2, lineStyle: ls[i % ls.length], title: s.label,
+        color: c[order[i % order.length]], lineWidth: 2, title: s.label,
         priceLineVisible: false, lastValueVisible: true, priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
       })
       line.setData(toData(s.points))
@@ -84,8 +79,8 @@ export function CompareChart({ series, baselineCents, height = 320 }: { series: 
 }
 
 /** Horizontal P&L bars. Mixed signs diverge from a centre zero line;
- * otherwise bars grow from the left. Monochrome: gains solid, losses
- * hatched and labeled in bold, so sign never relies on shade. */
+ * otherwise bars grow from the left. Gains use chart-up, losses chart-down
+ * (also bold and signed, so sign never relies on colour alone). */
 export function PnlBars({ items }: { items: { key: string; label: string; cents: number; note?: string }[] }) {
   const maxAbs = Math.max(1, ...items.map((i) => Math.abs(i.cents)))
   const mixed = items.some((i) => i.cents < 0) && items.some((i) => i.cents > 0)
@@ -106,9 +101,7 @@ export function PnlBars({ items }: { items: { key: string; label: string; cents:
             <div className="bg-muted/60 relative h-2.5 rounded-sm">
               {mixed && <div className="bg-muted-foreground/50 absolute -inset-y-0.5 left-1/2 w-px" aria-hidden />}
               {it.cents !== 0 && (
-                <div className={neg
-                  ? 'border-foreground text-foreground absolute inset-y-0 rounded-sm border bg-[repeating-linear-gradient(135deg,currentColor_0_1px,transparent_1px_4px)]'
-                  : 'bg-foreground absolute inset-y-0 rounded-sm'} style={pos} />
+                <div className={neg ? 'bg-chart-down absolute inset-y-0 rounded-sm' : 'bg-chart-up absolute inset-y-0 rounded-sm'} style={pos} />
               )}
             </div>
             {it.note && <div className="text-muted-foreground text-xs tabular-nums">{it.note}</div>}

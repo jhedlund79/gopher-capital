@@ -20,7 +20,7 @@ export function NewsFlagBadges({ flags, className }: { flags?: NewsFlags; classN
   if (!flags || !(flags.earnings_today || flags.earnings_soon || flags.major_news)) return null
   const why = flags.reasons.join('\n')
   return (
-    <span className={cn('inline-flex flex-wrap items-center gap-1', className)} title={`${why}\n${HEURISTIC_NOTE}`}>
+    <span className={cn('inline-flex flex-wrap items-center gap-1 font-sans', className)} title={`${why}\n${HEURISTIC_NOTE}`}>
       {flags.earnings_today && <Badge><CalendarClock /> Earnings today</Badge>}
       {flags.earnings_soon && <Badge variant="outline"><CalendarClock /> Earnings soon</Badge>}
       {flags.major_news && <Badge variant="secondary"><Newspaper /> Major news</Badge>}

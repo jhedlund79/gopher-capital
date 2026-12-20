@@ -1,6 +1,8 @@
-import { Download, Monitor, Moon, Rocket, Search, Sun } from 'lucide-react'
+import { Download, Monitor, Moon, Rocket, Search, Shield, Sun } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
+import { profileIcons } from '@/components/RiskProfiles'
+import { useRiskProfiles } from '@/components/RiskSwitch'
 import { Button } from '@/components/ui/button'
 import {
   CommandDialog,
@@ -14,6 +16,7 @@ import {
 } from '@/components/ui/command'
 import { navigate } from '@/hooks/useHashRoute'
 import { usePolling } from '@/hooks/usePolling'
+import { requestRiskProfile } from '@/lib/profiles'
 import { routeGroups, routes } from '@/lib/routes'
 import { openSetup } from '@/lib/setup'
 import { setTheme } from '@/lib/theme'
@@ -34,6 +37,8 @@ export function CommandPalette() {
   const [open, setOpen] = useState(false)
   const market = usePolling(getMarketStatus, 120_000)
   const symbols = market.kind === 'ready' ? market.data.symbols : []
+  const profiles = useRiskProfiles()
+  const pview = profiles.kind === 'ready' ? profiles.data : undefined
 
   useEffect(() => {
     let pendingG = 0
@@ -73,7 +78,7 @@ export function CommandPalette() {
       <Button
         variant="outline"
         size="sm"
-        className="text-muted-foreground hidden h-8 w-56 justify-start gap-2 font-normal md:flex"
+        className="text-muted-foreground hidden h-8 w-40 justify-start gap-2 font-normal @4xl/hdr:flex @7xl/hdr:w-56"
         onClick={() => setOpen(true)}
         aria-label="Search and commands"
       >
@@ -81,7 +86,7 @@ export function CommandPalette() {
         <span className="flex-1 text-left">Search…</span>
         <kbd className="bg-muted pointer-events-none rounded border px-1.5 font-mono text-[10px]">⌘K</kbd>
       </Button>
-      <Button variant="ghost" size="icon" className="size-8 md:hidden" onClick={() => setOpen(true)} aria-label="Search and commands">
+      <Button variant="ghost" size="icon" className="size-8 @4xl/hdr:hidden" onClick={() => setOpen(true)} aria-label="Search and commands">
         <Search className="size-4" />
       </Button>
       <CommandDialog open={open} onOpenChange={setOpen} title="Command palette" description="Go to a page, open a chart or run a command">
@@ -111,6 +116,24 @@ export function CommandPalette() {
                     <span className="text-muted-foreground">price chart and scan</span>
                   </CommandItem>
                 ))}
+              </CommandGroup>
+            </>
+          )}
+          {pview && (
+            <>
+              <CommandSeparator />
+              <CommandGroup heading="Risk tolerance">
+                {pview.profiles.map((p) => {
+                  const Icon = profileIcons[p.id] ?? Shield
+                  const on = p.id === pview.match.profile
+                  return (
+                    <CommandItem key={p.id} value={`risk tolerance profile ${p.name} ${p.id}`} disabled={!p.available}
+                      onSelect={() => run(() => !on && requestRiskProfile(p.id))}>
+                      <Icon /> Risk: {p.name}
+                      {on && <CommandShortcut>Active</CommandShortcut>}
+                    </CommandItem>
+                  )
+                })}
               </CommandGroup>
             </>
           )}

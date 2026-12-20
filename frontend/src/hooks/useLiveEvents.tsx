@@ -18,10 +18,12 @@ interface LiveContextValue {
   status: LiveStatus
   lastEventAt: number | null
   subscribe: (l: Listener) => () => void
+  /** Delivers an event to local listeners only (e.g. after this tab changed settings). */
+  publish: (ev: LiveEvent) => void
 }
 
 const noop = () => () => {}
-const LiveContext = createContext<LiveContextValue>({ status: 'unsupported', lastEventAt: null, subscribe: noop })
+const LiveContext = createContext<LiveContextValue>({ status: 'unsupported', lastEventAt: null, subscribe: noop, publish: () => {} })
 
 /** Event types the server sends (besides hello, heartbeat and resync). */
 export const LIVE_EVENT_TYPES: readonly LiveEventType[] = [
@@ -131,7 +133,10 @@ export function LiveEventsProvider({ children, url = EVENTS_URL }: { children: R
       listeners.current.delete(l)
     }
   }, [])
-  const value = useMemo<LiveContextValue>(() => ({ status, lastEventAt, subscribe }), [status, lastEventAt, subscribe])
+  // Local events refresh the same views as server events, so a change made in
+  // this tab shows everywhere at once even when the stream is offline.
+  const publish = useCallback((ev: LiveEvent) => listeners.current.forEach((l) => l(ev)), [])
+  const value = useMemo<LiveContextValue>(() => ({ status, lastEventAt, subscribe, publish }), [status, lastEventAt, subscribe, publish])
   return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>
 }
 
@@ -144,6 +149,11 @@ export function useLiveStatus(): { status: LiveStatus; lastEventAt: number | nul
 /** The stable subscribe function (for hooks that manage their own effects). */
 export function useLiveSubscribe(): LiveContextValue['subscribe'] {
   return useContext(LiveContext).subscribe
+}
+
+/** Broadcasts an event to this tab's listeners (not sent to the server). */
+export function useLivePublish(): LiveContextValue['publish'] {
+  return useContext(LiveContext).publish
 }
 
 /** Calls cb for live events of the given types ('resync' always included). */

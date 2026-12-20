@@ -14,7 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { navigate } from '@/hooks/useHashRoute'
 import { usePolling } from '@/hooks/usePolling'
-import { etShort, human, usd } from '@/lib/format'
+import { etShort, human, usd, sessionDay } from '@/lib/format'
 import { rowsFromGroups, strategyLabel } from '@/lib/strategies'
 import { exportUrl, getPerformance } from '@/services/api'
 import type { PerfStats, Trade } from '@/types/api'
@@ -170,7 +170,7 @@ export function PerformancePage() {
               <TableBody>
                 {days.map((d) => (
                   <TableRow key={d.date}>
-                    <TableCell className="font-mono text-xs">{d.date}</TableCell>
+                    <TableCell className="whitespace-nowrap tabular-nums" title={d.date}>{sessionDay(d.date)}</TableCell>
                     <TableCell className="text-right tabular-nums">{usd(d.start_equity_cents)}</TableCell>
                     <TableCell className="text-right tabular-nums">{usd(d.end_equity_cents)}</TableCell>
                     <TableCell className="text-right tabular-nums">{pct(d.return_pct)}</TableCell>

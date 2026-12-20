@@ -6,7 +6,8 @@ const risk = {
   balanced: { max_open_positions: 2, max_exposure_cents: 50000, max_position_value_cents: 25000, risk_per_trade_min_cents: 300, risk_per_trade_max_cents: 500, daily_loss_limit_cents: 1000, max_trades_per_day: 3 },
   aggressive: { max_open_positions: 3, max_exposure_cents: 90000, max_position_value_cents: 35000, risk_per_trade_min_cents: 400, risk_per_trade_max_cents: 500, daily_loss_limit_cents: 2000, max_trades_per_day: 5 },
 }
-type Id = keyof typeof risk
+export type ProfileId = keyof typeof risk
+type Id = ProfileId
 
 const params: Record<Id, Record<string, number>> = {
   conservative: { rsi_min: 55, rsi_max: 68, momentum_min: 0.003, relvol_min: 2, no_entry_first_minutes: 30, no_entry_last_minutes: 45, stop_atr: 1.25, target_atr: 2.5 },
@@ -24,15 +25,15 @@ const meta: Record<Id, { name: string; summary: string; highlights: string[] }> 
     highlights: ['Up to three positions, at most $900 invested (never above the $1,000 capital)', 'Risk $4–$5 per trade (the $5 cap still applies), stop for the day after −$20', 'Looser entry filters (RSI 45–75, 0.1% momentum, 1.2× relative volume), entries from 10 minutes after the open', 'Wider stop (2 ATR) and farther target (3.5 ATR)'] },
 }
 
-function profilesView() {
-  const cur: Id = 'balanced'
+export function profilesView(cur: Id = 'balanced') {
   return {
     match: { profile: cur, risk: cur, params: cur },
     profiles: (Object.keys(risk) as Id[]).map((id) => {
       const preview = [
         ...Object.entries(risk[id]).filter(([k, v]) => risk[cur][k as keyof typeof risk.balanced] !== v)
           .map(([k, v]) => ({ section: 'risk', key: k, from: risk[cur][k as keyof typeof risk.balanced], to: v, money: k.endsWith('_cents') })),
-        ...Object.entries(params[id]).map(([k, v]) => ({ section: 'strategy', key: k, from: defaults[k], to: v })),
+        ...Object.entries({ ...defaults, ...params[id] }).filter(([k, v]) => ({ ...defaults, ...params[cur] })[k] !== v)
+          .map(([k, v]) => ({ section: 'strategy', key: k, from: ({ ...defaults, ...params[cur] })[k], to: v })),
       ]
       return { id, ...meta[id], risk: risk[id], params: { ...defaults, ...params[id] }, param_changes: params[id], preview, available: true }
     }),
@@ -93,8 +94,8 @@ const summary = (c: typeof comparison) => ({ id: c.id, name: c.name, created_at:
   variants: c.request.variants, oos_pct: c.request.oos_pct, ai_compare: c.request.ai_compare, best: c.request.variants[0] === 'current' ? 'current' : 'conservative' })
 
 /** Returns a fixture for a profile or comparison endpoint, or undefined. */
-export function presetFixture(p: string): unknown {
-  if (p === '/profiles') return profilesView()
+export function presetFixture(p: string, active: Id = 'balanced'): unknown {
+  if (p === '/profiles') return profilesView(active)
   if (p === '/backtests') {
     return { ...backtestList(), comparisons: [summary(comparison), summary(aiComparison as unknown as typeof comparison)],
       profiles: (Object.keys(meta) as Id[]).map((id) => ({ id, name: meta[id].name, summary: meta[id].summary })) }

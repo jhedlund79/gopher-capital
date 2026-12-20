@@ -7,16 +7,19 @@ import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { useLivePublish } from '@/hooks/useLiveEvents'
 import { usePolling } from '@/hooks/usePolling'
 import { human, usd } from '@/lib/format'
+import { profileName } from '@/lib/profiles'
+import { toast } from '@/lib/toast'
 import { rememberManualToken, tokenOf, type TokenState } from '@/lib/token'
 import { cn } from '@/lib/utils'
 import { applyProfile, getProfiles } from '@/services/api'
-import type { ProfileChange, ProfilesView, RiskProfile } from '@/types/api'
+import type { ProfileChange, RiskProfile } from '@/types/api'
 
-const icons: Record<string, typeof Shield> = { conservative: Shield, balanced: ShieldHalf, aggressive: Zap }
+export const profileIcons: Record<string, typeof Shield> = { conservative: Shield, balanced: ShieldHalf, aggressive: Zap }
 
-const riskLabels: Record<string, string> = {
+export const riskLabels: Record<string, string> = {
   max_open_positions: 'Max open positions',
   max_exposure_cents: 'Max total exposure',
   max_position_value_cents: 'Max position value',
@@ -26,16 +29,11 @@ const riskLabels: Record<string, string> = {
   max_trades_per_day: 'Max entries per day',
 }
 
-function fmtValue(c: ProfileChange, v: number | boolean): string {
+export function fmtValue(c: ProfileChange, v: number | boolean): string {
   if (typeof v === 'boolean') return v ? 'On' : 'Off'
   if (c.money) return usd(v)
   if (c.key === 'momentum_min') return `${(v * 100).toFixed(2)}%`
   return String(v)
-}
-
-function profileName(id: string, view?: ProfilesView): string {
-  if (id === 'custom') return 'Custom'
-  return view?.profiles.find((p) => p.id === id)?.name ?? human(id)
 }
 
 /** A compact fact line for a profile tile. */
@@ -95,6 +93,7 @@ export function RiskProfilesCard({ token, version, onApplied }: { token: TokenSt
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
+  const publish = useLivePublish()
   const view = res.kind === 'ready' ? res.data : undefined
   const active = view?.match.profile
   // Until the user picks one, preview the active preset (Balanced when custom).
@@ -114,6 +113,9 @@ export function RiskProfilesCard({ token, version, onApplied }: { token: TokenSt
       setMsg(`${sel.name} applied. New entries use these limits and parameters.`)
       setN((x) => x + 1)
       onApplied()
+      // Header switch, Overview card and other views refresh too.
+      publish({ type: 'settings.changed', data: { sections: ['risk', 'strategy'], profile: sel.id, origin: 'settings-card' } })
+      toast({ kind: 'success', title: `Risk tolerance: ${sel.name}`, body: 'New entries use these limits now.' })
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
     } finally {
@@ -124,7 +126,7 @@ export function RiskProfilesCard({ token, version, onApplied }: { token: TokenSt
   return (
     <Card data-testid="risk-profiles">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><Gauge className="size-4" /> Risk appetite</CardTitle>
+        <CardTitle className="flex items-center gap-2"><Gauge className="size-4" /> Risk tolerance</CardTitle>
         <CardDescription>
           Presets that set the risk limits and the strategy&apos;s entry filters together. Every preset stays inside the hard limits: never more than the
           $1,000 starting capital invested and never more than $5 at risk per trade.
@@ -146,7 +148,7 @@ export function RiskProfilesCard({ token, version, onApplied }: { token: TokenSt
         )}
         <div className="grid gap-3 md:grid-cols-3" role="radiogroup" aria-label="Risk profile">
           {view.profiles.map((p) => {
-            const Icon = icons[p.id] ?? Shield
+            const Icon = profileIcons[p.id] ?? Shield
             const isActive = p.id === active
             const isPicked = p.id === picked
             return (

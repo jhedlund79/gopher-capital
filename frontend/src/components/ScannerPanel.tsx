@@ -108,15 +108,15 @@ function SignalList({ signals }: { signals: Signal[] }) {
   return (
     <ul className="divide-y text-sm">
       {signals.map((s) => (
-        <li key={s.id} className="flex items-center justify-between gap-4 py-2">
-          <span className="flex items-center gap-3">
-            <span className="w-14 font-mono font-medium">{s.symbol}</span>
+        <li key={s.id} className="grid grid-cols-[3.5rem_1fr_auto] items-center gap-x-3 gap-y-1 py-2 sm:grid-cols-[3.5rem_minmax(0,1fr)_5rem_12rem_auto]">
+          <span className="font-mono font-medium">{s.symbol}</span>
+          <span className="flex min-w-0 items-center gap-2">
             <ActionBadge action={s.action} />
             <StrategyBadge id={s.strategy_id} />
           </span>
-          <span className="tabular-nums">{s.price.toFixed(2)}</span>
-          <span className="text-muted-foreground text-xs">{exchangeTime(s.bar_start)}</span>
-          <Badge variant="secondary" title={s.status_reason}>{human(s.status)}</Badge>
+          <span className="hidden text-right tabular-nums sm:block">{s.price.toFixed(2)}</span>
+          <span className="text-muted-foreground hidden text-xs sm:block">{exchangeTime(s.bar_start)}</span>
+          <Badge variant="secondary" className="justify-self-end" title={s.status_reason}>{human(s.status)}</Badge>
         </li>
       ))}
     </ul>

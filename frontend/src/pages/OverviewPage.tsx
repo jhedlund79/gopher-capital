@@ -4,6 +4,7 @@ import { EquityChart } from '@/components/EquityChart'
 import { HealthPanel } from '@/components/HealthPanel'
 import { MarketPanel } from '@/components/MarketPanel'
 import { RegimeCard } from '@/components/RegimeCard'
+import { RiskToleranceCard } from '@/components/RiskSwitch'
 import { KpiStrip, PositionsTable, RiskEventsList, TradesTable } from '@/components/sim'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -85,6 +86,7 @@ export function OverviewPage() {
           <CardContent><PollView state={events} what="risk events" skeleton="h-20">{(d) => <RiskEventsList items={d.events} />}</PollView></CardContent>
         </Card>
       </div>
+      <RiskToleranceCard />
       <RegimeCard />
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <MarketPanel />

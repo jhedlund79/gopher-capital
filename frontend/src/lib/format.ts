@@ -53,3 +53,8 @@ const sharesFmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 })
 export function shares(q: number): string {
   return sharesFmt.format(q)
 }
+
+const dayFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' })
+
+/** A session date (YYYY-MM-DD) as "Fri, Dec 18". */
+export const sessionDay = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? dayFmt.format(new Date(`${d}T12:00:00Z`)) : d)

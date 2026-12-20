@@ -14,6 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { usePolling } from '@/hooks/usePolling'
 import { ago, exchangeTime } from '@/lib/format'
 import { rememberManualToken, tokenOf, type TokenState } from '@/lib/token'
+import { cn } from '@/lib/utils'
 import { getScreener, resetSettings, runScreener, saveSettings } from '@/services/api'
 import type { ScreenerConfig, ScreenerResult, ScreenerView, SettingsView } from '@/types/api'
 
@@ -24,7 +25,10 @@ const sources = [
 
 type Form = { enabled: boolean; max_picks: string; min_price: string; max_price: string; max_change_pct: string; sources: string[]; exclude: string }
 
-const toForm = (c: ScreenerConfig): Form => ({
+// Older backends send no screener section: show it as off with the plan defaults.
+const offDefaults: ScreenerConfig = { enabled: false, max_picks: 10, min_price: 5, max_price: 0, max_change_pct: 0, sources: ['most_active', 'gainers'], exclude: [] }
+
+const toForm = (c: ScreenerConfig = offDefaults): Form => ({
   enabled: c.enabled,
   max_picks: String(c.max_picks),
   min_price: String(c.min_price),
@@ -87,7 +91,7 @@ function Picks({ res, today }: { res: ScreenerResult; today: boolean }) {
                     <a href={`#/scanner?symbol=${p.symbol}`} className="hover:underline">{p.symbol}</a>
                   </TableCell>
                   <TableCell className="text-right tabular-nums">${p.price.toFixed(2)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{p.percent_change != null ? `${p.percent_change >= 0 ? '+' : ''}${p.percent_change.toFixed(1)}%` : '—'}</TableCell>
+                  <TableCell className={cn('text-right font-medium tabular-nums', p.percent_change != null && (p.percent_change >= 0 ? 'text-chart-up' : 'text-chart-down'))}>{p.percent_change != null ? `${p.percent_change >= 0 ? '+' : ''}${p.percent_change.toFixed(1)}%` : '—'}</TableCell>
                   <TableCell className="text-right tabular-nums">{compact(p.volume)}</TableCell>
                   <TableCell className="text-muted-foreground text-xs">{p.reasons.join(' · ')}</TableCell>
                 </TableRow>

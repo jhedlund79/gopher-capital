@@ -25,13 +25,13 @@ const signedPct = (v: number | null | undefined, digits = 1) =>
 const secs = (ms: number) => (ms ? `${(ms / 1000).toFixed(1)}s` : '—')
 const roleLabel: Record<LeaderboardModel['role'], string> = { primary: 'Primary', shadow: 'Shadow', 'primary+shadow': 'Primary · shadow' }
 
-/** Accuracy with a thin bar (monochrome). */
+/** Accuracy with a thin bar (chart-2). */
 function Meter({ value }: { value: number | null }) {
   if (value === null) return <span className="text-muted-foreground">—</span>
   return (
     <span className="inline-flex items-center justify-end gap-2">
       <span className="bg-muted hidden h-1.5 w-16 overflow-hidden rounded-full lg:block" aria-hidden>
-        <span className="bg-foreground block h-full rounded-full" style={{ width: `${Math.max(2, Math.min(100, value))}%` }} />
+        <span className="bg-chart-2 block h-full rounded-full" style={{ width: `${Math.max(2, Math.min(100, value))}%` }} />
       </span>
       <span className="w-12 text-right font-semibold tabular-nums">{pctText(value, 1)}</span>
     </span>
@@ -120,6 +120,9 @@ function Quadrant({ label, value, sub, strong }: { label: string; value: number;
   )
 }
 
+/** Verdict mix colours from the chart palette (D-029). */
+const mixColor: Record<string, string> = { BUY: 'bg-chart-up', SELL: 'bg-chart-down', HOLD: 'bg-chart-3', NO_ACTION: 'bg-chart-4' }
+
 function ModelDetail({ m, minConfidence }: { m: LeaderboardModel; minConfidence: number }) {
   const mix = [
     ['BUY', m.buys],
@@ -155,7 +158,7 @@ function ModelDetail({ m, minConfidence }: { m: LeaderboardModel; minConfidence:
             <div key={k} className="grid grid-cols-[5.5rem_1fr_2.5rem] items-center gap-3 text-xs">
               <span className="font-mono">{k}</span>
               <span className="bg-muted h-1.5 overflow-hidden rounded-full">
-                <span className={cn('block h-full rounded-full', k === 'Invalid' ? 'bg-muted-foreground/60' : 'bg-foreground')}
+                <span className={cn('block h-full rounded-full', mixColor[k] ?? 'bg-muted-foreground/60')}
                   style={{ width: `${(v / total) * 100}%` }} />
               </span>
               <span className="text-right tabular-nums">{v}</span>

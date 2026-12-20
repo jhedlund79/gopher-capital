@@ -20,7 +20,7 @@ export function LiveIndicator() {
     <Tooltip>
       <TooltipTrigger asChild>
         <span role="status" aria-label={`Live updates: ${labels[status]}`} data-testid="live-indicator" data-status={status}
-          className="text-muted-foreground hidden h-6 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium md:flex">
+          className="text-muted-foreground flex h-6 items-center gap-1.5 text-xs font-medium">
           <span className="relative flex size-2">
             {live && lastEventAt && (
               // One soft pulse per event (restarted by the key).
@@ -30,7 +30,7 @@ export function LiveIndicator() {
             <span className={cn('relative inline-flex size-2 rounded-full',
               live ? 'bg-foreground' : status === 'connecting' ? 'bg-muted-foreground/60 animate-pulse' : 'border-muted-foreground border')} />
           </span>
-          <span className={cn(live && 'text-foreground')}>{labels[status]}</span>
+          <span className={cn( live && 'text-foreground')}>{labels[status]}</span>
         </span>
       </TooltipTrigger>
       <TooltipContent className="max-w-64">{hint}</TooltipContent>

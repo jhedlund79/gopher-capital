@@ -1,3 +1,4 @@
+import { RiskToleranceCard } from '@/components/RiskSwitch'
 import { SimControls } from '@/components/SimControls'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { PollView } from '@/components/LoadState'
@@ -62,10 +63,13 @@ export function ControlsPage() {
       <div className="lg:col-span-2">
         <SimControls view={v} />
       </div>
+      <div className="lg:col-span-2">
+        <RiskToleranceCard />
+      </div>
       <Card>
         <CardHeader>
           <CardTitle>Risk limits</CardTitle>
-          <CardDescription>Deterministic. The AI cannot change them. Set with RISK_* in .env.</CardDescription>
+          <CardDescription>Deterministic; the AI cannot change them. Set by the risk tolerance above or edited in Settings.</CardDescription>
         </CardHeader>
         <CardContent><PollView state={sim} what="risk limits" skeleton="h-40">{(d) => <Limits v={d} />}</PollView></CardContent>
       </Card>

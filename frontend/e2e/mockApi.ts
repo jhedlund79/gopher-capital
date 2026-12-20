@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 
-import { presetFixture } from './presetMocks'
+import { presetFixture, type ProfileId } from './presetMocks'
 import { marketContextFixture } from './marketContextMocks'
 import { liveFixture, mockLiveEvents } from './liveMocks'
 import { productFixture } from './productMocks'
@@ -87,13 +87,19 @@ const modelStats = [{ model: 'qwen3.8:27b', prompt_version: 'candidate-review-v1
 /** Serves every /api/v1 call from fixtures so the UI can be tested offline. */
 export async function mockApi(page: Page, opts: { autoToken?: boolean } = {}) {
   const autoToken = opts.autoToken ?? true
+  let activeProfile: ProfileId = 'balanced'
   await mockLiveEvents(page)
   await page.route('**/api/v1/**', async (route) => {
     const url = new URL(route.request().url())
     const p = url.pathname.replace('/api/v1', '')
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
+    const applied = /^\/profiles\/(conservative|balanced|aggressive)\/apply$/.exec(p)
+    if (applied && route.request().method() === 'POST' && route.request().headers()['authorization'] === 'Bearer test-token') {
+      activeProfile = applied[1] as ProfileId
+      return json(presetFixture('/profiles', activeProfile))
+    }
     if (route.request().method() === 'POST') return json({ error: 'invalid or missing API token' }, 401)
-    const preset = presetFixture(p)
+    const preset = presetFixture(p, activeProfile)
     if (preset !== undefined) return json(preset)
     const mctx = marketContextFixture(p)
     if (mctx !== undefined) return json(mctx)
