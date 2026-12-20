@@ -1115,3 +1115,162 @@ export interface AutopilotCandidates {
   running: boolean
   step?: string
 }
+
+
+// ---- AI strategy lab (GET /lab) ----
+
+/** Declarative rule spec (backend internal/rules). Data only; shown as JSON. */
+export interface RuleSpec {
+  version: number
+  name: string
+  description?: string
+  [key: string]: unknown
+}
+
+export type RuleStatus = 'candidate' | 'active' | 'retired' | 'rejected'
+
+export interface LabMetrics {
+  trades: number
+  wins: number
+  losses: number
+  win_rate: number
+  profit_factor: number
+  net_pnl_cents: number
+  return_pct: number
+  expectancy_cents: number
+  max_drawdown_cents: number
+  max_drawdown_pct: number
+  fees_cents: number
+  signals: number
+  entries_rejected: number
+  buy_hold_return_pct: number
+}
+
+export interface LabSegment {
+  run_id: string
+  from: string
+  to: string
+  sessions: number
+  metrics: LabMetrics
+  /** null in the GET /lab list; present in GET /lab/strategies/{id}. */
+  equity: { time: string; equity_cents: number }[] | null
+}
+
+export interface LabEvaluation {
+  strategy_id: string
+  spec_hash: string
+  symbols: string[]
+  from: string
+  to: string
+  feed: string
+  oos_pct: number
+  in_sample: LabSegment
+  out_of_sample: LabSegment
+  score: number
+  passed: boolean
+  reasons: string[]
+  score_rule: string
+  warnings: string[]
+  evaluated_at: string
+  duration_ms: number
+}
+
+export interface RuleStrategy {
+  id: string
+  spec_hash: string
+  name: string
+  spec: RuleSpec
+  /** The spec in plain English. */
+  rules: string[]
+  status: RuleStatus
+  status_reason?: string
+  source: string
+  model?: string
+  /** The proposer's explanation (untrusted text, render as text only). */
+  rationale?: string
+  lab_run_id?: string
+  score: number | null
+  evaluation?: LabEvaluation
+  evaluated_at?: string
+  created_at: string
+  updated_at: string
+  enabled: boolean
+}
+
+export interface LabAttempt {
+  n: number
+  model: string
+  system: string
+  prompt: string
+  response: string
+  valid: number
+  errors: string[]
+  latency_ms: number
+  prompt_tokens: number
+  completion_tokens: number
+}
+
+export interface LabRunCandidate {
+  strategy_id: string
+  name: string
+  source: string
+  outcome: 'evaluated' | 'duplicate' | 'failed' | 'skipped'
+  status?: RuleStatus
+  score?: number
+  passed: boolean
+  error?: string
+}
+
+export interface LabRun {
+  id: string
+  trigger: string
+  status: 'running' | 'done' | 'failed' | 'cancelled'
+  started_at: string
+  finished_at?: string
+  use_ai: boolean
+  model?: string
+  max: number
+  candidates: LabRunCandidate[]
+  /** Only in GET /lab/runs/{id}. */
+  attempts?: LabAttempt[]
+  notes: string[]
+  error?: string
+  step?: string
+  steps_done: number
+  steps_total: number
+}
+
+export interface LabGates {
+  min_trades: number
+  min_oos_trades: number
+  min_oos_profit_factor: number
+  max_oos_drawdown_pct: number
+  require_is_profit: boolean
+  require_oos_profit: boolean
+}
+
+export interface LabPlan {
+  symbols: string[]
+  from: string
+  to: string
+  in_from: string
+  in_to: string
+  out_from: string
+  out_to: string
+  in_sessions: number
+  out_sessions: number
+}
+
+export interface LabOverview {
+  current: LabRun | null
+  strategies: RuleStrategy[]
+  runs: LabRun[]
+  ai_ready: boolean
+  model: string
+  gates: LabGates
+  score_rule: string
+  oos_pct: number
+  plan: LabPlan | null
+  plan_error: string
+  features: string[]
+}

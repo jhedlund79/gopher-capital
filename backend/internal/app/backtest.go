@@ -141,5 +141,8 @@ func (a *App) Backtest(ctx context.Context, req backtest.Request, fetch bool) (b
 func (a *App) Close() error {
 	a.btCancel()
 	a.backtests.Wait()
+	if a.lab != nil {
+		a.lab.Wait()
+	}
 	return a.db.Close()
 }

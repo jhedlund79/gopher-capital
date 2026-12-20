@@ -40,6 +40,9 @@ import type {
   AutopilotChange,
   AutopilotCandidates,
   AutopilotSettings,
+  LabOverview,
+  LabRun,
+  RuleStrategy,
 } from '@/types/api'
 
 const BASE = '/api/v1'
@@ -273,3 +276,23 @@ export const revertAutopilotChange = (id: number, token: string) => postJSON<Aut
 
 export const saveAutopilotSettings = (patch: Partial<AutopilotSettings>, token: string) =>
   sendJSON<AutopilotSettings>('PUT', '/autopilot/settings', token, patch)
+// ---- AI strategy lab ----
+
+export const getLab = (signal?: AbortSignal) => getJSON<LabOverview>('/lab', signal)
+
+export const getRuleStrategy = (id: string, signal?: AbortSignal) =>
+  getJSON<RuleStrategy>(`/lab/strategies/${encodeURIComponent(id)}`, signal)
+
+export const getLabRun = (id: string, signal?: AbortSignal) => getJSON<LabRun>(`/lab/runs/${encodeURIComponent(id)}`, signal)
+
+/** Starts a lab run: local AI proposals (unless noAI) plus unstored seeds, each evaluated on the full stored history. */
+export const startLabRun = (opts: { max?: number; no_ai?: boolean }, token: string) => postJSON<LabRun>('/lab/run', token, opts)
+
+export const cancelLabRun = (token: string) => postJSON<{ cancelling: boolean }>('/lab/cancel', token, {})
+
+/** Activates a rule strategy that passed its gates (the risk engine still decides every entry). */
+export const activateRuleStrategy = (id: string, token: string, reason = '') =>
+  postJSON<RuleStrategy>(`/lab/strategies/${encodeURIComponent(id)}/activate`, token, { reason })
+
+export const retireRuleStrategy = (id: string, token: string, reason = '') =>
+  postJSON<RuleStrategy>(`/lab/strategies/${encodeURIComponent(id)}/retire`, token, { reason })

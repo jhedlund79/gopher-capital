@@ -21,6 +21,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/events"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/lab"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market/alpaca"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
@@ -68,9 +69,11 @@ type App struct {
 	liveKick chan struct{} // wakes livePump
 	shadow   *shadowRunner // shadow model reviews for the AI leaderboard (shadow.go)
 
-	paper     *alpacapaper.Client  // nil unless the Alpaca paper broker is active (safeguards.go)
-	guards    *safeguards.Manager  // kill switch, reconciliation, pre-trade checks (safeguards.go)
-	autopilot *autopilot.Autopilot // automatic strategy tuning with guardrails (autopilot.go)
+	paper      *alpacapaper.Client  // nil unless the Alpaca paper broker is active (safeguards.go)
+	guards     *safeguards.Manager  // kill switch, reconciliation, pre-trade checks (safeguards.go)
+	autopilot  *autopilot.Autopilot // automatic strategy tuning with guardrails (autopilot.go)
+	aiProvider ai.Provider          // local Ollama runtime (nil if unavailable)
+	lab        *lab.Lab             // AI strategy lab (lab.go)
 }
 
 // New opens the database (running migrations) and builds the HTTP server.
@@ -115,6 +118,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, err
 	}
 	a.buildBacktest()
+	if err := a.buildLab(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
 	a.buildReports()
 	if err := a.buildAutopilot(ctx, nil, nil); err != nil {
 		db.Close()
@@ -180,6 +187,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Setup:         a.setupCheck,
 		Safeguards:    &api.SafeguardsOptions{Manager: a.guards},
 		Autopilot:     &api.AutopilotOptions{Service: a.autopilot, Base: a.btCtx},
+		Lab:           &api.LabOptions{Lab: a.lab},
 	})
 	if handler, err = a.withFrontend(handler); err != nil {
 		db.Close()
@@ -239,6 +247,7 @@ func (a *App) buildAI() error {
 	} else {
 		provider = o
 	}
+	a.aiProvider = provider
 	a.analyzer = ai.NewAnalyzer(provider, a.db.AI(), ai.Config{
 		Mode: ai.Mode(a.cfg.AIMode), Model: a.cfg.OllamaModel, BaseURL: a.cfg.OllamaBaseURL,
 		MinConfidence: a.cfg.AIMinConfidence, NumCtx: a.cfg.OllamaNumCtx, Logger: a.log.With("component", "ai"),
@@ -386,6 +395,7 @@ func (a *App) Run(ctx context.Context) error {
 	case err := <-errCh:
 		a.btCancel()
 		a.backtests.Wait()
+		a.lab.Wait()
 		if !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("http server: %w", err)
 		}
@@ -397,6 +407,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.bus.Close() // ends live event streams so Shutdown does not wait on them
 	a.btCancel()
 	a.backtests.Wait()
+	a.lab.Wait()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := a.server.Shutdown(shutdownCtx); err != nil {

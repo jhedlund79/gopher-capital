@@ -174,7 +174,7 @@ func (m *Manager) Select(ids []string) ([]Strategy, error) {
 		return m.Enabled(), nil
 	}
 	for _, id := range ids {
-		if _, ok := kindOf(id); !ok {
+		if !m.known(id) {
 			return nil, fmt.Errorf("unknown strategy %q", id)
 		}
 	}
@@ -203,7 +203,7 @@ func (m *Manager) DefaultsFor(id string) any {
 // SetEnabled turns a strategy on or off. The last enabled strategy cannot
 // be turned off.
 func (m *Manager) SetEnabled(ctx context.Context, id string, on bool) (Strategy, error) {
-	if _, ok := kindOf(id); !ok {
+	if !m.known(id) {
 		return nil, fmt.Errorf("unknown strategy %q", id)
 	}
 	m.mu.Lock()

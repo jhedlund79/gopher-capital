@@ -9,6 +9,7 @@ import { AutopilotPage } from '@/pages/AutopilotPage'
 import { BacktestPage } from '@/pages/BacktestPage'
 import { ControlsPage } from '@/pages/ControlsPage'
 import { JournalPage } from '@/pages/JournalPage'
+import { LabPage } from '@/pages/LabPage'
 import { OverviewPage } from '@/pages/OverviewPage'
 import { PerformancePage } from '@/pages/PerformancePage'
 import { ReportsPage } from '@/pages/ReportsPage'
@@ -22,6 +23,7 @@ const pages: Record<string, () => React.JSX.Element> = {
   '/scanner': ScannerPage,
   '/backtest': BacktestPage,
   '/autopilot': AutopilotPage,
+  '/lab': LabPage,
   '/ai': AIPage,
   '/ai-models': AIModelsPage,
   '/controls': ControlsPage,
