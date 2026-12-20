@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 
 import { AlertsBell } from '@/components/AlertsBell'
 import { CommandPalette } from '@/components/CommandPalette'
+import { LiveIndicator } from '@/components/LiveIndicator'
 import { ModeBadge } from '@/components/ModeBadge'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { Badge } from '@/components/ui/badge'
@@ -27,6 +28,8 @@ import { exchangeTime } from '@/lib/format'
 import { routeGroups, routes } from '@/lib/routes'
 import { getMarketStatus, getSimulation } from '@/services/api'
 
+const MARKET_EVENTS = ['market.sync', 'session'] as const
+
 const clockFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', second: '2-digit' })
 
 function Clock() {
@@ -39,7 +42,7 @@ function Clock() {
 }
 
 function MarketBadge() {
-  const m = usePolling(getMarketStatus, 30_000)
+  const m = usePolling(getMarketStatus, 30_000, MARKET_EVENTS)
   if (m.kind !== 'ready') return null
   const mk = m.data.market
   const label = !mk.calendar_known ? 'Calendar unknown' : mk.is_open ? 'Market open' : 'Market closed'
@@ -48,7 +51,7 @@ function MarketBadge() {
     <span className="hidden items-center gap-2 sm:flex" title={hint}>
       <span className={`size-2 rounded-full ${mk.is_open ? 'bg-foreground' : 'border-muted-foreground border'}`} aria-hidden />
       <span className="text-xs font-medium">{label}</span>
-      <span className="text-muted-foreground hidden text-xs lg:inline">{hint}</span>
+      <span className="text-muted-foreground hidden text-xs 2xl:inline">{hint}</span>
     </span>
   )
 }
@@ -124,6 +127,7 @@ export function AppShell({ route, children }: { route: string; children: ReactNo
             <ModeBadge />
           </div>
           <CommandPalette />
+          <LiveIndicator />
           <MarketBadge />
           <Separator orientation="vertical" className="hidden data-[orientation=vertical]:h-4 sm:block" />
           <span className="hidden xl:inline">

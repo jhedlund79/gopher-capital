@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   ListOrdered,
   Settings,
+  Trophy,
   ShieldCheck,
 } from 'lucide-react'
 
@@ -32,6 +33,7 @@ export const routes: Route[] = [
   { path: '/scanner', title: 'Scanner & charts', description: 'Strategy evaluation per symbol and price charts', icon: CandlestickChart, group: 'Research', keywords: 'chart candles signals' },
   { path: '/backtest', title: 'Backtesting', description: 'Replay the strategy on history with the same risk rules and costs', icon: FlaskConical, group: 'Research', keywords: 'history replay' },
   { path: '/ai', title: 'Local AI', description: 'Model health and every recorded analysis', icon: Bot, group: 'Research', keywords: 'ollama model analysis' },
+  { path: '/ai-models', title: 'AI models', description: 'Leaderboard: the configured model and shadow models scored against what actually happened', icon: Trophy, group: 'Research', keywords: 'leaderboard shadow compare accuracy ollama' },
   { path: '/activity', title: 'Activity log', description: 'Every decision, order, rejection, alert and setting change in one timeline', icon: Activity, group: 'System', keywords: 'audit log events history' },
   { path: '/controls', title: 'Risk & controls', description: 'Start or stop the simulation, limits and execution model', icon: ShieldCheck, group: 'System', keywords: 'start stop pause emergency' },
   { path: '/settings', title: 'Settings', description: 'Symbols, risk limits, local AI, strategy, alerts and backups', icon: Settings, group: 'System', keywords: 'config preferences alerts backup symbols watchlist' },

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 
+import { liveFixture, mockLiveEvents } from './liveMocks'
 import { productFixture } from './productMocks'
 import { backtestList, backtestResult, events, fills, orders, simView, trades } from '../src/test/fixtures'
 
@@ -51,11 +52,14 @@ const ai = { mode: 'gate', model: 'qwen3.8:27b', provider: 'ollama', min_confide
 /** Serves every /api/v1 call from fixtures so the UI can be tested offline. */
 export async function mockApi(page: Page, opts: { autoToken?: boolean } = {}) {
   const autoToken = opts.autoToken ?? true
+  await mockLiveEvents(page)
   await page.route('**/api/v1/**', async (route) => {
     const url = new URL(route.request().url())
     const p = url.pathname.replace('/api/v1', '')
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
     if (route.request().method() === 'POST') return json({ error: 'invalid or missing API token' }, 401)
+    const live = liveFixture(p)
+    if (live !== undefined) return json(live)
     const product = productFixture(p, url)
     if (product !== undefined) return json(product)
     switch (true) {
@@ -76,7 +80,7 @@ export async function mockApi(page: Page, opts: { autoToken?: boolean } = {}) {
       case p === '/backtests': return json(backtestList())
       case p.startsWith('/backtests/'): return json(backtestResult())
       case p === '/scanner': return json({ scan: null })
-      case p === '/ai/status': return json(ai)
+      case p === '/ai/status': return json({ ...ai, installed_models: [...ai.installed_models, { name: 'gemma3:12b', digest: 'y', size: 8e9 }, { name: 'llama3.2:3b', digest: 'z', size: 2e9 }] })
       case p === '/ai/analyses': return json({ analyses: [] })
       case p === '/ai/models/stats': return json({ models: [] })
       default: return json({ error: 'not found' }, 404)

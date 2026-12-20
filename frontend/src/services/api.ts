@@ -13,6 +13,7 @@ import type {
   AIStatus,
   Analysis,
   BacktestJob,
+  Leaderboard,
   BacktestList,
   BacktestRequest,
   BacktestResult,
@@ -61,6 +62,11 @@ export const getAIStatus = (signal?: AbortSignal) => getJSON<AIStatus>('/ai/stat
 export const getAnalyses = (signal?: AbortSignal) => getJSON<{ analyses: Analysis[] }>('/ai/analyses?limit=8', signal)
 
 export const getModelStats = (signal?: AbortSignal) => getJSON<{ models: ModelStats[] }>('/ai/models/stats', signal)
+
+export const getLeaderboard = (days: number, signal?: AbortSignal) => getJSON<Leaderboard>(`/ai/leaderboard?days=${days}`, signal)
+
+/** URL of the live event stream (server-sent events). */
+export const EVENTS_URL = `${BASE}/events/stream`
 
 export const getSimulation = (signal?: AbortSignal) => getJSON<SimulationView>('/simulation', signal)
 

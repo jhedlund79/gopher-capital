@@ -581,6 +581,8 @@ export interface AIRuntime {
   mode: 'off' | 'advisory' | 'gate'
   model: string
   min_confidence: number
+  /** Installed models that review the same signals in shadow mode (never decide). */
+  shadow_models?: string[] | null
 }
 
 export interface AlertSettings {
@@ -633,4 +635,97 @@ export interface StrategyInfo {
   defaults: Record<string, number | boolean | string>
   params_hash?: string
   warmup_bars?: number
+}
+
+// ---- Live events (GET /events/stream) ----
+
+export type LiveEventType =
+  | 'market.sync'
+  | 'signal'
+  | 'fill'
+  | 'trade.closed'
+  | 'risk'
+  | 'session'
+  | 'alert'
+  | 'settings.changed'
+  | 'ai.shadow'
+  /** Synthetic: the stream (re)connected or missed events; refresh everything. */
+  | 'resync'
+
+export interface LiveEvent {
+  type: LiveEventType
+  id?: number
+  time?: string
+  data?: Record<string, unknown>
+}
+
+// ---- AI model leaderboard (GET /ai/leaderboard) ----
+
+export interface LeaderboardOutcome {
+  known: boolean
+  win: boolean
+  return_pct: number
+  source: 'trade' | 'replay' | 'pending'
+  exit?: 'stop' | 'target' | 'close'
+}
+
+export interface LeaderboardModel {
+  rank: number
+  model: string
+  role: 'primary' | 'shadow' | 'primary+shadow'
+  active: boolean
+  verdicts: number
+  invalid: number
+  invalid_rate: number
+  approvals: number
+  buys: number
+  holds: number
+  sells: number
+  no_actions: number
+  avg_latency_ms: number
+  p95_latency_ms: number
+  agreement_n: number
+  agreement_pct: number | null
+  resolved: number
+  correct: number
+  accuracy_pct: number | null
+  approved_wins: number
+  approved_losses: number
+  vetoed_wins: number
+  vetoed_losses: number
+  precision_pct: number | null
+  avg_approved_return_pct: number | null
+  lift_pct: number | null
+  last_verdict_at?: string
+}
+
+export interface LeaderboardCell {
+  action?: string
+  confidence: number
+  valid: boolean
+  approves: boolean
+  latency_ms: number
+  shadow: boolean
+  error?: string
+}
+
+export interface LeaderboardSignal {
+  uid: string
+  symbol: string
+  at: string
+  outcome: LeaderboardOutcome
+  verdicts: Record<string, LeaderboardCell>
+}
+
+export interface Leaderboard {
+  generated_at: string
+  since: string
+  min_confidence: number
+  primary_model: string
+  shadow_models: string[]
+  signals: number
+  resolved: number
+  baseline: { resolved: number; wins: number; win_rate_pct: number | null; avg_return_pct: number | null }
+  models: LeaderboardModel[]
+  recent: LeaderboardSignal[]
 }

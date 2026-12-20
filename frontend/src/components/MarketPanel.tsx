@@ -9,8 +9,10 @@ import { usePolling } from '@/hooks/usePolling'
 import { ago, exchangeTime } from '@/lib/format'
 import { getMarketStatus } from '@/services/api'
 
+const MARKET_EVENTS = ['market.sync'] as const
+
 export function MarketPanel({ pollMs = 15_000 }: { pollMs?: number }) {
-  const state = usePolling(getMarketStatus, pollMs)
+  const state = usePolling(getMarketStatus, pollMs, MARKET_EVENTS)
 
   return (
     <Card>

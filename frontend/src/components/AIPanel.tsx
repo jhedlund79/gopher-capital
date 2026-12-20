@@ -115,9 +115,11 @@ function StatsTable({ rows }: { rows: ModelStats[] }) {
   )
 }
 
+const AI_EVENTS = ['signal', 'settings.changed'] as const
+
 export function AIPanel({ pollMs = 20_000 }: { pollMs?: number }) {
   const status = usePolling(getAIStatus, pollMs)
-  const analyses = usePolling(getAnalyses, pollMs)
+  const analyses = usePolling(getAnalyses, pollMs, AI_EVENTS)
   const stats = usePolling(getModelStats, pollMs * 3)
 
   return (

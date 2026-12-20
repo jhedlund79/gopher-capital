@@ -1,7 +1,9 @@
 import { AppShell } from '@/components/AppShell'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useHashRoute } from '@/hooks/useHashRoute'
+import { LiveEventsProvider } from '@/hooks/useLiveEvents'
 import { ActivityPage } from '@/pages/ActivityPage'
+import { AIModelsPage } from '@/pages/AIModelsPage'
 import { AIPage } from '@/pages/AIPage'
 import { BacktestPage } from '@/pages/BacktestPage'
 import { ControlsPage } from '@/pages/ControlsPage'
@@ -19,6 +21,7 @@ const pages: Record<string, () => React.JSX.Element> = {
   '/scanner': ScannerPage,
   '/backtest': BacktestPage,
   '/ai': AIPage,
+  '/ai-models': AIModelsPage,
   '/controls': ControlsPage,
   '/performance': PerformancePage,
   '/journal': JournalPage,
@@ -31,10 +34,12 @@ export default function App() {
   const route = useHashRoute()
   const Page = pages[route] ?? OverviewPage
   return (
-    <TooltipProvider delayDuration={300}>
-      <AppShell route={pages[route] ? route : '/'}>
-        <Page />
-      </AppShell>
-    </TooltipProvider>
+    <LiveEventsProvider>
+      <TooltipProvider delayDuration={300}>
+        <AppShell route={pages[route] ? route : '/'}>
+          <Page />
+        </AppShell>
+      </TooltipProvider>
+    </LiveEventsProvider>
   )
 }
