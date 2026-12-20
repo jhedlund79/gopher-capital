@@ -161,6 +161,13 @@ func (v *Values) Normalize() {
 		}
 	}
 	v.Symbols = out
+	var shadows []string
+	for _, m := range v.AI.ShadowModels {
+		if m = strings.TrimSpace(m); m != "" {
+			shadows = append(shadows, m)
+		}
+	}
+	v.AI.ShadowModels = shadows
 	v.Alerts.NtfyServer = strings.TrimRight(strings.TrimSpace(v.Alerts.NtfyServer), "/")
 	v.Alerts.NtfyTopic = strings.TrimSpace(v.Alerts.NtfyTopic)
 	v.Screener.Normalize()
@@ -266,6 +273,7 @@ func (m *Manager) Get() Values {
 	v.Alerts.Events = slices.Clone(v.Alerts.Events)
 	v.Screener.Sources = slices.Clone(v.Screener.Sources)
 	v.Screener.Exclude = slices.Clone(v.Screener.Exclude)
+	v.AI.ShadowModels = slices.Clone(v.AI.ShadowModels)
 	return v
 }
 

@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 
 import { AlertsBell } from '@/components/AlertsBell'
 import { CommandPalette } from '@/components/CommandPalette'
+import { LiveIndicator } from '@/components/LiveIndicator'
 import { ModeBadge } from '@/components/ModeBadge'
 import { RegimeChip } from '@/components/RegimeCard'
 import { ThemeToggle } from '@/components/ThemeToggle'
@@ -28,6 +29,8 @@ import { exchangeTime } from '@/lib/format'
 import { routeGroups, routes } from '@/lib/routes'
 import { getMarketStatus, getSimulation } from '@/services/api'
 
+const MARKET_EVENTS = ['market.sync', 'session'] as const
+
 const clockFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', second: '2-digit' })
 
 function Clock() {
@@ -40,7 +43,7 @@ function Clock() {
 }
 
 function MarketBadge() {
-  const m = usePolling(getMarketStatus, 30_000)
+  const m = usePolling(getMarketStatus, 30_000, MARKET_EVENTS)
   if (m.kind !== 'ready') return null
   const mk = m.data.market
   const label = !mk.calendar_known ? 'Calendar unknown' : mk.is_open ? 'Market open' : 'Market closed'
@@ -125,6 +128,7 @@ export function AppShell({ route, children }: { route: string; children: ReactNo
             <ModeBadge />
           </div>
           <CommandPalette />
+          <LiveIndicator />
           <MarketBadge />
           <RegimeChip />
           <Separator orientation="vertical" className="hidden data-[orientation=vertical]:h-4 sm:block" />

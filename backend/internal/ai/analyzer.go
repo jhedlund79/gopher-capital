@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -69,6 +71,7 @@ type Store interface {
 type Config struct {
 	Mode          Mode
 	Model         string
+	ShadowModels  []string
 	BaseURL       string
 	MinConfidence float64
 	NumCtx        int
@@ -93,7 +96,16 @@ type Runtime struct {
 	Mode          Mode    `json:"mode"`
 	Model         string  `json:"model"`
 	MinConfidence float64 `json:"min_confidence"`
+	// ShadowModels are installed models that review the same entry
+	// signals in shadow mode for the AI model leaderboard. Their verdicts
+	// are recorded and scored but never used for a decision.
+	ShadowModels []string `json:"shadow_models,omitempty"`
 }
+
+// MaxShadowModels bounds how many shadow models may be configured.
+const MaxShadowModels = 3
+
+var modelNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,127}$`)
 
 // Validate checks a runtime configuration.
 func (r Runtime) Validate() error {
@@ -108,6 +120,19 @@ func (r Runtime) Validate() error {
 	if r.MinConfidence < 0 || r.MinConfidence > 1 {
 		return errors.New("minimum confidence must be between 0 and 1")
 	}
+	if len(r.ShadowModels) > MaxShadowModels {
+		return fmt.Errorf("at most %d shadow models", MaxShadowModels)
+	}
+	seen := map[string]bool{}
+	for _, m := range r.ShadowModels {
+		if !modelNameRE.MatchString(m) {
+			return fmt.Errorf("shadow model %q is not a valid model name", m)
+		}
+		if seen[m] {
+			return fmt.Errorf("shadow model %s is listed twice", m)
+		}
+		seen[m] = true
+	}
 	return nil
 }
 
@@ -119,13 +144,27 @@ func (a *Analyzer) SetRuntime(r Runtime) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.cfg.Mode, a.cfg.Model, a.cfg.MinConfidence = r.Mode, r.Model, r.MinConfidence
+	a.cfg.ShadowModels = slices.Clone(r.ShadowModels)
 	return nil
+}
+
+// ShadowModels returns the configured shadow models, without the current
+// primary model (it already reviews every signal).
+func (a *Analyzer) ShadowModels() []string {
+	c := a.conf()
+	out := make([]string, 0, len(c.ShadowModels))
+	for _, m := range c.ShadowModels {
+		if m != c.Model {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // GetRuntime returns the current runtime configuration.
 func (a *Analyzer) GetRuntime() Runtime {
 	c := a.conf()
-	return Runtime{Mode: c.Mode, Model: c.Model, MinConfidence: c.MinConfidence}
+	return Runtime{Mode: c.Mode, Model: c.Model, MinConfidence: c.MinConfidence, ShadowModels: slices.Clone(c.ShadowModels)}
 }
 
 func (a *Analyzer) conf() Config {

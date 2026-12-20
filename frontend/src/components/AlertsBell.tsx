@@ -9,12 +9,13 @@ import { browserNotifyEnabled, LAST_ALERT_KEY } from '@/lib/notify'
 import { cn } from '@/lib/utils'
 import { getAlerts } from '@/services/api'
 
+const ALERT_EVENTS = ['alert'] as const
 const loadAlerts = (s: AbortSignal) => getAlerts(0, s)
 
 /** Header bell: recent alerts from the backend, an unread dot, and an
  * optional browser notification for each new alert. */
 export function AlertsBell() {
-  const res = usePolling(loadAlerts, 15_000)
+  const res = usePolling(loadAlerts, 15_000, ALERT_EVENTS)
   const alerts = useMemo(() => (res.kind === 'ready' ? (res.data.alerts ?? []) : []), [res])
   const [seen, setSeen] = useState(() => Number(localStorage.getItem(LAST_ALERT_KEY) ?? 0))
   const notified = useRef(seen)

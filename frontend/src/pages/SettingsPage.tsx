@@ -218,7 +218,41 @@ function AICard({ view, token, onSaved }: { view: SettingsView; token: TokenStat
           <p className="text-muted-foreground text-xs">A BUY below this is treated as a veto in gate mode.</p>
         </div>
       </div>
+      <ShadowModelsField models={models.filter((m) => m !== ai.model)} value={ai.shadow_models ?? []}
+        onChange={(v) => (setAI({ ...ai, shadow_models: v }), s.clear())} />
     </SectionCard>
+  )
+}
+
+const MAX_SHADOW_MODELS = 3
+
+/** Picks up to three installed models that review signals in shadow mode. */
+function ShadowModelsField({ models, value, onChange }: { models: string[]; value: string[]; onChange: (v: string[]) => void }) {
+  const all = [...new Set([...models, ...value])]
+  const toggle = (m: string) => onChange(value.includes(m) ? value.filter((x) => x !== m) : [...value, m])
+  return (
+    <div className="space-y-2" role="group" aria-labelledby="shadow-models-label">
+      <Label id="shadow-models-label">Shadow models <span className="text-muted-foreground font-normal">({value.length}/{MAX_SHADOW_MODELS})</span></Label>
+      {all.length === 0 ? (
+        <p className="text-muted-foreground text-xs">No other models installed. Pull one with <code className="font-mono">ollama pull &lt;model&gt;</code> to compare it.</p>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {all.map((m) => {
+            const on = value.includes(m)
+            return (
+              <Button key={m} type="button" size="sm" variant={on ? 'default' : 'outline'} aria-pressed={on}
+                disabled={!on && value.length >= MAX_SHADOW_MODELS} onClick={() => toggle(m)} className="font-mono text-xs">
+                {m}
+              </Button>
+            )
+          })}
+        </div>
+      )}
+      <p className="text-muted-foreground text-xs">
+        They review the same entry signals after each decision, in the background, and are scored on the <a className="underline underline-offset-4" href="#/ai-models">AI models</a> page.
+        They never approve or block a trade. Each one adds load on Ollama.
+      </p>
+    </div>
   )
 }
 

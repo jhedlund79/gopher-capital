@@ -49,6 +49,10 @@ type Options struct {
 	Profiles *ProfilesOptions
 	// MarketContext serves the market regime and news (optional).
 	MarketContext MarketContext
+	// Events, when set, serves GET /api/v1/events/stream.
+	Events *EventsOptions
+	// Leaderboard, when set, serves GET /api/v1/ai/leaderboard.
+	Leaderboard *LeaderboardOptions
 }
 
 // symbols returns the live universe, or static when no provider is set.
@@ -81,6 +85,8 @@ func NewHandler(o Options) http.Handler {
 	s.registerScreener(mux)
 	s.registerProfiles(mux)
 	s.registerMarketContext(mux)
+	s.registerEvents(mux)
+	s.registerLeaderboard(mux)
 	// Unknown /api/v1 routes return JSON 404s rather than the default text.
 	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
@@ -188,6 +194,9 @@ func (s *statusRecorder) WriteHeader(code int) {
 	s.status = code
 	s.ResponseWriter.WriteHeader(code)
 }
+
+// Unwrap lets http.ResponseController reach Flush and deadlines (SSE).
+func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
 func logRequests(log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
