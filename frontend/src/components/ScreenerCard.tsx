@@ -1,5 +1,5 @@
 import { ChevronRight, Loader2, Play, RotateCcw, Save, ScanSearch } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -128,9 +128,14 @@ export function ScreenerCard({ view, token, onSaved }: { view: SettingsView; tok
   const [n, setN] = useState(0)
   const load = useCallback((s: AbortSignal) => getScreener(s), [n]) // eslint-disable-line react-hooks/exhaustive-deps -- n forces a reload
   const scr = usePolling(load, 60_000)
-  const cfg = view.values.screener
+  const cfg = view.values.screener ?? offDefaults
   const [form, setForm] = useState<Form>(() => toForm(cfg))
-  useEffect(() => setForm(toForm(cfg)), [cfg])
+  // Reset the form when saved settings arrive (adjusting state during render, not in an effect).
+  const [seen, setSeen] = useState(cfg)
+  if (seen !== cfg) {
+    setSeen(cfg)
+    setForm(toForm(cfg))
+  }
   const [busy, setBusy] = useState<'' | 'save' | 'run'>('')
   const [msg, setMsg] = useState('')
   const next = fromForm(form)

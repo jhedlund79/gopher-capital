@@ -1,9 +1,8 @@
 import { Activity } from 'lucide-react'
-
-import { AppLogo } from '@/components/AppLogo'
 import { useEffect, useState, type ReactNode } from 'react'
 
 import { AlertsBell } from '@/components/AlertsBell'
+import { AppLogo } from '@/components/AppLogo'
 import { CommandPalette } from '@/components/CommandPalette'
 import { LiveIndicator } from '@/components/LiveIndicator'
 import { ModeBadge } from '@/components/ModeBadge'
@@ -134,6 +133,7 @@ function MobileStatus() {
       </PopoverTrigger>
       <PopoverContent align="end" className="w-64 p-3">
         <dl className="space-y-2.5 text-xs">
+          <div className="flex items-center justify-between gap-3"><dt className="text-muted-foreground">Updates</dt><dd><LiveIndicator /></dd></div>
           <div className="flex items-center justify-between gap-3"><dt className="text-muted-foreground">Market</dt>
             <dd className="text-right font-medium">{mk ? <>{mk.label}<span className="text-muted-foreground block font-normal">{mk.hint}</span></> : '…'}</dd></div>
           <div className="flex items-center justify-between gap-3"><dt className="text-muted-foreground">Regime</dt><dd><RegimeChip always /></dd></div>

@@ -101,11 +101,22 @@ function SectionCard({ title, desc, badge, children, footer }: { title: string; 
   )
 }
 
+/** Local form state that resets whenever the saved value changes (adjusted
+ * during render rather than in an effect, so there is no extra render pass). */
+function useSynced<S, T>(source: S, init: (s: S) => T): [T, (v: T) => void] {
+  const [state, setState] = useState(() => init(source))
+  const [seen, setSeen] = useState(source)
+  if (seen !== source) {
+    setSeen(source)
+    setState(init(source))
+  }
+  return [state, setState]
+}
+
 function SymbolsCard({ view, token, onSaved }: { view: SettingsView; token: TokenState; onSaved: (v: SettingsView) => void }) {
-  const [list, setList] = useState(view.values.symbols)
+  const [list, setList] = useSynced(view.values.symbols, (v) => v)
   const [add, setAdd] = useState('')
   const s = useSaver(token, onSaved)
-  useEffect(() => setList(view.values.symbols), [view.values.symbols])
   const dirty = list.join(',') !== view.values.symbols.join(',')
   const addSymbols = () => {
     const next = add.split(/[\s,]+/).map((x) => x.trim().toUpperCase()).filter((x) => x && !list.includes(x))
@@ -147,9 +158,8 @@ const riskFields: { key: keyof RiskSettings; label: string; money: boolean; help
 
 function RiskCard({ view, token, onSaved }: { view: SettingsView; token: TokenState; onSaved: (v: SettingsView) => void }) {
   const toForm = (r: RiskSettings) => Object.fromEntries(riskFields.map((f) => [f.key, String(f.money ? r[f.key] / 100 : r[f.key])]))
-  const [form, setForm] = useState(() => toForm(view.values.risk))
+  const [form, setForm] = useSynced(view.values.risk, toForm)
   const s = useSaver(token, onSaved)
-  useEffect(() => setForm(toForm(view.values.risk)), [view.values.risk])
   const parsed = Object.fromEntries(riskFields.map((f) => [f.key, f.money ? Math.round(Number(form[f.key]) * 100) : Math.round(Number(form[f.key]))])) as unknown as RiskSettings
   const dirty = riskFields.some((f) => parsed[f.key] !== view.values.risk[f.key])
   return (
@@ -178,9 +188,8 @@ function RiskCard({ view, token, onSaved }: { view: SettingsView; token: TokenSt
 
 function AICard({ view, token, onSaved }: { view: SettingsView; token: TokenState; onSaved: (v: SettingsView) => void }) {
   const status = usePolling(getAIStatus, 60_000)
-  const [ai, setAI] = useState<AIRuntime>(view.values.ai)
+  const [ai, setAI] = useSynced<AIRuntime, AIRuntime>(view.values.ai, (v) => v)
   const s = useSaver(token, onSaved)
-  useEffect(() => setAI(view.values.ai), [view.values.ai])
   const models = status.kind === 'ready' ? status.data.installed_models.map((m) => m.name) : []
   if (ai.model && !models.includes(ai.model)) models.unshift(ai.model)
   const dirty = JSON.stringify(ai) !== JSON.stringify(view.values.ai)
@@ -260,11 +269,10 @@ function ShadowModelsField({ models, value, onChange }: { models: string[]; valu
 }
 
 function AlertsCard({ view, token, onSaved }: { view: SettingsView; token: TokenState; onSaved: (v: SettingsView) => void }) {
-  const [a, setA] = useState<AlertSettings>({ ...view.values.alerts, events: view.values.alerts.events ?? [] })
+  const [a, setA] = useSynced<AlertSettings, AlertSettings>(view.values.alerts, (v) => ({ ...v, events: v.events ?? [] }))
   const [browser, setBrowser] = useState(browserNotifyEnabled)
   const [test, setTest] = useState('')
   const s = useSaver(token, onSaved)
-  useEffect(() => setA({ ...view.values.alerts, events: view.values.alerts.events ?? [] }), [view.values.alerts])
   const dirty = JSON.stringify({ ...a, events: a.events ?? [] }) !== JSON.stringify({ ...view.values.alerts, events: view.values.alerts.events ?? [] })
   const events = a.events ?? []
   const all = events.length === 0
