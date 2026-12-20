@@ -194,7 +194,7 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		// Alpaca's own docs and SDKs name these APCA_API_KEY_ID and
 		// APCA_API_SECRET_KEY; both spellings are accepted.
 		AlpacaAPIKey:              get("ALPACA_API_KEY", get("APCA_API_KEY_ID", get("ALPACA_API_KEY_ID", ""))),
-		AlpacaSecretKey:           get("ALPACA_SECRET_KEY", get("APCA_API_SECRET_KEY", get("ALPACA_API_SECRET_KEY", ""))),
+		AlpacaSecretKey:           get("ALPACA_SECRET_KEY", get("APCA_API_SECRET_KEY", get("ALPACA_API_SECRET_KEY", get("ALPACA_SECRET", "")))),
 		AlpacaDataFeed:            get("ALPACA_DATA_FEED", "iex"),
 		AlpacaDataURL:             strings.TrimRight(get("ALPACA_DATA_URL", "https://data.alpaca.markets"), "/"),
 		AlpacaTradingURL:          strings.TrimRight(get("ALPACA_TRADING_URL", "https://paper-api.alpaca.markets"), "/"),
