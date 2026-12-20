@@ -103,10 +103,15 @@ func (f *fakeAlpaca) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		o := map[string]any{"id": fmt.Sprintf("alp-%d", f.posts), "client_order_id": cid, "symbol": req["symbol"],
 			"side": req["side"], "type": req["type"], "time_in_force": "day", "qty": req["qty"], "filled_qty": "0",
 			"filled_avg_price": nil, "status": "new"}
-		switch f.fillMode {
-		case "fill":
+		if req["type"] == "stop" {
+			o["stop_price"] = req["stop_price"]
+		}
+		switch mode := f.fillMode; {
+		case req["type"] == "stop":
+			// rests until the test triggers it
+		case mode == "fill":
 			o["filled_qty"], o["filled_avg_price"], o["status"] = req["qty"], "100.004", "filled"
-		case "partial":
+		case mode == "partial":
 			o["filled_qty"], o["filled_avg_price"], o["status"] = "1", "100.00", "partially_filled"
 		}
 		f.orders[cid] = o
@@ -167,7 +172,9 @@ func (e *env) advance(d time.Duration) {
 	e.nowMu.Unlock()
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T) *env { return newEnvWith(t, false) }
+
+func newEnvWith(t *testing.T, stops bool) *env {
 	t.Helper()
 	ctx := context.Background()
 	fake := newFake()
@@ -190,9 +197,13 @@ func newEnv(t *testing.T) *env {
 		broker.Account{ID: e.acct, SessionID: "sim_p1", StartingCash: 100000, Cash: 100000}); err != nil {
 		t.Fatal(err)
 	}
-	b, err := alpacapaper.New(api, db.Simulation(), prices{sim.Price{Bid: 99.98, Ask: 100, Time: e.now, Source: "quote"}},
-		alpacapaper.Config{Execution: sim.Config{AccountID: e.acct, Now: e.Now,
-			IsOpen: func(context.Context) (bool, error) { return true, nil }}})
+	cfg := alpacapaper.Config{Execution: sim.Config{AccountID: e.acct, Now: e.Now,
+		IsOpen: func(context.Context) (bool, error) { return true, nil }},
+		Sleep: func(context.Context, time.Duration) error { return nil }}
+	if stops {
+		cfg.Stops = db.Stops()
+	}
+	b, err := alpacapaper.New(api, db.Simulation(), prices{sim.Price{Bid: 99.98, Ask: 100, Time: e.now, Source: "quote"}}, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

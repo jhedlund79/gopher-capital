@@ -36,6 +36,11 @@ type Config struct {
 	// after it was recorded locally is marked rejected ("never reached the
 	// broker"). Default 2 minutes.
 	UnconfirmedAfter time.Duration
+	// Stops, when set, keeps a protective stop order resting at Alpaca for
+	// every open position (stops.go). nil disables broker-held stops.
+	Stops StopStore
+	// Sleep waits between cancel checks (replaceable in tests).
+	Sleep func(ctx context.Context, d time.Duration) error
 }
 
 // Broker routes orders to Alpaca paper and books the reported fills in
@@ -64,6 +69,16 @@ func New(api API, store sim.Store, prices sim.PriceSource, cfg Config) (*Broker,
 		cfg.UnconfirmedAfter = 2 * time.Minute
 	}
 	cfg.Execution = est.Config()
+	if cfg.Sleep == nil {
+		cfg.Sleep = func(ctx context.Context, d time.Duration) error {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(d):
+				return nil
+			}
+		}
+	}
 	return &Broker{api: api, store: store, est: est, cfg: cfg}, nil
 }
 
@@ -132,6 +147,14 @@ func (b *Broker) SubmitOrder(ctx context.Context, r broker.OrderRequest) (broker
 		return broker.Order{}, errors.New("client order id required")
 	}
 	acct := b.cfg.Execution.AccountID
+	if r.Side == broker.Sell {
+		// Alpaca holds the shares of a resting stop: release it first. If
+		// it executed meanwhile, its fill is booked and this sell is then
+		// refused locally as larger than the position.
+		if err := b.releaseStop(ctx, r.Symbol); err != nil {
+			return broker.Order{}, fmt.Errorf("release protective stop: %w", err)
+		}
+	}
 	now := b.now()
 
 	var o broker.Order
@@ -391,6 +414,9 @@ func (b *Broker) Process(ctx context.Context) error {
 		if _, err := b.refresh(ctx, o); err != nil {
 			errs = append(errs, fmt.Errorf("order %s: %w", o.ID, err))
 		}
+	}
+	if err := b.syncStops(ctx); err != nil {
+		errs = append(errs, fmt.Errorf("protective stops: %w", err))
 	}
 	return errors.Join(errs...)
 }

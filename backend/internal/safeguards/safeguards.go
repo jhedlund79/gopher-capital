@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"sync"
 	"time"
 
@@ -359,9 +360,21 @@ func (m *Manager) compare(ctx context.Context) ([]string, error) {
 	for _, o := range os {
 		known[alpacapaper.ClientOrderID(acct, o.ClientOrderID)] = o
 	}
+	held := map[string]bool{}
+	for _, p := range ps {
+		held[p.Symbol] = true
+	}
 	remoteOpen := map[string]bool{}
 	for _, ro := range ros {
 		remoteOpen[ro.ClientOrderID] = true
+		if strings.HasPrefix(ro.ClientOrderID, alpacapaper.StopClientPrefix) && ro.Side == "sell" {
+			// A broker-held protective stop: expected while the position is
+			// open; the broker cancels it when the position closes.
+			if !held[ro.Symbol] {
+				problems = append(problems, fmt.Sprintf("broker has a protective stop for %s but the local book holds none", ro.Symbol))
+			}
+			continue
+		}
 		if _, ok := known[ro.ClientOrderID]; !ok {
 			problems = append(problems, fmt.Sprintf("broker has an open %s order for %s that this app did not place", ro.Side, ro.Symbol))
 		}

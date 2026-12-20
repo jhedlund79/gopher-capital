@@ -391,6 +391,7 @@ type Order struct {
 	FilledQty      string  `json:"filled_qty"`
 	FilledAvgPrice *string `json:"filled_avg_price"`
 	LimitPrice     *string `json:"limit_price"`
+	StopPrice      *string `json:"stop_price"`
 	Status         string  `json:"status"`
 	CreatedAt      string  `json:"created_at"`
 	UpdatedAt      string  `json:"updated_at"`
@@ -414,6 +415,7 @@ type OrderRequest struct {
 	Type          string `json:"type"`
 	TimeInForce   string `json:"time_in_force"`
 	LimitPrice    string `json:"limit_price,omitempty"`
+	StopPrice     string `json:"stop_price,omitempty"`
 	ClientOrderID string `json:"client_order_id"`
 }
 

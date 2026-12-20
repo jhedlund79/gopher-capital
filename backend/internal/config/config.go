@@ -60,7 +60,10 @@ type Config struct {
 	TradingMode string // simulation | paper
 	// PaperBrokerEnabled routes orders to the Alpaca PAPER account (never
 	// live) when TradingMode is also "paper". Off by default.
-	PaperBrokerEnabled        bool
+	PaperBrokerEnabled bool
+	// PaperBrokerStops keeps a protective stop order resting at the
+	// broker for every open position (D-044). Default on.
+	PaperBrokerStops          bool
 	SimulationStartingCapital int
 	SimulationDurationDays    int
 	LiveTradingEnabled        bool
@@ -254,6 +257,7 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		SimulationDurationDays:    atoi("SIMULATION_DURATION_DAYS", "30"),
 		LiveTradingEnabled:        atob("LIVE_TRADING_ENABLED", "false"),
 		PaperBrokerEnabled:        atob("PAPER_BROKER_ENABLED", "false"),
+		PaperBrokerStops:          atob("BROKER_PROTECTIVE_STOPS", "true"),
 		RiskMaxOpenPositions:      atoi("RISK_MAX_OPEN_POSITIONS", "2"),
 		RiskMaxExposure:           atof("RISK_MAX_EXPOSURE", "500"),
 		RiskMaxPositionValue:      atof("RISK_MAX_POSITION_VALUE", "250"),

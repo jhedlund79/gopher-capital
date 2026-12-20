@@ -315,3 +315,20 @@ func TestConfigValidation(t *testing.T) {
 		t.Fatal("accepted")
 	}
 }
+
+func TestReconcileAcceptsProtectiveStops(t *testing.T) {
+	ctx := context.Background()
+	r := &fakeRemote{acct: alpacapaper.Account{Status: "ACTIVE", BuyingPower: 100000, Cash: 100000, Multiplier: 1, NonMarginableBuyingPower: 100000}}
+	f := newFixture(t, r)
+	f.eng.positions = []broker.Position{{Symbol: "AAPL", Qty: money.WholeShares(2)}}
+	r.positions = []alpacapaper.Position{{Symbol: "AAPL", Qty: "2", Side: "long"}}
+	r.orders = []alpacapaper.Order{{ClientOrderID: alpacapaper.StopClientID("acct1", "AAPL", 1), Symbol: "AAPL", Side: "sell", Type: "stop"}}
+	if s, _ := f.m.Reconcile(ctx); len(s.Problems) != 0 {
+		t.Fatalf("protective stop flagged: %v", s.Problems)
+	}
+	// A protective stop for a symbol the book does not hold is a problem.
+	r.orders = append(r.orders, alpacapaper.Order{ClientOrderID: alpacapaper.StopClientID("acct1", "TSLA", 1), Symbol: "TSLA", Side: "sell", Type: "stop"})
+	if s, _ := f.m.Reconcile(ctx); len(s.Problems) != 1 {
+		t.Fatalf("problems = %v", s.Problems)
+	}
+}

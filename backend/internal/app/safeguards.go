@@ -30,7 +30,11 @@ func (a *App) paperBrokerFactory() (simulation.BrokerFactory, error) {
 	a.paper = c
 	a.log.Warn("PAPER BROKER ACTIVE: orders are routed to the Alpaca paper account (virtual money)", "host", alpacapaper.PaperHost)
 	return func(store sim.Store, prices sim.PriceSource, ec sim.Config) (simulation.ExecBroker, error) {
-		return alpacapaper.New(c, store, prices, alpacapaper.Config{Execution: ec})
+		cfg := alpacapaper.Config{Execution: ec}
+		if a.cfg.PaperBrokerStops {
+			cfg.Stops = a.db.Stops()
+		}
+		return alpacapaper.New(c, store, prices, cfg)
 	}, nil
 }
 
