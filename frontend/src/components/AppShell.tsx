@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { AlertsBell } from '@/components/AlertsBell'
 import { CommandPalette } from '@/components/CommandPalette'
 import { ModeBadge } from '@/components/ModeBadge'
+import { RegimeChip } from '@/components/RegimeCard'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
@@ -48,7 +49,7 @@ function MarketBadge() {
     <span className="hidden items-center gap-2 sm:flex" title={hint}>
       <span className={`size-2 rounded-full ${mk.is_open ? 'bg-foreground' : 'border-muted-foreground border'}`} aria-hidden />
       <span className="text-xs font-medium">{label}</span>
-      <span className="text-muted-foreground hidden text-xs lg:inline">{hint}</span>
+      <span className="text-muted-foreground hidden text-xs 2xl:inline">{hint}</span>
     </span>
   )
 }
@@ -125,6 +126,7 @@ export function AppShell({ route, children }: { route: string; children: ReactNo
           </div>
           <CommandPalette />
           <MarketBadge />
+          <RegimeChip />
           <Separator orientation="vertical" className="hidden data-[orientation=vertical]:h-4 sm:block" />
           <span className="hidden xl:inline">
             <Clock />

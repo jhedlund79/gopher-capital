@@ -7,7 +7,10 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { usePolling } from '@/hooks/usePolling'
 import { ago, exchangeTime, human } from '@/lib/format'
+import { NewsFlagBadges } from '@/components/NewsPanel'
 import { getLastScan, getSignals } from '@/services/api'
+import { getNews } from '@/services/marketContext'
+import type { NewsFlags } from '@/types/marketContext'
 import type { ScanResult, Signal, StrategyAction, SymbolScan } from '@/types/api'
 
 const num = (v: number | undefined, digits = 2) => (v === undefined ? '—' : v.toFixed(digits))
@@ -38,7 +41,7 @@ function failedChecks(s: SymbolScan): string {
   return failed.length ? `fails: ${failed.join(', ')}` : ''
 }
 
-function ScanTable({ scan }: { scan: ScanResult }) {
+function ScanTable({ scan, flags }: { scan: ScanResult; flags?: Record<string, NewsFlags> }) {
   return (
     <Table>
       <TableHeader>
@@ -59,7 +62,9 @@ function ScanTable({ scan }: { scan: ScanResult }) {
           const vsVwap = ind.vwap ? ind.close / ind.vwap - 1 : undefined
           return (
             <TableRow key={s.symbol}>
-              <TableCell className="font-mono font-medium">{s.symbol}</TableCell>
+              <TableCell className="font-mono font-medium">
+                <span className="flex items-center gap-2">{s.symbol}<NewsFlagBadges flags={flags?.[s.symbol]} /></span>
+              </TableCell>
               <TableCell className="text-right tabular-nums">{num(ind.close)}</TableCell>
               <TableCell className="text-right tabular-nums">{num(ind.rsi, 1)}</TableCell>
               <TableCell className="text-right tabular-nums">{num(ind.relative_volume)}</TableCell>
@@ -99,6 +104,8 @@ function SignalList({ signals }: { signals: Signal[] }) {
 export function ScannerPanel({ pollMs = 15_000 }: { pollMs?: number }) {
   const scan = usePolling(getLastScan, pollMs)
   const signals = usePolling(getSignals, pollMs)
+  const news = usePolling(getNews, 60_000)
+  const flags = news.kind === 'ready' ? Object.fromEntries(news.data.symbols.map((n) => [n.symbol, n.flags])) : undefined
 
   return (
     <Card className="md:col-span-2">
@@ -133,7 +140,7 @@ export function ScannerPanel({ pollMs = 15_000 }: { pollMs?: number }) {
             <AlertDescription>{scan.data.scan.error}</AlertDescription>
           </Alert>
         )}
-        {scan.kind === 'ready' && scan.data.scan && scan.data.scan.symbols.length > 0 && <ScanTable scan={scan.data.scan} />}
+        {scan.kind === 'ready' && scan.data.scan && scan.data.scan.symbols.length > 0 && <ScanTable scan={scan.data.scan} flags={flags} />}
         <div className="space-y-2">
           <h3 className="text-sm font-medium">Recent signals</h3>
           {signals.kind === 'ready' ? <SignalList signals={signals.data.signals} /> : <Skeleton className="h-10 w-full" />}

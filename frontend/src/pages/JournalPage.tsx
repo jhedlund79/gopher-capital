@@ -2,6 +2,7 @@ import { ArrowRight, Bot, Check, Clock, ShieldCheck, Target, X } from 'lucide-re
 import { useMemo } from 'react'
 
 import { TradeChart } from '@/components/charts'
+import { SymbolNewsCard } from '@/components/NewsPanel'
 import { Empty, Kpi, Pnl } from '@/components/sim'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -177,6 +178,7 @@ function Detail({ j }: { j: Journal }) {
           </CardContent>
         </Card>
       </div>
+      <SymbolNewsCard symbol={t.symbol} />
     </div>
   )
 }

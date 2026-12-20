@@ -2,6 +2,7 @@ import { BellRing, Database, Download, Loader2, Lock, Plus, RotateCcw, Save, X }
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 
 import { ApiTokenField } from '@/components/ApiTokenField'
+import { MarketFiltersCard } from '@/components/MarketFiltersCard'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -405,6 +406,7 @@ export function SettingsPage() {
       {token.kind !== 'auto' && <ApiTokenField state={token} onChange={setToken} />}
       <SymbolsCard view={view} token={token} onSaved={setView} />
       <RiskCard view={view} token={token} onSaved={setView} />
+      <MarketFiltersCard token={token} />
       <div className="grid items-start gap-6 xl:grid-cols-2">
         <AICard view={view} token={token} onSaved={setView} />
         <BackupsCard token={token} />

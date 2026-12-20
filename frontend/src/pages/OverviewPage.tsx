@@ -3,6 +3,7 @@ import { OctagonPause, ShieldAlert } from 'lucide-react'
 import { EquityChart } from '@/components/EquityChart'
 import { HealthPanel } from '@/components/HealthPanel'
 import { MarketPanel } from '@/components/MarketPanel'
+import { RegimeCard } from '@/components/RegimeCard'
 import { KpiStrip, PositionsTable, RiskEventsList, TradesTable } from '@/components/sim'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -78,6 +79,7 @@ export function OverviewPage() {
           <CardContent>{events.kind === 'ready' ? <RiskEventsList items={events.data.events} /> : <Skeleton className="h-20 w-full" />}</CardContent>
         </Card>
       </div>
+      <RegimeCard />
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <MarketPanel />
         <HealthPanel />
