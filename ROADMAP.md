@@ -13,6 +13,7 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done. Full detail per pha
 | 7 | Backtesting | ⬜ | 3, 5 | Reproducible historical results including execution assumptions |
 | 8 | 30-Day Autonomous Simulation | ⬜ | 5, 6 | 30 calendar days, auditable history, final report |
 | 9 | Paper-Trading Evaluation | ⬜ | 8 | Only after simulation review; live trading stays disabled |
+| 10 | Autonomous Live Trading (goal, not scheduled) | ⬜ | 9 + Jason's explicit authorization | Separate phase: Alpaca live broker behind the same risk engine; only built when Jason explicitly authorizes it (DECISIONS.md D-018) |
 
 ## Phase 1 milestones
 
@@ -34,6 +35,7 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done. Full detail per pha
 | 2.2 Market types, calendar, validation | ✅ |
 | 2.3 Read-only Alpaca client | ✅ |
 | 2.4 sqlc + market data storage + sync/cache service | ✅ |
-| 2.5 Config + app wiring | 🟨 |
-| 2.6 Market API endpoints | ⬜ |
-| 2.7 `make market-check` real-API verification command | ⬜ |
+| 2.5 Config + app wiring | ✅ |
+| 2.6 Market API endpoints + background poller | ✅ |
+| 2.7 `make market-check` real-API verification command | ✅ |
+| 2.8 Dashboard: shadcn/ui monochrome theme + market status panel | 🟨 |

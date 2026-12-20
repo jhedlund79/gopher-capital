@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -30,9 +32,16 @@ type Config struct {
 	OllamaBaseURL string
 	OllamaModel   string
 
-	AlpacaAPIKey    string
-	AlpacaSecretKey string
-	AlpacaDataFeed  string
+	AlpacaAPIKey     string
+	AlpacaSecretKey  string
+	AlpacaDataFeed   string
+	AlpacaDataURL    string
+	AlpacaTradingURL string // paper host only; used for assets and the calendar (GET only)
+
+	MarketSymbols      []string // scan universe
+	MarketTimeframe    string
+	MarketSyncEnabled  bool // background polling of Alpaca while the market is open
+	MarketSyncInterval int  // seconds between polls
 
 	TradingMode               string
 	SimulationStartingCapital int
@@ -96,6 +105,12 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		AlpacaAPIKey:              get("ALPACA_API_KEY", ""),
 		AlpacaSecretKey:           get("ALPACA_SECRET_KEY", ""),
 		AlpacaDataFeed:            get("ALPACA_DATA_FEED", "iex"),
+		AlpacaDataURL:             strings.TrimRight(get("ALPACA_DATA_URL", "https://data.alpaca.markets"), "/"),
+		AlpacaTradingURL:          strings.TrimRight(get("ALPACA_TRADING_URL", "https://paper-api.alpaca.markets"), "/"),
+		MarketSymbols:             splitSymbols(get("MARKET_SYMBOLS", DefaultMarketSymbols)),
+		MarketTimeframe:           get("MARKET_TIMEFRAME", "5Min"),
+		MarketSyncEnabled:         atob("MARKET_SYNC_ENABLED", "false"),
+		MarketSyncInterval:        atoi("MARKET_SYNC_INTERVAL_SECONDS", "60"),
 		TradingMode:               get("TRADING_MODE", "simulation"),
 		SimulationStartingCapital: atoi("SIMULATION_STARTING_CAPITAL", "1000"),
 		SimulationDurationDays:    atoi("SIMULATION_DURATION_DAYS", "30"),
@@ -146,5 +161,74 @@ func (c Config) validate() []error {
 	default:
 		errs = append(errs, fmt.Errorf("ALPACA_DATA_FEED must be iex or sip, got %q", c.AlpacaDataFeed))
 	}
+	if err := checkURL("ALPACA_DATA_URL", c.AlpacaDataURL); err != nil {
+		errs = append(errs, err)
+	}
+	if err := checkURL("ALPACA_TRADING_URL", c.AlpacaTradingURL); err != nil {
+		errs = append(errs, err)
+	} else if u, _ := url.Parse(c.AlpacaTradingURL); u.Scheme == "https" && u.Host != PaperTradingHost {
+		// Only the paper host is allowed, so live trading credentials or
+		// endpoints can never be reached through configuration.
+		errs = append(errs, fmt.Errorf("ALPACA_TRADING_URL must be https://%s (paper), got %q", PaperTradingHost, c.AlpacaTradingURL))
+	}
+	if len(c.MarketSymbols) == 0 {
+		errs = append(errs, errors.New("MARKET_SYMBOLS must list at least one symbol"))
+	}
+	for _, s := range c.MarketSymbols {
+		if !symbolRE.MatchString(s) {
+			errs = append(errs, fmt.Errorf("MARKET_SYMBOLS: invalid symbol %q", s))
+		}
+	}
+	if !timeframeRE.MatchString(c.MarketTimeframe) {
+		errs = append(errs, fmt.Errorf("MARKET_TIMEFRAME must look like 1Min, 5Min, 15Min or 1Hour, got %q", c.MarketTimeframe))
+	}
+	if c.MarketSyncInterval < 15 {
+		errs = append(errs, errors.New("MARKET_SYNC_INTERVAL_SECONDS must be at least 15"))
+	}
 	return errs
+}
+
+// AlpacaConfigured reports whether Alpaca credentials are present.
+func (c Config) AlpacaConfigured() bool { return c.AlpacaAPIKey != "" && c.AlpacaSecretKey != "" }
+
+// PaperTradingHost is the only Alpaca trading host the app may contact.
+const PaperTradingHost = "paper-api.alpaca.markets"
+
+// DefaultMarketSymbols is the initial liquid stock/ETF universe.
+const DefaultMarketSymbols = "SPY,QQQ,IWM,AAPL,MSFT,NVDA,AMZN,META,GOOGL,AMD,TSLA"
+
+var (
+	symbolRE    = regexp.MustCompile(`^[A-Z][A-Z0-9.]{0,9}$`)
+	timeframeRE = regexp.MustCompile(`^([1-9]|[1-5][0-9])Min$|^([1-9]|1[0-9]|2[0-3])Hour$`)
+)
+
+func splitSymbols(s string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, p := range strings.Split(s, ",") {
+		p = strings.ToUpper(strings.TrimSpace(p))
+		if p != "" && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// checkURL requires https, except plain http to a loopback host (tests and
+// local mocks).
+func checkURL(key, raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("%s is not a valid URL: %q", key, raw)
+	}
+	if u.Scheme == "https" {
+		return nil
+	}
+	if u.Scheme == "http" {
+		if ip := net.ParseIP(u.Hostname()); (ip != nil && ip.IsLoopback()) || u.Hostname() == "localhost" {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s must use https (http is allowed only for localhost), got %q", key, raw)
 }

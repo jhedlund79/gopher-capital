@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MicroTrader AI API
-  version: 0.1.0
+  version: 0.2.0
   description: |
     Local-only API for the MicroTrader AI simulation. Binds to 127.0.0.1 by default.
     State-changing requests (POST, PUT, PATCH, DELETE) require `Authorization: Bearer <API_TOKEN>`;
@@ -31,6 +31,105 @@ components:
         schema_version: { type: integer }
         trading_mode: { type: string, enum: [simulation] }
         live_trading_enabled: { type: boolean }
+    Issue:
+      type: object
+      properties:
+        severity: { type: string, enum: [error, warning] }
+        code: { type: string }
+        symbol: { type: string }
+        time: { type: string, format: date-time }
+        message: { type: string }
+    Bar:
+      type: object
+      properties:
+        symbol: { type: string }
+        timeframe: { type: string }
+        start: { type: string, format: date-time }
+        open: { type: number }
+        high: { type: number }
+        low: { type: number }
+        close: { type: number }
+        volume: { type: integer }
+        trade_count: { type: integer }
+        vwap: { type: number }
+        feed: { type: string, enum: [iex, sip] }
+    Quote:
+      type: object
+      properties:
+        symbol: { type: string }
+        time: { type: string, format: date-time }
+        bid_price: { type: number }
+        bid_size: { type: integer }
+        bid_exchange: { type: string }
+        ask_price: { type: number }
+        ask_size: { type: integer }
+        ask_exchange: { type: string }
+        conditions: { type: array, items: { type: string } }
+        tape: { type: string }
+        feed: { type: string }
+    Session:
+      type: object
+      properties:
+        date: { type: string, format: date }
+        open: { type: string, format: date-time }
+        close: { type: string, format: date-time }
+        early_close: { type: boolean }
+    SeriesReport:
+      type: object
+      properties:
+        symbol: { type: string }
+        timeframe: { type: string }
+        session_date: { type: string, format: date }
+        expected_bars: { type: integer }
+        present_bars: { type: integer }
+        missing: { type: array, items: { type: string, format: date-time } }
+        incomplete_bars: { type: integer }
+        latest_bar_end: { type: string, format: date-time }
+        stale: { type: boolean }
+        issues: { type: array, items: { $ref: "#/components/schemas/Issue" } }
+        usable: { type: boolean }
+        coverage: { type: number }
+    SymbolResult:
+      type: object
+      properties:
+        symbol: { type: string }
+        fetched: { type: integer }
+        stored: { type: integer }
+        skipped_incomplete: { type: integer }
+        invalid: { type: array, items: { $ref: "#/components/schemas/Issue" } }
+        error: { type: string }
+    SyncReport:
+      type: object
+      properties:
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        calendar: { type: string }
+        assets: { type: array, items: { $ref: "#/components/schemas/SymbolResult" } }
+        bars: { type: array, items: { $ref: "#/components/schemas/SymbolResult" } }
+        quotes: { type: object, additionalProperties: true }
+        quote_error: { type: string }
+        ok: { type: boolean }
+    MarketStatus:
+      type: object
+      properties:
+        provider_configured: { type: boolean }
+        provider: { type: string }
+        feed: { type: string }
+        limitations: { type: array, items: { type: string } }
+        symbols: { type: array, items: { type: string } }
+        timeframe: { type: string }
+        polling_enabled: { type: boolean }
+        market:
+          type: object
+          properties:
+            now: { type: string, format: date-time }
+            is_open: { type: boolean }
+            calendar_known: { type: boolean }
+            session: { $ref: "#/components/schemas/Session" }
+            next_open: { type: string, format: date-time }
+            next_close: { type: string, format: date-time }
+            early_close: { type: boolean }
+        last_sync: { $ref: "#/components/schemas/SyncReport" }
 paths:
   /health:
     get:
@@ -47,3 +146,72 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Health" }
+  /market/status:
+    get:
+      summary: Market-data provider, feed limitations, market hours and last background sync
+      operationId: getMarketStatus
+      responses:
+        "200":
+          description: Status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MarketStatus" }
+  /market/bars:
+    get:
+      summary: Stored bars for one session plus a data-quality report
+      operationId: getMarketBars
+      parameters:
+        - { name: symbol, in: query, required: true, schema: { type: string, example: AAPL } }
+        - { name: timeframe, in: query, schema: { type: string, example: 5Min } }
+        - { name: date, in: query, description: "Session date YYYY-MM-DD (default current or last session)", schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: Bars and report
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  report: { $ref: "#/components/schemas/SeriesReport" }
+                  bars: { type: array, items: { $ref: "#/components/schemas/Bar" } }
+        "400": { description: Bad parameter, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: No session in stored calendar, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /market/quotes/latest:
+    get:
+      summary: Newest stored quote for a symbol, with staleness/crossed checks
+      operationId: getLatestQuote
+      parameters:
+        - { name: symbol, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Quote
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  quote: { $ref: "#/components/schemas/Quote" }
+                  issues: { type: array, items: { $ref: "#/components/schemas/Issue" } }
+                  usable: { type: boolean }
+        "404": { description: No stored quote, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /market/sync:
+    post:
+      summary: Fetch calendar, assets, bars and quotes from Alpaca now (read-only on Alpaca's side)
+      operationId: syncMarket
+      security: [{ bearerToken: [] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                symbols: { type: array, maxItems: 50, items: { type: string } }
+                timeframe: { type: string, example: 5Min }
+                lookback_days: { type: integer, minimum: 1, maximum: 30 }
+      responses:
+        "200": { description: Sync succeeded, content: { application/json: { schema: { $ref: "#/components/schemas/SyncReport" } } } }
+        "502": { description: Sync finished with provider errors, content: { application/json: { schema: { $ref: "#/components/schemas/SyncReport" } } } }
+        "401": { description: Missing or invalid token }
+        "503": { description: Alpaca keys not configured }

@@ -59,3 +59,13 @@ Architecture decision log. Newest last. Entries marked **[DEFAULT — confirm wi
 ## D-017 Only complete, valid bars are stored — 2026-12-20
 - A bar still forming at sync time is skipped and fetched on the next sync, so the database never holds a partial candle. Bars failing sanity checks (non-positive prices, inconsistent OHLC, off-minute timestamps) are dropped and reported. Missing bars are reported as coverage warnings, not errors, because IEX legitimately has no bar for minutes without IEX trades.
 - Staleness is an error only while the session is open: newest complete bar older than 3 bar lengths (configurable).
+
+## D-018 Long-term goal: autonomous real-money trading after the simulation — 2026-12-20 (Jason)
+- Jason wants the app, after the 30-day simulation and evaluation, to trade real money autonomously.
+- **Nothing changes for Phases 1–8:** live trading stays disabled and unbuilt; `LIVE_TRADING_ENABLED=true` and non-paper Alpaca hosts are still rejected by config. Enabling real money will be its own phase (after Phase 9), built only when Jason explicitly authorizes it, with its own risk review.
+- Integration path: call Alpaca's REST and WebSocket APIs directly from Go (not via the Alpaca MCP server).
+- Shape for later: the market-data client (`internal/market/alpaca`) stays read-only. Order execution will be a separate `Broker` interface (Phase 5) implemented first by the local simulator, then by an Alpaca paper broker (Phase 9), and only later by an Alpaca live broker in its own package. Risk checks sit in front of every broker implementation, so swapping simulator → paper → live does not bypass them.
+
+## D-019 UI: monochromatic design with shadcn/ui — 2026-12-20 (Jason)
+- The dashboard uses shadcn/ui components with a monochrome (neutral grayscale) theme. Status is shown with text, icons and weight rather than color hues. Colour is reserved for nothing except, if ever needed, a single destructive/alert treatment.
+- This moves shadcn/ui forward from Phase 6 to now (supersedes that part of D-010). Lightweight Charts still arrives in Phase 6, styled in grayscale.

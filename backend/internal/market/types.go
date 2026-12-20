@@ -57,17 +57,17 @@ func (tf Timeframe) Intraday() bool { return !strings.HasSuffix(string(tf), "Day
 
 // Bar is one OHLCV candle. Start is the bar's open time in UTC.
 type Bar struct {
-	Symbol     string
-	Timeframe  Timeframe
-	Start      time.Time
-	Open       float64
-	High       float64
-	Low        float64
-	Close      float64
-	Volume     int64
-	TradeCount int64
-	VWAP       float64
-	Feed       Feed
+	Symbol     string    `json:"symbol"`
+	Timeframe  Timeframe `json:"timeframe"`
+	Start      time.Time `json:"start"`
+	Open       float64   `json:"open"`
+	High       float64   `json:"high"`
+	Low        float64   `json:"low"`
+	Close      float64   `json:"close"`
+	Volume     int64     `json:"volume"`
+	TradeCount int64     `json:"trade_count"`
+	VWAP       float64   `json:"vwap"`
+	Feed       Feed      `json:"feed"`
 }
 
 // End returns the time the bar closes.
@@ -81,17 +81,17 @@ func (b Bar) End() time.Time {
 
 // Quote is a top-of-book NBBO (SIP) or IEX-only quote.
 type Quote struct {
-	Symbol      string
-	Time        time.Time
-	BidPrice    float64
-	BidSize     int64
-	BidExchange string
-	AskPrice    float64
-	AskSize     int64
-	AskExchange string
-	Conditions  []string
-	Tape        string
-	Feed        Feed
+	Symbol      string    `json:"symbol"`
+	Time        time.Time `json:"time"`
+	BidPrice    float64   `json:"bid_price"`
+	BidSize     int64     `json:"bid_size"`
+	BidExchange string    `json:"bid_exchange"`
+	AskPrice    float64   `json:"ask_price"`
+	AskSize     int64     `json:"ask_size"`
+	AskExchange string    `json:"ask_exchange"`
+	Conditions  []string  `json:"conditions"`
+	Tape        string    `json:"tape"`
+	Feed        Feed      `json:"feed"`
 }
 
 // Mid returns the bid/ask midpoint.
@@ -113,10 +113,10 @@ type Asset struct {
 
 // Session is one regular trading session.
 type Session struct {
-	Date       string    // YYYY-MM-DD in exchange local time
-	Open       time.Time // UTC
-	Close      time.Time // UTC
-	EarlyClose bool
+	Date       string    `json:"date"`  // YYYY-MM-DD in exchange local time
+	Open       time.Time `json:"open"`  // UTC
+	Close      time.Time `json:"close"` // UTC
+	EarlyClose bool      `json:"early_close"`
 }
 
 // BarsRequest asks for bars for several symbols over [Start, End].

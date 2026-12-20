@@ -65,3 +65,36 @@ func TestRejectsUnsafeOrInvalid(t *testing.T) {
 		})
 	}
 }
+
+func TestMarketDefaults(t *testing.T) {
+	c, err := FromLookup(lookupFrom(map[string]string{"MARKET_SYMBOLS": " spy, aapl ,SPY,,msft "}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(c.MarketSymbols, ",") != "SPY,AAPL,MSFT" {
+		t.Errorf("symbols %v", c.MarketSymbols)
+	}
+	if c.AlpacaTradingURL != "https://paper-api.alpaca.markets" || c.MarketTimeframe != "5Min" || c.MarketSyncEnabled || c.AlpacaConfigured() {
+		t.Errorf("unexpected defaults %+v", c)
+	}
+}
+
+func TestRejectsUnsafeMarketConfig(t *testing.T) {
+	for name, env := range map[string]map[string]string{
+		"live trading host":  {"ALPACA_TRADING_URL": "https://api.alpaca.markets"},
+		"plain http remote":  {"ALPACA_DATA_URL": "http://data.alpaca.markets"},
+		"bad symbol":         {"MARKET_SYMBOLS": "AAPL,$$$"},
+		"bad timeframe":      {"MARKET_TIMEFRAME": "1Day"},
+		"interval too short": {"MARKET_SYNC_INTERVAL_SECONDS": "1"},
+		"empty symbols":      {"MARKET_SYMBOLS": " , "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := FromLookup(lookupFrom(env)); err == nil {
+				t.Fatalf("expected error for %v", env)
+			}
+		})
+	}
+	if _, err := FromLookup(lookupFrom(map[string]string{"ALPACA_DATA_URL": "http://127.0.0.1:9999"})); err != nil {
+		t.Errorf("loopback http should be allowed: %v", err)
+	}
+}

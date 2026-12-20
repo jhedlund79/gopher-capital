@@ -1,7 +1,7 @@
 # Run from the repository root. `.env` and `./data/` live here.
 export GOTOOLCHAIN ?= auto
 
-.PHONY: help setup build build-backend run-backend run-frontend test test-backend test-frontend lint fmt docker-up docker-down
+.PHONY: help setup build build-backend run-backend run-frontend test test-backend test-frontend lint fmt docker-up docker-down market-check sqlc
 
 help:          ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -36,6 +36,13 @@ lint:          ## gofmt check + oxlint
 
 fmt:           ## gofmt
 	cd backend && gofmt -w .
+
+market-check:  ## Check Alpaca market data with the keys in .env (read-only). SYMBOLS=AAPL,SPY STORE=1 optional
+	cd backend && go build -o bin/marketcheck ./cmd/marketcheck
+	./backend/bin/marketcheck $(if $(SYMBOLS),-symbols $(SYMBOLS)) $(if $(STORE),-store)
+
+sqlc:          ## Regenerate sqlc code (needs: go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1)
+	cd backend && sqlc generate
 
 docker-up:     ## Build and start backend + frontend containers
 	docker compose up --build -d

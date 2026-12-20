@@ -24,7 +24,7 @@ func (f fakeStore) SchemaVersion(context.Context) (int, bool, error) {
 
 type fakeAuditor struct{ actions []string }
 
-func (f *fakeAuditor) RecordSecurityEvent(_ context.Context, action, _ string) {
+func (f *fakeAuditor) Record(_ context.Context, _, action, _ string) {
 	f.actions = append(f.actions, action)
 }
 

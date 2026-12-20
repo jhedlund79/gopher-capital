@@ -18,9 +18,9 @@ type Store interface {
 	SchemaVersion(ctx context.Context) (version int, dirty bool, err error)
 }
 
-// Auditor records security-relevant events. Optional.
+// Auditor records audit events. Optional.
 type Auditor interface {
-	RecordSecurityEvent(ctx context.Context, action, details string)
+	Record(ctx context.Context, category, action, details string)
 }
 
 // Options configures the API handler.
@@ -33,6 +33,7 @@ type Options struct {
 	TradingMode        string
 	LiveTradingEnabled bool
 	Now                func() time.Time
+	Market             *MarketOptions
 }
 
 // NewHandler returns the root HTTP handler.
@@ -47,6 +48,7 @@ func NewHandler(o Options) http.Handler {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/health", s.health)
+	s.registerMarket(mux)
 	// Unknown /api/v1 routes return JSON 404s rather than the default text.
 	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
@@ -126,7 +128,7 @@ func deny(w http.ResponseWriter, r *http.Request, auditor Auditor, log *slog.Log
 	log.Warn("auth denied", "method", r.Method, "path", r.URL.Path, "reason", reason, "remote", r.RemoteAddr)
 	if auditor != nil {
 		details, _ := json.Marshal(map[string]string{"method": r.Method, "path": r.URL.Path, "reason": reason})
-		auditor.RecordSecurityEvent(r.Context(), "auth_denied", string(details))
+		auditor.Record(r.Context(), "security", "auth_denied", string(details))
 	}
 	if code == http.StatusUnauthorized {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="microtrader"`)

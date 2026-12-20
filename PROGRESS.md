@@ -24,8 +24,13 @@ Done:
 
 - 2.4 sqlc wired (`backend/sqlc.yaml`, queries in `internal/storage/queries/market.sql`, generated `internal/storage/sqlcdb`). `storage.MarketStore` implements `market.Store` (fixed-width UTC timestamps so TEXT sorts; calendar coverage merging). `market.Service`: SyncCalendar / Calendar (fetch once, then cached), SyncSymbols, SyncBars (incremental from newest stored bar, skips forming bars, drops invalid bars), RefreshQuotes (+validation), SessionReport. Tests on temp SQLite pass.
 
+- 2.5 Config: ALPACA_DATA_URL, ALPACA_TRADING_URL (paper host only), MARKET_SYMBOLS, MARKET_TIMEFRAME, MARKET_SYNC_ENABLED, MARKET_SYNC_INTERVAL_SECONDS. App builds the Alpaca client + `market.Service` when keys are set (otherwise `NoProvider`), and a background `market.Poller` when MARKET_SYNC_ENABLED=true (backfill at start, then polls while the session is open).
+- 2.6 API: GET /api/v1/market/status, /market/bars, /market/quotes/latest; POST /api/v1/market/sync (token; audited as category=market). OpenAPI updated (v0.2.0). Auditor interface generalised to `Record(category, action, details)`.
+- 2.7 `cmd/marketcheck` + `make market-check` (read-only check of calendar, assets, bars coverage/staleness and quotes using .env keys; `STORE=1` also saves into the DB). Tested against a fake Alpaca server.
+- Recorded Jason's new directions: long-term autonomous live trading (D-018, ROADMAP phase 10, live stays disabled now) and monochrome shadcn/ui (D-019).
+
 ## In progress
-- 2.5 Config (ALPACA_DATA_URL, ALPACA_TRADING_URL paper-only, MARKET_SYMBOLS, MARKET_TIMEFRAME) and app wiring.
+- 2.8 Frontend: add shadcn/ui with a neutral monochrome theme; restyle the status page; add a market status panel (open/closed, next open/close, feed limitations, last sync).
 
 ## Remaining
 Phase 1: only Jason's confirmation of defaults D-001…D-005 and merging the branch into main when Jason is ready.
@@ -41,11 +46,15 @@ DECISIONS.md D-001 … D-013. D-001 to D-005 are defaults awaiting Jason's confi
 ## Files created or modified
 CLAUDE.md, PROJECT.md, ROADMAP.md, PROGRESS.md, DECISIONS.md, NEXT_SESSION.md, README.md, Makefile, docker-compose.yml, .gitignore, .env.example, docs/openapi.yaml, backend/** , frontend/** , scripts/.gitkeep
 
-## Latest test results (2026-12-20)
+## Latest test results (2026-12-20, Phase 2)
+- `go test -race ./...` all pass (api, app incl. market end-to-end against a fake Alpaca server, config, logging, market, market/alpaca, storage, cmd/marketcheck).
+- Not yet run against the real Alpaca API (keys only on Jason's Mac): Jason runs `make market-check`.
+
+## Earlier test results (2026-12-20, Phase 1)
 - `make test`: go vet clean; go test pass (api, app, config, logging, storage); tsc typecheck clean; Vitest 3/3 pass.
 - `make lint`: gofmt clean, oxlint clean.
 - Native run: backend on 127.0.0.1:8080 creates ./data/microtrader.db, migrates to v1, health 200; unauthenticated POST → 401 and audit row; Vite dev server on :5173 renders "Healthy / Connected (schema v1) / Live trading Disabled".
 - Docker Compose: both images build, backend container healthy, dashboard on 127.0.0.1:3000, `/api` proxied through nginx, token guard works.
 
 ## Exact next task
-2.5: add Alpaca/market settings to `internal/config` (+tests, .env.example), build the Alpaca client and `market.Service` in `internal/app` when keys are present.
+2.8: shadcn/ui init (neutral, monochrome) in `frontend/`, restyle HealthPanel with Card/Badge, add MarketPanel using GET /api/v1/market/status, tests.

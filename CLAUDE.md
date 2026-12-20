@@ -25,7 +25,8 @@ MicroTrader AI is a local-first, autonomous **simulated** stock-trading research
 
 ## Hard rules (never violate)
 
-- **No live trading.** `LIVE_TRADING_ENABLED` defaults to false and nothing (config migration, model output, restart) may turn it on. No live order code in Phases 1–8.
+- **No live trading.** `LIVE_TRADING_ENABLED` defaults to false and nothing (config migration, model output, restart) may turn it on. No live order code in Phases 1–9. Jason's long-term goal is autonomous real-money trading (DECISIONS.md D-018), but that is a separate future phase built only on his explicit authorization.
+- **Alpaca market-data client is read-only** (GET only, paper host for calendar/assets). Order placement belongs behind the future `Broker` interface and risk engine, never in `internal/market`.
 - **AI is advisory only.** AI cannot submit orders, change risk limits, change balances, see credentials, or override deterministic strategy/risk decisions. Validate every model response; invalid or missing output fails safe (no trade).
 - **No cloud AI.** No paid or hosted LLM dependencies.
 - **Secrets** only in env vars / `.env` (gitignored). Never commit keys. Never send credentials to the frontend or the AI.
@@ -41,7 +42,7 @@ MicroTrader AI is a local-first, autonomous **simulated** stock-trading research
 | DB | SQLite via pure-Go `modernc.org/sqlite` (no cgo), WAL mode, foreign keys on |
 | Migrations | `golang-migrate` with embedded SQL files in `backend/internal/storage/migrations` |
 | Queries | sqlc (introduced when real query volume arrives; see DECISIONS.md) |
-| Frontend | React + TypeScript + Vite, Tailwind CSS, pnpm. shadcn/ui and Lightweight Charts arrive in Phase 6 |
+| Frontend | React + TypeScript + Vite, Tailwind CSS, shadcn/ui with a **monochrome** (neutral grayscale) theme, pnpm. Lightweight Charts arrives in Phase 6 |
 | AI | Ollama running natively on macOS (not in Docker) |
 | Deploy | Docker Compose for backend + frontend only |
 | Tests | `go test`, Vitest, Playwright (Playwright from Phase 6) |

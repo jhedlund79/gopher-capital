@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,6 +13,8 @@ import (
 )
 
 type fakeProvider struct {
+	mu           sync.Mutex
+	quoteCalls   int
 	sessions     []market.Session
 	bars         []market.Bar
 	quotes       map[string]market.Quote
@@ -22,6 +25,8 @@ type fakeProvider struct {
 
 func (f *fakeProvider) Name() string { return "fake" }
 func (f *fakeProvider) Bars(_ context.Context, r market.BarsRequest) (map[string][]market.Bar, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.barRequests = append(f.barRequests, r)
 	out := map[string][]market.Bar{}
 	for _, b := range f.bars {
@@ -32,6 +37,9 @@ func (f *fakeProvider) Bars(_ context.Context, r market.BarsRequest) (map[string
 	return out, nil
 }
 func (f *fakeProvider) LatestQuotes(context.Context, []string, market.Feed) (map[string]market.Quote, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.quoteCalls++
 	return f.quotes, nil
 }
 func (f *fakeProvider) Asset(_ context.Context, s string) (market.Asset, error) {
@@ -154,5 +162,43 @@ func TestSyncSymbolsReportsErrors(t *testing.T) {
 	res := svc.SyncSymbols(context.Background(), []string{"ZZZZ"})
 	if res[0].Error == "" {
 		t.Error("expected error")
+	}
+}
+
+func TestPollerBackfillsThenPollsWhileOpen(t *testing.T) {
+	now := session.Open.Add(time.Hour)
+	p := &fakeProvider{sessions: []market.Session{session}, bars: bars(12), quotes: map[string]market.Quote{}}
+	svc := newService(t, p, &now)
+	poller := market.NewPoller(svc, market.SyncRequest{Symbols: []string{"AAPL"}, Timeframe: "5Min", Lookback: 24 * time.Hour}, 10*time.Millisecond)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { poller.Run(ctx); close(done) }()
+	deadline := time.After(2 * time.Second)
+	calls := func() int { p.mu.Lock(); defer p.mu.Unlock(); return p.quoteCalls }
+	for calls() < 3 { // startup backfill + at least two polls
+		select {
+		case <-deadline:
+			t.Fatalf("only %d syncs", calls())
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	cancel()
+	<-done
+	if last := poller.Last(); last == nil || !last.OK {
+		t.Fatalf("last report %+v", last)
+	}
+}
+
+func TestPollerIdleWhenClosed(t *testing.T) {
+	now := session.Close.Add(3 * time.Hour)
+	p := &fakeProvider{sessions: []market.Session{session}, quotes: map[string]market.Quote{}}
+	svc := newService(t, p, &now)
+	poller := market.NewPoller(svc, market.SyncRequest{Symbols: []string{"AAPL"}, Timeframe: "5Min", Lookback: time.Hour}, 5*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	poller.Run(ctx)
+	if p.quoteCalls != 1 { // the startup backfill only
+		t.Errorf("syncs while closed: %d", p.quoteCalls)
 	}
 }
