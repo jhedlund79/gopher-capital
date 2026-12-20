@@ -1,6 +1,7 @@
 # NEXT_SESSION
 
 **Phase:** 8 — 30-day simulation run (next). Phases 1–7 complete; branch `claude/project-thread-u7m99b` pushed, no PR (ask before PRs/merges to main, real-money trading, or deleting data).
+**Full-product build (D-033–D-042, done):** see PROGRESS.md top. Migrations now go to 000015 (000009/000012/000016 unused). Autopilot (internal/autopilot + internal/tuner) and the AI strategy lab (internal/rules, internal/lab) are wired together in internal/app/labpilot.go. Paper broker stays off unless TRADING_MODE=paper and PAPER_BROKER_ENABLED=true.
 **Next exact task:** Phase 8 prep per ROADMAP.md (read the Phase 8 row first). The real run needs Jason's Mac (server kept running, Ollama up, market polling on). Ask him before starting the 30-day session.
 **Fractional shares (D-028):** qty is `money.Shares` (micro-shares). Always use money.ValueUp/ValueDown/SharesFor/Prorate for price × qty; never `Cents(qty) * price`.
 **AI Elements (D-030, done):** Local AI page shows each analysis as a Trace (prompt → reply → validation → reasoning → gate). Reuse `components/ai/AnalysisTrace.tsx` for any AI reasoning UI.

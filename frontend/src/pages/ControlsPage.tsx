@@ -89,10 +89,8 @@ export function ControlsPage() {
       <div className="lg:col-span-2">
         <SimControls view={v} />
       </div>
-      <div className="lg:col-span-2">
-        <RiskToleranceCard />
-        <KillSwitchCard />
-      </div>
+      <RiskToleranceCard />
+      <KillSwitchCard />
       <Card>
         <CardHeader>
           <CardTitle>Risk limits</CardTitle>

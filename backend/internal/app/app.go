@@ -123,7 +123,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, err
 	}
 	a.buildReports()
-	if err := a.buildAutopilot(ctx, nil, nil); err != nil {
+	if err := a.buildAutopilot(ctx, a.labSources(), nil); err != nil {
 		db.Close()
 		return nil, err
 	}

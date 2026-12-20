@@ -3,6 +3,8 @@
 _Last updated: 2026-12-20_
 
 ## Current phase
+**Full-product features (2026-12-20, branch `claude/project-thread-t7s4cn`, merged into u7m99b):** all 21 suggested features plus Jason's later asks are built and merged: performance, journal, reports, activity, settings, alerts, backups/CSV, mode badge, ⌘K, screener (D-034), risk presets + header switch (D-035), deeper backtesting/comparisons, regime filter + news/earnings (D-036), ORB second strategy (D-037), live updates + AI leaderboard (D-038), launchd/setup wizard/PWA (D-039), autopilot (D-040), AI strategy lab (D-041), paper broker + safeguards, off by default (D-042). Built with parallel worker agents in git worktrees, then merged and tested. Tests: Go `go test ./...` pass, Vitest 62/62, typecheck clean. Not yet verified on Jason's Mac: launchd agents, paper broker, screener against live Alpaca screener endpoints.
+
 Phase 7 — Backtesting: **complete** (2026-12-20). Run from the dashboard (Backtesting page) or `make backtest FETCH=1`.
 Phase 6 — Dashboard: complete (2026-12-20).
 Phase 5 — Risk and Simulation Engine: **complete in code** (2026-12-20); a real forward run needs market data on Jason's Mac (Phase 8).

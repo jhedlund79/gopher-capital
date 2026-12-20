@@ -138,3 +138,33 @@ Architecture decision log. Newest last. Entries marked **[DEFAULT — confirm wi
 
 ## D-032 App icon "Chip chart" — 2026-12-20 (Jason picked it)
 - The mark is a chip outline with pins and a rising line (24 x 24 grid, round caps). `src/components/AppLogo.tsx` draws it in currentColor for the sidebar header (inverts with the theme); `scripts/gen-icons.py` draws the favicon, PWA and Apple touch icons from the same coordinates, white on #0a0a0a. Regenerate with `python3 scripts/gen-icons.py` after any change.
+
+## D-033 Full-product features beyond the plan — 2026-12-20 (Jason asked for all 21)
+Added on branch `claude/project-thread-t7s4cn`: performance, trade journal, 30-day/daily reports, activity log, settings overrides (stored in `application_settings` as `settings.<section>`, validated, never able to enable live trading), alerts (macOS + optional ntfy, deduped), nightly `VACUUM INTO` backups + CSV export (formula-injection guarded), mode badge, ⌘K palette. Reporting reads use hand-written SQL (`storage.InsightsStore`) rather than sqlc to keep large read-only joins readable.
+
+## D-034 Daily screener and effective universe — 2026-12-20 (Jason prioritised)
+Alpaca most-actives (top 50) and top gainers (top 30) are merged and ranked, filtered (ticker format, exclude list, max move %, min/max price, active tradable US equity on a listed exchange). Runs ~9:20 and ~9:50 ET plus on demand. Effective universe = watchlist ∪ today's picks ∪ open positions, capped at 60 symbols (Alpaca 200 calls/min). Picks only widen what is scanned; every entry still needs a signal and the risk engine. Backtests do not replay the screener (no historical lists; survivorship bias). Last result stored as `screener.last`.
+
+## D-035 Risk-appetite presets — 2026-12-20 (Jason)
+Conservative / Balanced / Aggressive in `internal/profiles` bundle risk limits and momentum entry filters. Balanced = plan defaults. All respect exposure ≤ starting capital and the $5 per-trade cap. Switchable from the header, Overview, Settings and ⌘K (token + confirm, audited, no restart). Hand edits show as "Custom". Backtests accept `profile`, and comparisons replay up to 4 variants with a walk-forward split (migration 000010).
+
+## D-036 Market regime and news/earnings — 2026-12-20
+Deterministic SPY (optional QQQ) regime from 20/50-day EMAs plus intraday drawdown; risk_off blocks (or shrinks) new entries through risk-engine gates that never touch exits; same function in backtests. Alpaca News headlines cached (migration 000011); Alpaca has no earnings calendar, so earnings are detected from headlines and labelled so; skip-earnings-day on by default. AI prompt v2 adds the regime and up to 5 sanitised headline titles marked untrusted.
+
+## D-037 Multiple strategies — 2026-12-20
+Opening-range breakout added beside momentum (ORB off by default). Strategies enable/disable via `strategies.enabled`; at least one stays on. All entries pass one risk engine. Trade attribution comes from the entry order's signal UID; performance, reports and backtests break P&L down by strategy.
+
+## D-038 Live updates and AI leaderboard — 2026-12-20
+Server-sent events (`GET /api/v1/events/stream`) from a bounded in-process bus; no secrets or settings values in payloads; polling stays as fallback; no Alpaca websocket (one IEX connection, ~30 symbols, and 1-minute polling already suits 5-minute bars). Up to 3 shadow Ollama models review signals after each decision, never affecting it; verdicts in `ai_shadow_verdicts` (migration 000013), scored on the AI models page.
+
+## D-039 Start at login, setup wizard, PWA — 2026-12-20
+`FRONTEND_DIR` makes the Go server serve the built dashboard (single process). launchd agents `com.microtrader.server` and `com.microtrader.ollama` via `make install-agents` (not yet run on a real Mac). `GET /api/v1/setup/status` returns booleans only. The service worker caches the app shell only, never API responses.
+
+## D-040 Autopilot: guarded autonomous tuning — 2026-12-20 (Jason: "as autonomous as possible")
+The autopilot may change strategy parameters and activate AI-designed rule strategies without human approval, only when walk-forward guardrails pass on the full stored history: 30% held out; beat out-of-sample net P&L by max(10%, $2); drawdown no worse than current +10% plus 1% of capital; ≥6 trades per half; parameter step ≤25% of range; one promotion per cycle; 72h cooldown; 5-session monitoring with automatic rollback; auto-pause after 2 rollbacks in 14 days. Risk limits, the $5 cap, exposure ≤ capital, position caps and the kill switch are never tunable. Every change is stored (migration 000015), audited (`autopilot`), alerted and revertible in one click. The local AI may propose candidates and explain changes; backtest numbers decide.
+
+## D-041 AI strategy lab — 2026-12-20 (Jason: "use AI to come up with its own strategy")
+AI-designed strategies are declarative RuleSpec JSON over a fixed feature whitelist (`internal/rules`), compiled by our code; model-written code is never run. Invalid output is dropped. Candidates (local AI or 5 built-in seeds) are scored on all stored history with a 70/30 split; activation requires passing the lab gates (migration 000014). The autopilot proposes new specs each cycle, replays them with the enabled strategies, re-checks the lab gates and activates at most 3 rule strategies; rollback retires them. Store lives in `internal/lab/labstore` to avoid an import cycle.
+
+## D-042 Paper broker and safeguards (off by default) — 2026-12-20
+`internal/broker/alpacapaper` talks only to `https://paper-api.alpaca.markets` (constructor and every request refuse other hosts), uses fixed `client_order_id`s, and resolves uncertain sends by lookup, never by resending. Used only with `TRADING_MODE=paper` and `PAPER_BROKER_ENABLED=true`; the simulator stays the default. Safeguards run after the risk engine and before entries (never exits): persistent kill switch (API, dashboard, `make kill-switch`), reconciliation halt, buying power/settlement/day-trade limits read from the account, max notional, price collar, stale-quote guard. The live-readiness checklist is informational: `live_trading_allowed` is always false. There is still no live order code.

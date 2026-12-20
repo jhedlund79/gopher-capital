@@ -57,6 +57,9 @@ func (a *App) buildAutopilot(ctx context.Context, extraSources []candidates.Sour
 	}
 	sources = append(sources, extraSources...)
 	evaluators := append([]autopilot.Evaluator{&autopilot.ParamsEvaluator{Replayer: rp, Strategies: a.strats}}, extraEvaluators...)
+	if a.lab != nil {
+		evaluators = append(evaluators, &rulesEvaluator{app: a, rp: rp})
+	}
 	var err error
 	ap, err = autopilot.New(ctx, autopilot.Config{
 		Store: autopilot.NewSQLStore(a.db.DB), Sources: sources, Evaluators: evaluators, Baseline: rp.Baseline,
