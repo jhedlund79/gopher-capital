@@ -1,0 +1,232 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" width="1200" height="560" role="img" aria-label="Go gophers studying stock charts and a watchlist on a trading desk">
+<title>Gopher trading desk</title>
+<rect width="1200" height="560" rx="24" fill="#18181b"/>
+<clipPath id="card"><rect width="1200" height="560" rx="24"/></clipPath>
+<g clip-path="url(#card)">
+<rect x="0" y="0" width="1200" height="52" fill="#27272a"/>
+<line x1="0" y1="52" x2="1200" y2="52" stroke="#3f3f46" stroke-width="2"/>
+<text x="24" y="33" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="17" fill="#e4e4e7"><tspan font-weight="700">GOPH</tspan> <tspan fill="#a1a1aa">142.18</tspan> <tspan fill="#22c55e">▲ +2.41%</tspan></text>
+<text x="264.0" y="33" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="17" fill="#e4e4e7"><tspan font-weight="700">CHAN</tspan> <tspan fill="#a1a1aa">88.02</tspan> <tspan fill="#22c55e">▲ +0.87%</tspan></text>
+<text x="493.70000000000005" y="33" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="17" fill="#e4e4e7"><tspan font-weight="700">MUTX</tspan> <tspan fill="#a1a1aa">31.55</tspan> <tspan fill="#ef4444">▼ -1.12%</tspan></text>
+<text x="723.4000000000001" y="33" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="17" fill="#e4e4e7"><tspan font-weight="700">SLCE</tspan> <tspan fill="#a1a1aa">204.90</tspan> <tspan fill="#22c55e">▲ +3.05%</tspan></text>
+<text x="963.4000000000001" y="33" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="17" fill="#e4e4e7"><tspan font-weight="700">DEFR</tspan> <tspan fill="#a1a1aa">57.33</tspan> <tspan fill="#ef4444">▼ -0.44%</tspan></text>
+<rect x="0" y="530" width="1200" height="30" fill="#141416"/>
+<line x1="0" y1="530" x2="1200" y2="530" stroke="#3f3f46" stroke-width="2"/>
+<g transform="translate(860,112) scale(0.42,0.42)">
+<circle cx="-68" cy="-18" r="19" fill="#7fd3e6" stroke="#1c1917" stroke-width="5"/>
+<circle cx="-68" cy="-18" r="9" fill="#5bb8cf"/>
+<circle cx="68" cy="-18" r="19" fill="#7fd3e6" stroke="#1c1917" stroke-width="5"/>
+<circle cx="68" cy="-18" r="9" fill="#5bb8cf"/>
+<path d="M-84,55 C-88,-12 -48,-42 0,-42 C48,-42 88,-12 84,55 L90,215 C93,252 58,262 0,262 C-58,262 -93,252 -90,215 Z" fill="#7fd3e6" stroke="#1c1917" stroke-width="6"/>
+<circle cx="-40" cy="20" r="34" fill="#fff" stroke="#1c1917" stroke-width="5"/>
+<circle cx="-47.9" cy="27.9" r="12.2" fill="#1c1917"/>
+<circle cx="-51.9" cy="23.1" r="3.7" fill="#fff"/>
+<circle cx="40" cy="20" r="34" fill="#fff" stroke="#1c1917" stroke-width="5"/>
+<circle cx="32.1" cy="27.9" r="12.2" fill="#1c1917"/>
+<circle cx="28.1" cy="23.1" r="3.7" fill="#fff"/>
+<rect x="-11" y="86" width="22" height="22" rx="4" fill="#fff" stroke="#1c1917" stroke-width="4"/>
+<line x1="0" y1="90" x2="0" y2="106" stroke="#1c1917" stroke-width="3"/>
+<ellipse cx="0" cy="76" rx="32" ry="20" fill="#f4d6a8" stroke="#1c1917" stroke-width="5"/>
+<ellipse cx="0" cy="65" rx="14" ry="9" fill="#3b2a20"/>
+<ellipse cx="-4" cy="62" rx="4" ry="2.5" fill="#fff" opacity=".6"/>
+</g>
+<rect x="220" y="398" width="800" height="22" rx="4" fill="#52525b" stroke="#1c1917" stroke-width="4"/>
+<rect x="240" y="420" width="760" height="34" fill="#3f3f46" stroke="#1c1917" stroke-width="4"/>
+<text x="620" y="443" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" fill="#a1a1aa" text-anchor="middle" letter-spacing="3">MICROTRADER AI · SIMULATED</text>
+<rect x="262" y="454" width="18" height="78" fill="#3f3f46" stroke="#1c1917" stroke-width="4"/>
+<rect x="960" y="454" width="18" height="78" fill="#3f3f46" stroke="#1c1917" stroke-width="4"/>
+<path d="M436.0,340 L428.0,398 L472.0,398 L464.0,340 Z" fill="#3f3f46" stroke="#1c1917" stroke-width="4"/>
+<rect x="390.0" y="390" width="120" height="12" rx="6" fill="#52525b" stroke="#1c1917" stroke-width="4"/>
+<rect x="250" y="96" width="400" height="244" rx="14" fill="#09090b" stroke="#52525b" stroke-width="4"/>
+<rect x="262" y="108" width="376" height="220" rx="6" fill="#0c0c0e"/>
+<text x="276" y="132" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" fill="#e4e4e7" font-weight="700">GOPH · 5m</text>
+<text x="388" y="132" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" fill="#22c55e">▲ +2.41%</text>
+<text x="624" y="132" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#a1a1aa" text-anchor="end">SMA 5 ┄</text>
+<line x1="276" y1="152.0" x2="624" y2="152.0" stroke="#2a2a2e" stroke-width="1.5"/>
+<line x1="276" y1="191.3" x2="624" y2="191.3" stroke="#2a2a2e" stroke-width="1.5"/>
+<line x1="276" y1="230.7" x2="624" y2="230.7" stroke="#2a2a2e" stroke-width="1.5"/>
+<line x1="276" y1="270.0" x2="624" y2="270.0" stroke="#2a2a2e" stroke-width="1.5"/>
+<line x1="282.7" y1="241.0" x2="282.7" y2="248.3" stroke="#ef4444" stroke-width="2"/>
+<rect x="278.4" y="243.5" width="8.6" height="3.6" fill="#ef4444"/>
+<rect x="278.4" y="307.4" width="8.6" height="8.6" fill="#ef4444" opacity=".35"/>
+<line x1="296.1" y1="242.5" x2="296.1" y2="252.3" stroke="#ef4444" stroke-width="2"/>
+<rect x="291.8" y="247.1" width="8.6" height="4.1" fill="#ef4444"/>
+<rect x="291.8" y="296.0" width="8.6" height="20.0" fill="#ef4444" opacity=".35"/>
+<line x1="309.5" y1="240.2" x2="309.5" y2="256.5" stroke="#22c55e" stroke-width="2"/>
+<rect x="305.2" y="242.3" width="8.6" height="9.0" fill="#22c55e"/>
+<rect x="305.2" y="303.6" width="8.6" height="12.4" fill="#22c55e" opacity=".35"/>
+<line x1="322.8" y1="239.3" x2="322.8" y2="243.2" stroke="#22c55e" stroke-width="2"/>
+<rect x="318.6" y="241.3" width="8.6" height="2.0" fill="#22c55e"/>
+<rect x="318.6" y="305.0" width="8.6" height="11.0" fill="#22c55e" opacity=".35"/>
+<line x1="336.2" y1="237.0" x2="336.2" y2="260.4" stroke="#ef4444" stroke-width="2"/>
+<rect x="331.9" y="241.3" width="8.6" height="16.5" fill="#ef4444"/>
+<rect x="331.9" y="306.5" width="8.6" height="9.5" fill="#ef4444" opacity=".35"/>
+<line x1="349.6" y1="246.0" x2="349.6" y2="266.6" stroke="#22c55e" stroke-width="2"/>
+<rect x="345.3" y="254.5" width="8.6" height="3.3" fill="#22c55e"/>
+<rect x="345.3" y="288.0" width="8.6" height="28.0" fill="#22c55e" opacity=".35"/>
+<line x1="363.0" y1="252.2" x2="363.0" y2="265.4" stroke="#ef4444" stroke-width="2"/>
+<rect x="358.7" y="254.5" width="8.6" height="9.4" fill="#ef4444"/>
+<rect x="358.7" y="304.6" width="8.6" height="11.4" fill="#ef4444" opacity=".35"/>
+<line x1="376.4" y1="261.3" x2="376.4" y2="268.8" stroke="#ef4444" stroke-width="2"/>
+<rect x="372.1" y="263.9" width="8.6" height="2.0" fill="#ef4444"/>
+<rect x="372.1" y="301.6" width="8.6" height="14.4" fill="#ef4444" opacity=".35"/>
+<line x1="389.8" y1="262.0" x2="389.8" y2="268.9" stroke="#22c55e" stroke-width="2"/>
+<rect x="385.5" y="264.0" width="8.6" height="2.0" fill="#22c55e"/>
+<rect x="385.5" y="297.8" width="8.6" height="18.2" fill="#22c55e" opacity=".35"/>
+<line x1="403.2" y1="246.7" x2="403.2" y2="270.0" stroke="#22c55e" stroke-width="2"/>
+<rect x="398.9" y="249.5" width="8.6" height="14.5" fill="#22c55e"/>
+<rect x="398.9" y="285.3" width="8.6" height="30.7" fill="#22c55e" opacity=".35"/>
+<line x1="416.5" y1="245.8" x2="416.5" y2="253.2" stroke="#ef4444" stroke-width="2"/>
+<rect x="412.3" y="249.5" width="8.6" height="2.0" fill="#ef4444"/>
+<rect x="412.3" y="305.9" width="8.6" height="10.1" fill="#ef4444" opacity=".35"/>
+<line x1="429.9" y1="245.5" x2="429.9" y2="252.7" stroke="#22c55e" stroke-width="2"/>
+<rect x="425.6" y="248.7" width="8.6" height="2.8" fill="#22c55e"/>
+<rect x="425.6" y="296.3" width="8.6" height="19.7" fill="#22c55e" opacity=".35"/>
+<line x1="443.3" y1="243.9" x2="443.3" y2="251.6" stroke="#ef4444" stroke-width="2"/>
+<rect x="439.0" y="248.7" width="8.6" height="2.0" fill="#ef4444"/>
+<rect x="439.0" y="293.7" width="8.6" height="22.3" fill="#ef4444" opacity=".35"/>
+<line x1="456.7" y1="230.0" x2="456.7" y2="250.2" stroke="#22c55e" stroke-width="2"/>
+<rect x="452.4" y="234.0" width="8.6" height="15.0" fill="#22c55e"/>
+<rect x="452.4" y="285.0" width="8.6" height="31.0" fill="#22c55e" opacity=".35"/>
+<line x1="470.1" y1="218.9" x2="470.1" y2="234.3" stroke="#22c55e" stroke-width="2"/>
+<rect x="465.8" y="226.4" width="8.6" height="7.7" fill="#22c55e"/>
+<rect x="465.8" y="286.7" width="8.6" height="29.3" fill="#22c55e" opacity=".35"/>
+<line x1="483.5" y1="200.5" x2="483.5" y2="228.0" stroke="#22c55e" stroke-width="2"/>
+<rect x="479.2" y="210.6" width="8.6" height="15.7" fill="#22c55e"/>
+<rect x="479.2" y="285.5" width="8.6" height="30.5" fill="#22c55e" opacity=".35"/>
+<line x1="496.8" y1="203.8" x2="496.8" y2="213.1" stroke="#22c55e" stroke-width="2"/>
+<rect x="492.6" y="207.9" width="8.6" height="2.8" fill="#22c55e"/>
+<rect x="492.6" y="300.8" width="8.6" height="15.2" fill="#22c55e" opacity=".35"/>
+<line x1="510.2" y1="197.3" x2="510.2" y2="212.0" stroke="#22c55e" stroke-width="2"/>
+<rect x="505.9" y="204.7" width="8.6" height="3.2" fill="#22c55e"/>
+<rect x="505.9" y="297.2" width="8.6" height="18.8" fill="#22c55e" opacity=".35"/>
+<line x1="523.6" y1="190.0" x2="523.6" y2="211.9" stroke="#22c55e" stroke-width="2"/>
+<rect x="519.3" y="194.8" width="8.6" height="9.9" fill="#22c55e"/>
+<rect x="519.3" y="298.7" width="8.6" height="17.3" fill="#22c55e" opacity=".35"/>
+<line x1="537.0" y1="187.1" x2="537.0" y2="201.3" stroke="#22c55e" stroke-width="2"/>
+<rect x="532.7" y="187.7" width="8.6" height="7.1" fill="#22c55e"/>
+<rect x="532.7" y="285.0" width="8.6" height="31.0" fill="#22c55e" opacity=".35"/>
+<line x1="550.4" y1="175.2" x2="550.4" y2="190.0" stroke="#22c55e" stroke-width="2"/>
+<rect x="546.1" y="178.3" width="8.6" height="9.4" fill="#22c55e"/>
+<rect x="546.1" y="283.1" width="8.6" height="32.9" fill="#22c55e" opacity=".35"/>
+<line x1="563.8" y1="173.4" x2="563.8" y2="188.8" stroke="#ef4444" stroke-width="2"/>
+<rect x="559.5" y="178.3" width="8.6" height="7.9" fill="#ef4444"/>
+<rect x="559.5" y="304.1" width="8.6" height="11.9" fill="#ef4444" opacity=".35"/>
+<line x1="577.2" y1="160.4" x2="577.2" y2="193.4" stroke="#22c55e" stroke-width="2"/>
+<rect x="572.9" y="170.6" width="8.6" height="15.6" fill="#22c55e"/>
+<rect x="572.9" y="303.4" width="8.6" height="12.6" fill="#22c55e" opacity=".35"/>
+<line x1="590.5" y1="157.4" x2="590.5" y2="173.5" stroke="#22c55e" stroke-width="2"/>
+<rect x="586.3" y="164.6" width="8.6" height="6.0" fill="#22c55e"/>
+<rect x="586.3" y="302.0" width="8.6" height="14.0" fill="#22c55e" opacity=".35"/>
+<line x1="603.9" y1="152.0" x2="603.9" y2="180.1" stroke="#ef4444" stroke-width="2"/>
+<rect x="599.6" y="164.6" width="8.6" height="13.7" fill="#ef4444"/>
+<rect x="599.6" y="301.9" width="8.6" height="14.1" fill="#ef4444" opacity=".35"/>
+<line x1="617.3" y1="172.7" x2="617.3" y2="186.2" stroke="#ef4444" stroke-width="2"/>
+<rect x="613.0" y="178.3" width="8.6" height="3.0" fill="#ef4444"/>
+<rect x="613.0" y="295.4" width="8.6" height="20.6" fill="#ef4444" opacity=".35"/>
+<polyline points="336.2,248.0 349.6,249.4 363.0,252.0 376.4,256.6 389.8,261.2 403.2,259.5 416.5,258.9 429.9,255.8 443.3,252.5 456.7,246.5 470.1,241.9 483.5,233.7 496.8,225.6 510.2,216.7 523.6,208.9 537.0,201.1 550.4,194.7 563.8,190.3 577.2,183.5 590.5,177.5 603.9,175.6 617.3,176.2" fill="none" stroke="#e4e4e7" stroke-width="2.5" stroke-dasharray="6 4" opacity=".8"/>
+<path d="M831.0,340 L823.0,398 L867.0,398 L859.0,340 Z" fill="#3f3f46" stroke="#1c1917" stroke-width="4"/>
+<rect x="785.0" y="390" width="120" height="12" rx="6" fill="#52525b" stroke="#1c1917" stroke-width="4"/>
+<rect x="690" y="130" width="310" height="210" rx="14" fill="#09090b" stroke="#52525b" stroke-width="4"/>
+<rect x="702" y="142" width="286" height="186" rx="6" fill="#0c0c0e"/>
+<text x="716" y="164" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" fill="#e4e4e7" font-weight="700">WATCHLIST</text>
+<rect x="710" y="180.0" width="270" height="23.0" fill="#18181b"/>
+<text x="716" y="196.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#e4e4e7">GOPH</text>
+<text x="832" y="196.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#a1a1aa" text-anchor="end">142.18</text>
+<polyline points="844.0,197.0 849.5,195.1 855.0,195.6 860.5,193.9 866.0,193.7 871.5,193.4 877.0,190.8 882.5,190.1 888.0,189.6 893.5,188.3 899.0,186.5 904.5,186.0" fill="none" stroke="#22c55e" stroke-width="2"/>
+<text x="974" y="196.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#22c55e" text-anchor="end">+2.41%</text>
+<text x="716" y="219.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#e4e4e7">CHAN</text>
+<text x="832" y="219.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#a1a1aa" text-anchor="end">88.02</text>
+<polyline points="844.0,209.0 849.5,210.6 855.0,210.2 860.5,209.9 866.0,212.8 871.5,216.2 877.0,220.0 882.5,219.1 888.0,218.0 893.5,217.4 899.0,215.5 904.5,218.3" fill="none" stroke="#22c55e" stroke-width="2"/>
+<text x="974" y="219.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#22c55e" text-anchor="end">+0.87%</text>
+<rect x="710" y="226.0" width="270" height="23.0" fill="#18181b"/>
+<text x="716" y="242.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#e4e4e7">MUTX</text>
+<text x="832" y="242.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#a1a1aa" text-anchor="end">31.55</text>
+<polyline points="844.0,232.0 849.5,232.2 855.0,232.0 860.5,233.2 866.0,234.0 871.5,236.2 877.0,237.1 882.5,239.5 888.0,241.2 893.5,240.6 899.0,243.0 904.5,242.7" fill="none" stroke="#ef4444" stroke-width="2"/>
+<text x="974" y="242.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#ef4444" text-anchor="end">-1.12%</text>
+<text x="716" y="265.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#e4e4e7">SLCE</text>
+<text x="832" y="265.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#a1a1aa" text-anchor="end">204.90</text>
+<polyline points="844.0,266.0 849.5,265.6 855.0,263.5 860.5,261.3 866.0,257.9 871.5,257.3 877.0,257.5 882.5,257.7 888.0,258.8 893.5,257.8 899.0,258.4 904.5,255.0" fill="none" stroke="#22c55e" stroke-width="2"/>
+<text x="974" y="265.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#22c55e" text-anchor="end">+3.05%</text>
+<rect x="710" y="272.0" width="270" height="23.0" fill="#18181b"/>
+<text x="716" y="288.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#e4e4e7">GORT</text>
+<text x="832" y="288.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#a1a1aa" text-anchor="end">12.76</text>
+<polyline points="844.0,279.1 849.5,281.3 855.0,283.0 860.5,289.0 866.0,280.0 871.5,287.1 877.0,286.3 882.5,286.4 888.0,278.3 893.5,283.9 899.0,278.0 904.5,278.9" fill="none" stroke="#22c55e" stroke-width="2"/>
+<text x="974" y="288.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#22c55e" text-anchor="end">+6.20%</text>
+<text x="716" y="311.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#e4e4e7">PNIC</text>
+<text x="832" y="311.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#a1a1aa" text-anchor="end">9.81</text>
+<polyline points="844.0,301.0 849.5,303.6 855.0,303.3 860.5,306.9 866.0,308.2 871.5,308.5 877.0,305.6 882.5,312.0 888.0,309.7 893.5,308.7 899.0,310.9 904.5,311.3" fill="none" stroke="#ef4444" stroke-width="2"/>
+<text x="974" y="311.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#ef4444" text-anchor="end">-4.70%</text>
+<ellipse cx="828" cy="132" rx="12" ry="8" fill="#f4d6a8" stroke="#1c1917" stroke-width="3.5"/>
+<ellipse cx="892" cy="132" rx="12" ry="8" fill="#f4d6a8" stroke="#1c1917" stroke-width="3.5"/>
+<g transform="translate(140,262) scale(1.0,1.0)">
+<ellipse cx="0" cy="268" rx="110" ry="12" fill="#000" opacity=".35"/>
+<path d="M-78,130 L-94,190" fill="none" stroke="#1c1917" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M-78,130 L-94,190" fill="none" stroke="#7fd3e6" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="-94" cy="190" r="13" fill="#f4d6a8" stroke="#1c1917" stroke-width="4"/>
+<circle cx="-68" cy="-18" r="19" fill="#7fd3e6" stroke="#1c1917" stroke-width="5"/>
+<circle cx="-68" cy="-18" r="9" fill="#5bb8cf"/>
+<circle cx="68" cy="-18" r="19" fill="#7fd3e6" stroke="#1c1917" stroke-width="5"/>
+<circle cx="68" cy="-18" r="9" fill="#5bb8cf"/>
+<path d="M-84,55 C-88,-12 -48,-42 0,-42 C48,-42 88,-12 84,55 L90,215 C93,252 58,262 0,262 C-58,262 -93,252 -90,215 Z" fill="#7fd3e6" stroke="#1c1917" stroke-width="5" stroke-linejoin="round"/>
+<path d="M-60,150 C-50,235 50,235 60,150" fill="none" stroke="#5bb8cf" stroke-width="6" stroke-linecap="round" opacity=".7"/>
+<circle cx="-40" cy="20" r="34" fill="#fff" stroke="#1c1917" stroke-width="5"/>
+<circle cx="-29.3" cy="16.4" r="12.2" fill="#1c1917"/>
+<circle cx="-33.4" cy="11.7" r="3.7" fill="#fff"/>
+<circle cx="40" cy="20" r="34" fill="#fff" stroke="#1c1917" stroke-width="5"/>
+<circle cx="50.7" cy="16.4" r="12.2" fill="#1c1917"/>
+<circle cx="46.6" cy="11.7" r="3.7" fill="#fff"/>
+<rect x="-11" y="86" width="22" height="22" rx="4" fill="#fff" stroke="#1c1917" stroke-width="4"/>
+<line x1="0" y1="90" x2="0" y2="106" stroke="#1c1917" stroke-width="3"/>
+<ellipse cx="0" cy="76" rx="32" ry="20" fill="#f4d6a8" stroke="#1c1917" stroke-width="5"/>
+<ellipse cx="0" cy="65" rx="14" ry="9" fill="#3b2a20"/>
+<ellipse cx="-4" cy="62" rx="4" ry="2.5" fill="#fff" opacity=".6"/>
+<ellipse cx="-44" cy="262" rx="32" ry="14" fill="#f4d6a8" stroke="#1c1917" stroke-width="5"/>
+<ellipse cx="44" cy="262" rx="32" ry="14" fill="#f4d6a8" stroke="#1c1917" stroke-width="5"/>
+<path d="M70,120 L115,95 L150,70" fill="none" stroke="#1c1917" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M70,120 L115,95 L150,70" fill="none" stroke="#7fd3e6" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="150" cy="70" r="13" fill="#f4d6a8" stroke="#1c1917" stroke-width="4"/>
+</g>
+<line x1="290" y1="332" x2="352" y2="262" stroke="#1c1917" stroke-width="16" stroke-linecap="round"/>
+<line x1="290" y1="332" x2="352" y2="262" stroke="#a16207" stroke-width="9" stroke-linecap="round"/>
+<circle cx="352" cy="262" r="46" fill="#ffffff" fill-opacity=".14" stroke="#d4d4d8" stroke-width="9"/>
+<circle cx="352" cy="262" r="51" fill="none" stroke="#1c1917" stroke-width="3"/>
+<path d="M326.7,252.8 A27.599999999999998,27.599999999999998 0 0 1 347.4,234.4" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".7"/>
+<g transform="translate(1068,262) scale(1.0,1.0)">
+<ellipse cx="0" cy="268" rx="110" ry="12" fill="#000" opacity=".35"/>
+<circle cx="-68" cy="-18" r="19" fill="#7fd3e6" stroke="#1c1917" stroke-width="5"/>
+<circle cx="-68" cy="-18" r="9" fill="#5bb8cf"/>
+<circle cx="68" cy="-18" r="19" fill="#7fd3e6" stroke="#1c1917" stroke-width="5"/>
+<circle cx="68" cy="-18" r="9" fill="#5bb8cf"/>
+<path d="M-84,55 C-88,-12 -48,-42 0,-42 C48,-42 88,-12 84,55 L90,215 C93,252 58,262 0,262 C-58,262 -93,252 -90,215 Z" fill="#7fd3e6" stroke="#1c1917" stroke-width="5" stroke-linejoin="round"/>
+<path d="M-60,150 C-50,235 50,235 60,150" fill="none" stroke="#5bb8cf" stroke-width="6" stroke-linecap="round" opacity=".7"/>
+<circle cx="-40" cy="20" r="34" fill="#fff" stroke="#1c1917" stroke-width="5"/>
+<circle cx="-51.4" cy="17.1" r="12.2" fill="#1c1917"/>
+<circle cx="-55.5" cy="12.4" r="3.7" fill="#fff"/>
+<circle cx="40" cy="20" r="34" fill="#fff" stroke="#1c1917" stroke-width="5"/>
+<circle cx="28.6" cy="17.1" r="12.2" fill="#1c1917"/>
+<circle cx="24.5" cy="12.4" r="3.7" fill="#fff"/>
+<rect x="-11" y="86" width="22" height="22" rx="4" fill="#fff" stroke="#1c1917" stroke-width="4"/>
+<line x1="0" y1="90" x2="0" y2="106" stroke="#1c1917" stroke-width="3"/>
+<ellipse cx="0" cy="76" rx="32" ry="20" fill="#f4d6a8" stroke="#1c1917" stroke-width="5"/>
+<ellipse cx="0" cy="65" rx="14" ry="9" fill="#3b2a20"/>
+<ellipse cx="-4" cy="62" rx="4" ry="2.5" fill="#fff" opacity=".6"/>
+<ellipse cx="-44" cy="262" rx="32" ry="14" fill="#f4d6a8" stroke="#1c1917" stroke-width="5"/>
+<ellipse cx="44" cy="262" rx="32" ry="14" fill="#f4d6a8" stroke="#1c1917" stroke-width="5"/>
+<path d="M-70,125 L-100,100 L-118,78" fill="none" stroke="#1c1917" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M-70,125 L-100,100 L-118,78" fill="none" stroke="#7fd3e6" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="-118" cy="78" r="13" fill="#f4d6a8" stroke="#1c1917" stroke-width="4"/>
+</g>
+<path d="M1138,372 c22,0 22,30 0,30" fill="none" stroke="#1c1917" stroke-width="12"/>
+<path d="M1138,372 c22,0 22,30 0,30" fill="none" stroke="#fafafa" stroke-width="5"/>
+<rect x="1098" y="360" width="46" height="54" rx="7" fill="#fafafa" stroke="#1c1917" stroke-width="5"/>
+<text x="1121" y="396" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="22" font-weight="700" fill="#22c55e" text-anchor="middle">▲</text>
+<path d="M1110,352 c-8,-10 8,-16 0,-28" fill="none" stroke="#a1a1aa" stroke-width="3" stroke-linecap="round" opacity=".8"/>
+<path d="M1128,352 c-8,-10 8,-16 0,-28" fill="none" stroke="#a1a1aa" stroke-width="3" stroke-linecap="round" opacity=".8"/>
+<g transform="translate(1068,262) scale(1.0,1.0)">
+<path d="M78,150 L84,124" fill="none" stroke="#1c1917" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M78,150 L84,124" fill="none" stroke="#7fd3e6" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="84" cy="124" r="13" fill="#f4d6a8" stroke="#1c1917" stroke-width="4"/>
+</g>
+</g>
+</svg>

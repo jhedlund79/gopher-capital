@@ -9,6 +9,7 @@
 **Backtesting (done):** dashboard #/backtest or `make backtest FROM= TO= SYMBOLS= FETCH=1`. Results in table backtest_runs. AI not replayed (D-027). A 20-session, 2-symbol run takes ~4.5 s here (scanner re-evaluates history every bar; optimise if long runs feel slow).
 **Waiting on Jason:** nothing for Phases 6–7. Both real checks passed on his iMac 2026-12-20 (Alpaca market data; Ollama `qwen3.8:27b`, AI_MODE=gate). Phase 8 (30-day run) will need him to keep the server running on his Mac.
 **Standing goals:** monochrome shadcn/ui UI (D-019). Long-term real-money autonomy (D-018) is NOT to be built; the Broker interface must let a paper/live broker slot in later behind the risk engine.
+**README banner (done, branch claude/project-thread-hjnw0i):** regenerate with `python3 scripts/gen-gopher-art.py` after edits.
 **Watch out for:**
 - UI must look professional (Jason). Check visuals with `SCREENS=/tmp/s pnpm e2e e2e/screens.spec.ts` and read the PNGs before pushing UI work.
 - Alpaca bars default to feed=sip; we always send an explicit feed (live: ALPACA_DATA_FEED, history: ALPACA_HISTORY_FEED). IEX gaps are warnings.

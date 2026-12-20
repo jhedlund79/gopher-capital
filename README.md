@@ -1,5 +1,7 @@
 # MicroTrader AI
 
+<p align="center"><img src="docs/images/gopher-traders.svg" alt="Go gophers studying stock charts and a watchlist on a trading desk" width="900"></p>
+
 A local-first, autonomous **simulated** stock-trading research system. $1,000 virtual capital, 30-day forward simulation, local AI via Ollama, Go backend, React dashboard, SQLite. **No real-money trading.**
 
 - Product requirements: [PROJECT.md](PROJECT.md)
@@ -117,3 +119,7 @@ docs/       OpenAPI spec
 scripts/    helper scripts
 data/       local SQLite (gitignored)
 ```
+
+## Artwork credits
+
+The banner ([docs/images/gopher-traders.svg](docs/images/gopher-traders.svg), drawn by `scripts/gen-gopher-art.py`) is original artwork made for this project. The Go gopher was designed by [Renée French](https://reneefrench.blogspot.com/) and is licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The flat, bold-outline style is inspired by [Ashley McNamara's gophers](https://github.com/ashleymcnamara/gophers) (CC BY-NC-SA 4.0); no image from that collection is copied here. Ticker symbols and prices in the banner are made up.
