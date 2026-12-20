@@ -73,12 +73,12 @@ func newEnv(t *testing.T, mod func(*sim.Config)) *env {
 }
 
 func buy(cid string, qty int64) broker.OrderRequest {
-	return broker.OrderRequest{ClientOrderID: cid, Symbol: "AAPL", Side: broker.Buy, Type: broker.Market, Qty: qty,
+	return broker.OrderRequest{ClientOrderID: cid, Symbol: "AAPL", Side: broker.Buy, Type: broker.Market, Qty: money.WholeShares(qty),
 		Intent: broker.IntentEntry, Reason: "signal", Stop: 9900, Target: 10300}
 }
 
 func sell(cid string, qty int64) broker.OrderRequest {
-	return broker.OrderRequest{ClientOrderID: cid, Symbol: "AAPL", Side: broker.Sell, Type: broker.Market, Qty: qty,
+	return broker.OrderRequest{ClientOrderID: cid, Symbol: "AAPL", Side: broker.Sell, Type: broker.Market, Qty: money.WholeShares(qty),
 		Intent: broker.IntentExit, Reason: "target"}
 }
 
@@ -104,7 +104,7 @@ func TestRoundTripAccounting(t *testing.T) {
 		t.Fatalf("cash after buy %v", acct.Cash)
 	}
 	ps, _ := e.b.Positions(ctx)
-	if len(ps) != 1 || ps[0].Qty != 2 || ps[0].CostBasis != 20010 || ps[0].Stop != 9900 {
+	if len(ps) != 1 || ps[0].Qty != money.WholeShares(2) || ps[0].CostBasis != 20010 || ps[0].Stop != 9900 {
 		t.Fatalf("position %+v", ps)
 	}
 
@@ -167,7 +167,7 @@ func TestPartialFillsAndProcess(t *testing.T) {
 	e := newEnv(t, func(c *sim.Config) { c.PartialFills = true })
 	e.p.set("AAPL", 99.98, 100.00, 1, 1)
 	o, err := e.b.SubmitOrder(ctx, buy("p", 3))
-	if err != nil || o.Status != broker.StatusPartiallyFilled || o.FilledQty != 1 {
+	if err != nil || o.Status != broker.StatusPartiallyFilled || o.FilledQty != money.WholeShares(1) {
 		t.Fatalf("partial: %+v %v", o, err)
 	}
 	if err := e.b.Process(ctx); err != nil {
@@ -178,11 +178,11 @@ func TestPartialFillsAndProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	os, _ := e.b.Orders(ctx, broker.OrderFilter{})
-	if os[0].Status != broker.StatusFilled || os[0].FilledQty != 3 {
+	if os[0].Status != broker.StatusFilled || os[0].FilledQty != money.WholeShares(3) {
 		t.Fatalf("after process: %+v", os[0])
 	}
 	ps, _ := e.b.Positions(ctx)
-	if ps[0].Qty != 3 {
+	if ps[0].Qty != money.WholeShares(3) {
 		t.Fatalf("position %+v", ps)
 	}
 	fills, _ := e.store.AllFills(ctx, "a1")
@@ -198,7 +198,7 @@ func TestLimitAndWorstPrice(t *testing.T) {
 	r := buy("l", 1)
 	r.Type, r.LimitPrice = broker.Limit, 10000
 	o, _ := e.b.SubmitOrder(ctx, r)
-	if o.Status != broker.StatusAccepted || o.FilledQty != 0 {
+	if o.Status != broker.StatusAccepted || o.FilledQty != money.WholeShares(0) {
 		t.Fatalf("non-marketable limit filled: %+v", o)
 	}
 	e.p.set("AAPL", 99.95, 99.97, 0, 0)
@@ -232,5 +232,44 @@ func TestCancel(t *testing.T) {
 	}
 	if _, err := e.b.CancelOrder(ctx, o.ID, "again"); err != broker.ErrFinal {
 		t.Fatalf("second cancel: %v", err)
+	}
+}
+
+func TestFractionalRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, func(c *sim.Config) { c.Fractional = true })
+	e.p.set("AAPL", 285.90, 286.02, 0, 0)
+	q := money.SharesFor(25000, 28617) // $250 at the slipped ask
+	req := buy("f1", 0)
+	req.Qty = q
+	o, err := e.b.SubmitOrder(ctx, req)
+	if err != nil || o.Status != broker.StatusFilled || o.FilledQty != q || q%money.ShareUnit == 0 {
+		t.Fatalf("buy: %+v %v", o, err)
+	}
+	acct, _ := e.b.Account(ctx)
+	cost := money.ValueUp(o.AvgFillPrice, q)
+	if acct.Cash != 100000-cost || cost > 25000 {
+		t.Fatalf("cash %s cost %s", acct.Cash, cost)
+	}
+	// Sell half, then the rest: cost basis prorates and the book reconciles.
+	e.p.set("AAPL", 290.00, 290.10, 0, 0)
+	half := q / 2
+	s1 := sell("f2", 0)
+	s1.Qty = half
+	if o, err := e.b.SubmitOrder(ctx, s1); err != nil || o.Status != broker.StatusFilled {
+		t.Fatalf("sell half: %+v %v", o, err)
+	}
+	s2 := sell("f3", 0)
+	s2.Qty = q - half
+	if o, err := e.b.SubmitOrder(ctx, s2); err != nil || o.Status != broker.StatusFilled {
+		t.Fatalf("sell rest: %+v %v", o, err)
+	}
+	if ps, _ := e.b.Positions(ctx); len(ps) != 0 {
+		t.Fatalf("position left: %+v", ps)
+	}
+	acct, _ = e.b.Account(ctx)
+	trades, _ := e.store.Trades(ctx, "a1", 10)
+	if len(trades) != 1 || trades[0].Qty != q || acct.Cash != 100000+acct.Realized || trades[0].NetPnL != acct.Realized || acct.Realized <= 0 {
+		t.Fatalf("account %+v trades %+v", acct, trades)
 	}
 }

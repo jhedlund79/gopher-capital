@@ -228,6 +228,7 @@ export interface SimulationView {
     risk_per_trade_max_cents: number
     daily_loss_limit_cents: number
     max_trades_per_day: number
+    fractional_shares?: boolean
   }
   execution: {
     slippage_bps: number

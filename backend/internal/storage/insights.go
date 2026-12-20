@@ -189,9 +189,9 @@ SELECT 'risk:' || id, occurred_at, 'risk', kind, symbol, message,
   FROM risk_events
 UNION ALL
 SELECT 'order:' || id, created_at, 'order', status, symbol,
-       upper(side) || ' ' || qty || ' ' || symbol || ' (' || intent || ', ' || reason || ')' ||
+       upper(side) || ' ' || printf('%g', qty / 1000000.0) || ' ' || symbol || ' (' || intent || ', ' || reason || ')' ||
        CASE WHEN status = 'rejected' THEN ': ' || reject_reason
-            WHEN filled_qty > 0 THEN ' filled ' || filled_qty || ' @ ' || printf('%.2f', avg_fill_price_cents / 100.0) ELSE '' END,
+            WHEN filled_qty > 0 THEN ' filled ' || printf('%g', filled_qty / 1000000.0) || ' @ ' || printf('%.2f', avg_fill_price_cents / 100.0) ELSE '' END,
        CASE WHEN status = 'rejected' THEN 'warn' ELSE 'info' END, id, '{}'
   FROM orders
 UNION ALL

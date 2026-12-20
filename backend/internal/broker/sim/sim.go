@@ -71,6 +71,8 @@ type Config struct {
 	SellFeeBps float64
 	// PartialFills limits each fill to the displayed size at the touch.
 	PartialFills bool
+	// Fractional allows fills in fractions of a share (D-028).
+	Fractional bool
 	// QuoteSizeShares is the number of shares per unit of quote size
 	// (default 1, the conservative reading).
 	QuoteSizeShares int64
@@ -242,7 +244,7 @@ func (b *Broker) validate(ctx context.Context, tx Tx, o broker.Order, open bool,
 		if err != nil {
 			return "load position: " + err.Error()
 		}
-		held := int64(0)
+		held := money.Shares(0)
 		if ok {
 			held = pos.Qty
 		}
@@ -252,7 +254,7 @@ func (b *Broker) validate(ctx context.Context, tx Tx, o broker.Order, open bool,
 			}
 		}
 		if o.Qty > held {
-			return fmt.Sprintf("short selling is disabled: sell %d exceeds %d available shares", o.Qty, held)
+			return fmt.Sprintf("short selling is disabled: sell %s exceeds %s available shares", o.Qty, held)
 		}
 		return ""
 	}
@@ -266,7 +268,7 @@ func (b *Broker) validate(ctx context.Context, tx Tx, o broker.Order, open bool,
 			reserved += money.Cents(x.Remaining()) * b.buyPrice(p, x)
 		}
 	}
-	cost := money.Cents(o.Qty)*b.buyPrice(p, o) + b.cfg.CommissionCents
+	cost := money.ValueUp(b.buyPrice(p, o), o.Qty) + b.cfg.CommissionCents
 	if cost > acct.Cash-reserved {
 		return fmt.Sprintf("insufficient buying power: need %s, available %s (no leverage)", cost, acct.Cash-reserved)
 	}
@@ -351,7 +353,7 @@ func (b *Broker) fill(ctx context.Context, tx Tx, o *broker.Order, p Price, now 
 			size = p.BidSize
 		}
 		if size > 0 {
-			qty = min(qty, size*b.cfg.QuoteSizeShares)
+			qty = min(qty, money.WholeShares(size*b.cfg.QuoteSizeShares))
 		}
 	}
 	acct, err := tx.Account(ctx, b.cfg.AccountID)
@@ -365,8 +367,11 @@ func (b *Broker) fill(ctx context.Context, tx Tx, o *broker.Order, p Price, now 
 	}
 	if o.Side == broker.Buy {
 		px, base = b.buyPrice(p, *o), money.Up(p.Ask)
-		if afford := int64((acct.Cash - fee) / px); qty > afford {
+		if afford := money.SharesFor(acct.Cash-fee, px); qty > afford {
 			qty = max(afford, 0)
+			if !b.cfg.Fractional {
+				qty -= qty % money.ShareUnit
+			}
 		}
 		if qty == 0 {
 			b.finishUnfilled(o, "insufficient buying power at fill", now)
@@ -374,12 +379,16 @@ func (b *Broker) fill(ctx context.Context, tx Tx, o *broker.Order, p Price, now 
 		}
 	} else {
 		px, base = b.sellPrice(p, *o), sellBase(p, *o)
-		fee += money.Max(money.MulBpsUp(money.Cents(qty)*px, b.cfg.SellFeeBps), 1)
+		fee += money.Max(money.MulBpsUp(money.ValueDown(px, qty), b.cfg.SellFeeBps), 1)
 	}
-	value := money.Cents(qty) * px
+	// Buyers pay the value rounded up to a cent; sellers receive it rounded down.
+	value := money.ValueDown(px, qty)
+	if o.Side == broker.Buy {
+		value = money.ValueUp(px, qty)
+	}
 	f := broker.Fill{
 		OrderID: o.ID, AccountID: o.AccountID, Symbol: o.Symbol, Side: o.Side, Qty: qty, Price: px, Fee: fee,
-		Slippage: money.Cents(qty) * absC(px-base), Bid: p.Bid, Ask: p.Ask, PriceSource: p.Source, FilledAt: now,
+		Slippage: money.ValueUp(absC(px-base), qty), Bid: p.Bid, Ask: p.Ask, PriceSource: p.Source, FilledAt: now,
 	}
 
 	pos, havePos, err := tx.Position(ctx, o.AccountID, o.Symbol)
@@ -408,7 +417,7 @@ func (b *Broker) fill(ctx context.Context, tx Tx, o *broker.Order, p Price, now 
 		}
 		costPart := pos.CostBasis
 		if qty < pos.Qty {
-			costPart = money.Cents(int64(pos.CostBasis) * qty / pos.Qty)
+			costPart = money.Prorate(pos.CostBasis, qty, pos.Qty)
 		}
 		realized := value - fee - costPart
 		acct.Cash += value - fee
@@ -448,7 +457,7 @@ func (b *Broker) fill(ctx context.Context, tx Tx, o *broker.Order, p Price, now 
 	o.FilledQty += qty
 	o.FilledValue += value
 	o.Fees += fee
-	o.AvgFillPrice = money.Cents(math.Round(float64(o.FilledValue) / float64(o.FilledQty)))
+	o.AvgFillPrice = money.Cents(math.Round(float64(o.FilledValue) / o.FilledQty.Float()))
 	o.Status = broker.StatusPartiallyFilled
 	if o.FilledQty == o.Qty {
 		o.Status = broker.StatusFilled
@@ -528,9 +537,9 @@ func absC(c money.Cents) money.Cents {
 	return c
 }
 
-func avgDollars(v money.Cents, q int64) float64 {
+func avgDollars(v money.Cents, q money.Shares) float64 {
 	if q == 0 {
 		return 0
 	}
-	return math.Round(float64(v)/float64(q)) / 100
+	return math.Round(float64(v)/q.Float()) / 100
 }

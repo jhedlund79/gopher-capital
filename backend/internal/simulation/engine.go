@@ -195,14 +195,14 @@ func (e *Engine) reconcile(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	cash := acct.StartingCash
-	qty := map[string]int64{}
+	qty := map[string]money.Shares{}
 	for _, f := range fills {
-		v := money.Cents(f.Qty) * f.Price
+		// Same rounding as the broker: buyers pay up, sellers receive down.
 		if f.Side == broker.Buy {
-			cash -= v + f.Fee
+			cash -= money.ValueUp(f.Price, f.Qty) + f.Fee
 			qty[f.Symbol] += f.Qty
 		} else {
-			cash += v - f.Fee
+			cash += money.ValueDown(f.Price, f.Qty) - f.Fee
 			qty[f.Symbol] -= f.Qty
 		}
 	}
@@ -214,18 +214,18 @@ func (e *Engine) reconcile(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	held := map[string]int64{}
+	held := map[string]money.Shares{}
 	for _, p := range ps {
 		held[p.Symbol] = p.Qty
 	}
 	for sym, q := range qty {
 		if held[sym] != q {
-			problems = append(problems, fmt.Sprintf("%s position %d but fills imply %d", sym, held[sym], q))
+			problems = append(problems, fmt.Sprintf("%s position %s but fills imply %s", sym, held[sym], q))
 		}
 		delete(held, sym)
 	}
 	for sym, q := range held {
-		problems = append(problems, fmt.Sprintf("%s position %d has no fills", sym, q))
+		problems = append(problems, fmt.Sprintf("%s position %s has no fills", sym, q))
 	}
 	return problems, nil
 }
@@ -453,7 +453,7 @@ func (e *Engine) value(ctx context.Context) (Valuation, error) {
 		pv := PositionView{Position: p}
 		if px, err := e.pricer.Price(ctx, p.Symbol); err == nil {
 			pv.Mark, pv.MarkSource = px.Bid, px.Source
-			pv.MarketValue = money.Cents(p.Qty) * money.Down(px.Bid)
+			pv.MarketValue = money.ValueDown(money.Down(px.Bid), p.Qty)
 		} else {
 			pv.MarkSource, pv.MarketValue = "cost", p.CostBasis // no price: mark at cost, flagged
 		}

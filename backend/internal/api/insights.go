@@ -346,7 +346,7 @@ func (s *server) export(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, []string{"id", "symbol", "qty", "opened_at", "closed_at", "entry_price", "exit_price",
 			"gross_pnl", "fees", "net_pnl", "exit_reason"})
 		for _, t := range trades {
-			rows = append(rows, []string{strconv.FormatInt(t.ID, 10), t.Symbol, strconv.FormatInt(t.Qty, 10),
+			rows = append(rows, []string{strconv.FormatInt(t.ID, 10), t.Symbol, t.Qty.String(),
 				t.OpenedAt.UTC().Format(time.RFC3339), t.ClosedAt.UTC().Format(time.RFC3339),
 				fmt.Sprintf("%.4f", t.EntryPrice), fmt.Sprintf("%.4f", t.ExitPrice),
 				dollars(t.GrossPnL), dollars(t.Fees), dollars(t.NetPnL), t.ExitReason})

@@ -204,7 +204,7 @@ func (a *App) buildEngine(ctx context.Context) error {
 		StartingCapital: money.FromDollars(int64(c.SimulationStartingCapital)), DurationDays: c.SimulationDurationDays,
 		EODExitMinutes: c.SimEODExitMinutes, FallbackSpreadBps: c.SimFallbackSpreadBps,
 		Execution: sim.Config{SlippageBps: c.SimSlippageBps, CommissionCents: money.Nearest(c.SimCommission),
-			SellFeeBps: c.SimSellFeeBps, PartialFills: c.SimPartialFills},
+			SellFeeBps: c.SimSellFeeBps, PartialFills: c.SimPartialFills, Fractional: c.SimFractionalShares},
 		Logger: a.log.With("component", "simulation"),
 	})
 	if err != nil {

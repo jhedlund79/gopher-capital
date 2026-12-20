@@ -12,6 +12,7 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { usePolling } from '@/hooks/usePolling'
+import { shares } from '@/lib/format'
 import { chartOptions, fitSoon, grays } from '@/lib/chartTheme'
 import { useResolvedTheme } from '@/lib/theme'
 import { getBars, getSymbolSignals, getTrades } from '@/services/api'
@@ -49,7 +50,7 @@ function Chart({ bars, signals, fills }: { bars: Bar[]; signals: Signal[]; fills
         .filter((f) => ts(f.filled_at) >= first)
         .map((f): SeriesMarker<UTCTimestamp> => ({
           time: barTime(f.filled_at), position: f.side === 'buy' ? 'belowBar' : 'aboveBar', color: g.line,
-          shape: f.side === 'buy' ? 'arrowUp' : 'arrowDown', text: `${f.side.toUpperCase()} ${f.qty} @ ${(f.price_cents / 100).toFixed(2)}`,
+          shape: f.side === 'buy' ? 'arrowUp' : 'arrowDown', text: `${f.side.toUpperCase()} ${shares(f.qty)} @ ${(f.price_cents / 100).toFixed(2)}`,
         })),
     ].sort((a, b) => a.time - b.time)
     createSeriesMarkers(candles, markers)
