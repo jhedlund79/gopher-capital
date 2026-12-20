@@ -2,6 +2,7 @@ import { AreaSeries, createChart, LineStyle, type UTCTimestamp } from 'lightweig
 import { useEffect, useRef } from 'react'
 
 import { chartOptions, fitSoon, grays } from '@/lib/chartTheme'
+import { useResolvedTheme } from '@/lib/theme'
 
 export interface EquityPoint {
   time: string
@@ -12,6 +13,7 @@ export interface EquityPoint {
  * is drawn as a dashed price line. */
 export function EquityCurve({ points, height = 220, baselineCents }: { points: EquityPoint[]; height?: number; baselineCents?: number }) {
   const el = useRef<HTMLDivElement>(null)
+  const theme = useResolvedTheme() // redraw in the new colors when the theme changes
   useEffect(() => {
     if (!el.current) return
     const g = grays()
@@ -34,6 +36,6 @@ export function EquityCurve({ points, height = 220, baselineCents }: { points: E
     chart.timeScale().fitContent()
     fitSoon(chart)
     return () => chart.remove()
-  }, [points, height, baselineCents])
+  }, [points, height, baselineCents, theme])
   return <div ref={el} style={{ height }} className="w-full" data-testid="equity-chart" />
 }

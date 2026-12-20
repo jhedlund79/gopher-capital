@@ -25,10 +25,12 @@ type Auditor interface {
 
 // Options configures the API handler.
 type Options struct {
-	Store              Store
-	Auditor            Auditor
-	Logger             *slog.Logger
-	APIToken           string
+	Store    Store
+	Auditor  Auditor
+	Logger   *slog.Logger
+	APIToken string
+	// LocalToken lets the dashboard on this computer fetch APIToken (see localtoken.go).
+	LocalToken         bool
 	Version            string
 	TradingMode        string
 	LiveTradingEnabled bool
@@ -52,6 +54,7 @@ func NewHandler(o Options) http.Handler {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/health", s.health)
+	mux.HandleFunc("GET /api/v1/auth/local-token", s.localToken)
 	s.registerMarket(mux)
 	s.registerStrategy(mux)
 	s.registerAI(mux)

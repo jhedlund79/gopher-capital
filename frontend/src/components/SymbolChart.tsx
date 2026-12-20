@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton'
 import { usePolling } from '@/hooks/usePolling'
 import { chartOptions, fitSoon, grays } from '@/lib/chartTheme'
+import { useResolvedTheme } from '@/lib/theme'
 import { getBars, getSymbolSignals, getTrades } from '@/services/api'
 import type { Bar, Fill, Signal } from '@/types/api'
 
@@ -22,6 +23,7 @@ const barTime = (iso: string) => (Math.floor(ts(iso) / BAR_SECONDS) * BAR_SECOND
 
 function Chart({ bars, signals, fills }: { bars: Bar[]; signals: Signal[]; fills: Fill[] }) {
   const el = useRef<HTMLDivElement>(null)
+  const theme = useResolvedTheme() // redraw in the new colors when the theme changes
   useEffect(() => {
     if (!el.current) return
     const g = grays()
@@ -54,7 +56,7 @@ function Chart({ bars, signals, fills }: { bars: Bar[]; signals: Signal[]; fills
     chart.timeScale().fitContent()
     fitSoon(chart)
     return () => chart.remove()
-  }, [bars, signals, fills])
+  }, [bars, signals, fills, theme])
   return <div ref={el} className="h-[360px] w-full" data-testid="symbol-chart" />
 }
 

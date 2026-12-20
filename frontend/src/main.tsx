@@ -3,12 +3,10 @@ import { createRoot } from 'react-dom/client'
 
 import App from './App.tsx'
 import './index.css'
+import { initTheme } from './lib/theme'
 
-// Follow the OS light/dark preference (monochrome either way).
-const dark = window.matchMedia?.('(prefers-color-scheme: dark)')
-const applyTheme = () => document.documentElement.classList.toggle('dark', dark?.matches ?? false)
-applyTheme()
-dark?.addEventListener?.('change', applyTheme)
+// Light, dark or follow the OS (monochrome either way); chosen in the header.
+initTheme()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
