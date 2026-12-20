@@ -94,7 +94,9 @@ func newEnv(t *testing.T, path string, mod func(*simulation.Config)) *env {
 	}
 	t.Cleanup(func() { db.Close() })
 	m := newMarket()
-	cfg := simulation.Config{Limits: risk.DefaultLimits(), Timeframe: "5Min", StartingCapital: 100000, DurationDays: 30}
+	lim := risk.DefaultLimits()
+	lim.FractionalShares = false // these scenarios assume whole shares; see TestFractional* for fractions
+	cfg := simulation.Config{Limits: lim, Timeframe: "5Min", StartingCapital: 100000, DurationDays: 30}
 	if mod != nil {
 		mod(&cfg)
 	}
@@ -122,7 +124,7 @@ func TestEntryTargetExitCycle(t *testing.T) {
 	mustStart(t, ev)
 	ev.m.quote("AAPL", 99.98, 100.00)
 	out := ev.e.HandleSignal(ctx, signal("u1", "AAPL", strategy.ActionEnterLong, ev.m.Now(), 99.00, 103.00), true, "ok")
-	if out.Status != "order_submitted" || out.Order.FilledQty != 2 {
+	if out.Status != "order_submitted" || out.Order.FilledQty != money.WholeShares(2) {
 		t.Fatalf("entry: %+v", out)
 	}
 	// Duplicate signal must not double the position.
@@ -260,7 +262,7 @@ func TestRestartRecoveryAndReconcile(t *testing.T) {
 	ev2.m.quote("AAPL", 99.98, 100.00)
 	ev2.e.HandleSignal(ctx, signal("u1", "AAPL", strategy.ActionEnterLong, ev2.m.Now(), 99, 103), true, "ok")
 	ps, _ := ev2.e.Status(ctx)
-	if ps.Valuation.Positions[0].Qty != 2 {
+	if ps.Valuation.Positions[0].Qty != money.WholeShares(2) {
 		t.Fatalf("duplicate after restart: %+v", ps.Valuation.Positions)
 	}
 	if _, err := ev2.db.ExecContext(ctx, `UPDATE accounts SET cash_cents = cash_cents + 1`); err != nil {

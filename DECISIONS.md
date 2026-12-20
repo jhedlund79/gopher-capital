@@ -112,3 +112,9 @@ Architecture decision log. Newest last. Entries marked **[DEFAULT — confirm wi
 - The local AI is **not** replayed (it would take hours and is not deterministic); backtests measure the deterministic strategy + risk rules. Partial fills are off (no displayed size).
 - Each run stores its request, strategy params hash, limits, assumptions and a fingerprint (hash of inputs + every bar); same inputs give the same result. One run at a time in the background; history can be downloaded first (read-only Alpaca calls).
 - 2026-12-20 (Jason's request): a backtest can set its own starting capital ($100–$10M). With "Scale risk limits with capital" (default on in the dashboard), exposure, position value, risk per trade and the daily loss limit are multiplied by capital / configured capital; position and trade counts stay the same. Without it, the $1,000-sized dollar limits apply unchanged. The choice is recorded in the run's assumptions and fingerprint.
+
+## D-028 Fractional shares — 2026-12-20 (Jason chose this)
+- The simulator and risk sizing trade fractional shares, so the $250 position cap works for any share price (e.g. AXP at ~$290 buys ~0.86 shares). Alpaca supports fractional orders, so this matches a future real account.
+- Quantities are stored as integer **micro-shares** (`money.Shares`, 1 share = 1,000,000); SQLite columns stay INTEGER (migration 000008 multiplied existing rows by 1e6). JSON shows decimal shares.
+- Value = price × qty rounded up to a cent for buys and down for sells (`money.ValueUp/ValueDown`); sizing rounds the quantity down (`money.SharesFor`), so cost never exceeds a limit. Minimum order $1 (`Limits.MinOrderValue`). Partial sells prorate cost basis exactly (`money.Prorate`).
+- `SIM_FRACTIONAL_SHARES=false` returns to whole shares.

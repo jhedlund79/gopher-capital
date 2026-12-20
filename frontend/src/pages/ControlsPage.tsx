@@ -30,6 +30,7 @@ function Limits({ v }: { v: SimulationView }) {
         ['Risk per trade (target / cap)', `${usd(l.risk_per_trade_min_cents)} / ${usd(l.risk_per_trade_max_cents)}`],
         ['Daily loss shutdown', usd(l.daily_loss_limit_cents)],
         ['Max entries per day', String(l.max_trades_per_day)],
+        ['Fractional shares', l.fractional_shares === false ? 'Off (whole shares only)' : 'On (min order $1)'],
         ['Leverage · shorting · options', 'Disabled'],
       ]}
     />

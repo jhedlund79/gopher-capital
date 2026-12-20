@@ -50,7 +50,7 @@ func (a *App) backtestConfig() backtest.Config {
 	return backtest.Config{
 		Strategy: a.strats.Current(), Timeframe: market.Timeframe(c.MarketTimeframe), Limits: a.engine.Limits(),
 		Execution: sim.Config{SlippageBps: c.SimSlippageBps, CommissionCents: money.Nearest(c.SimCommission),
-			SellFeeBps: c.SimSellFeeBps},
+			SellFeeBps: c.SimSellFeeBps, Fractional: c.SimFractionalShares},
 		StartingCapital: money.FromDollars(int64(c.SimulationStartingCapital)), EODExitMinutes: c.SimEODExitMinutes,
 		FallbackSpreadBps: c.SimFallbackSpreadBps, Logger: a.log.With("component", "backtest"),
 	}

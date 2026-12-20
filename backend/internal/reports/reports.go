@@ -161,13 +161,13 @@ func (s *Service) TradeJournal(ctx context.Context, id int64) (Journal, error) {
 	}
 	j := Journal{Trade: t, Fills: []broker.Fill{}, RiskEvents: []simulation.RiskEvent{}, Bars: []market.Bar{}, Notes: []string{}}
 	j.HoldMinutes = t.ClosedAt.Sub(t.OpenedAt).Minutes()
-	if entry := t.EntryPrice * float64(t.Qty); entry > 0 {
+	if entry := t.EntryPrice * t.Qty.Float(); entry > 0 {
 		j.ReturnPct = float64(t.NetPnL) / (entry * 100) * 100
 	}
 	if o, err := s.d.Order(ctx, t.EntryOrderID); err == nil {
 		j.EntryOrder = &o
 		if o.Stop > 0 {
-			if risk := (money.Nearest(t.EntryPrice) - o.Stop) * money.Cents(t.Qty); risk > 0 {
+			if risk := money.ValueUp(money.Nearest(t.EntryPrice)-o.Stop, t.Qty); risk > 0 {
 				j.RMultiple = float64(t.NetPnL) / float64(risk)
 			}
 		}

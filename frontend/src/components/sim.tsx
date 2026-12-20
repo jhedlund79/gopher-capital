@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { ago, etShort, human, usd } from '@/lib/format'
+import { ago, etShort, human, shares, usd } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { Fill, Order, PositionView, RiskEvent, SimulationView, Trade } from '@/types/api'
 
@@ -78,7 +78,7 @@ export function PositionsTable({ items }: { items: PositionView[] }) {
         {items.map((p) => (
           <TableRow key={p.symbol}>
             <TableCell className="font-mono font-medium">{p.symbol}</TableCell>
-            <TableCell className="text-right tabular-nums">{p.qty}</TableCell>
+            <TableCell className="text-right tabular-nums">{shares(p.qty)}</TableCell>
             <TableCell className="text-right tabular-nums">{usd(Math.round(p.cost_basis_cents / p.qty))}</TableCell>
             <TableCell className="text-right tabular-nums">
               {p.mark_source === 'cost' ? '—' : p.mark.toFixed(2)}
@@ -119,7 +119,7 @@ export function TradesTable({ items }: { items: Trade[] }) {
           <TableRow key={t.id}>
             <TableCell className="text-muted-foreground text-xs">{etShort(t.closed_at)}</TableCell>
             <TableCell className="font-mono font-medium">{t.symbol}</TableCell>
-            <TableCell className="text-right tabular-nums">{t.qty}</TableCell>
+            <TableCell className="text-right tabular-nums">{shares(t.qty)}</TableCell>
             <TableCell className="text-right tabular-nums">{t.entry_price.toFixed(2)}</TableCell>
             <TableCell className="text-right tabular-nums">{t.exit_price.toFixed(2)}</TableCell>
             <TableCell>
@@ -164,7 +164,7 @@ export function OrdersTable({ items }: { items: Order[] }) {
             <TableCell className="font-mono font-medium">{o.symbol}</TableCell>
             <TableCell className={cn('uppercase', o.side === 'buy' ? 'font-semibold' : '')}>{o.side}</TableCell>
             <TableCell className="text-right tabular-nums">
-              {o.filled_qty} / {o.qty}
+              {shares(o.filled_qty)} / {shares(o.qty)}
             </TableCell>
             <TableCell className="text-right tabular-nums">{o.filled_qty > 0 ? usd(o.avg_fill_price_cents) : '—'}</TableCell>
             <TableCell>
@@ -204,7 +204,7 @@ export function FillsTable({ items }: { items: Fill[] }) {
             <TableCell className="text-muted-foreground text-xs">{etShort(f.filled_at)}</TableCell>
             <TableCell className="font-mono font-medium">{f.symbol}</TableCell>
             <TableCell className="uppercase">{f.side}</TableCell>
-            <TableCell className="text-right tabular-nums">{f.qty}</TableCell>
+            <TableCell className="text-right tabular-nums">{shares(f.qty)}</TableCell>
             <TableCell className="text-right tabular-nums">{usd(f.price_cents)}</TableCell>
             <TableCell className="text-right tabular-nums">{usd(f.slippage_cents)}</TableCell>
             <TableCell className="text-right tabular-nums">{usd(f.fee_cents)}</TableCell>

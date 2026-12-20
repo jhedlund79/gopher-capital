@@ -21,6 +21,11 @@ type Limits struct {
 	MaxTradesPerDay  int           `json:"max_trades_per_day"`
 	MaxSignalAge     time.Duration `json:"max_signal_age_ns"`
 	MinPrice         float64       `json:"min_price"`
+	// FractionalShares allows positions in fractions of a share (D-028);
+	// otherwise quantities are rounded down to whole shares.
+	FractionalShares bool `json:"fractional_shares"`
+	// MinOrderValue is the smallest order allowed (Alpaca's fractional minimum is $1).
+	MinOrderValue money.Cents `json:"min_order_value_cents"`
 }
 
 // DefaultLimits are the plan's initial values.
@@ -28,7 +33,7 @@ func DefaultLimits() Limits {
 	return Limits{
 		MaxOpenPositions: 2, MaxExposure: 50000, MaxPositionValue: 25000,
 		RiskPerTradeMin: 300, RiskPerTradeMax: 500, DailyLossLimit: 1000, MaxTradesPerDay: 3,
-		MaxSignalAge: 10 * time.Minute, MinPrice: 5,
+		MaxSignalAge: 10 * time.Minute, MinPrice: 5, FractionalShares: true, MinOrderValue: 100,
 	}
 }
 
@@ -91,13 +96,13 @@ type Check struct {
 
 // Decision is the result of CheckEntry.
 type Decision struct {
-	Allowed     bool        `json:"allowed"`
-	Qty         int64       `json:"qty"`
-	EstPrice    money.Cents `json:"est_price_cents"`
-	EstCost     money.Cents `json:"est_cost_cents"`
-	PlannedRisk money.Cents `json:"planned_risk_cents"`
-	Reason      string      `json:"reason"`
-	Checks      []Check     `json:"checks"`
+	Allowed     bool         `json:"allowed"`
+	Qty         money.Shares `json:"qty"`
+	EstPrice    money.Cents  `json:"est_price_cents"`
+	EstCost     money.Cents  `json:"est_cost_cents"`
+	PlannedRisk money.Cents  `json:"planned_risk_cents"`
+	Reason      string       `json:"reason"`
+	Checks      []Check      `json:"checks"`
 }
 
 // CheckEntry evaluates every rule and sizes the position. Every check is
@@ -125,16 +130,24 @@ func (l Limits) CheckEntry(s State, r EntryRequest) Decision {
 	add("valid_stop", r.Stop > 0 && perShare > 0, true, "stop %.2f below entry %s", r.Stop, r.EstPrice)
 
 	if r.EstPrice > 0 && perShare > 0 {
-		byRisk := int64(l.RiskPerTradeMax / perShare)
-		byPos := int64(l.MaxPositionValue / r.EstPrice)
-		byExp := int64(max(l.MaxExposure-s.Exposure, 0) / r.EstPrice)
-		byCash := int64(max(s.Cash-s.ReservedCash, 0) / r.EstPrice)
+		byRisk := money.SharesFor(l.RiskPerTradeMax, perShare)
+		byPos := money.SharesFor(l.MaxPositionValue, r.EstPrice)
+		byExp := money.SharesFor(max(l.MaxExposure-s.Exposure, 0), r.EstPrice)
+		byCash := money.SharesFor(max(s.Cash-s.ReservedCash, 0), r.EstPrice)
 		qty := min(byRisk, byPos, byExp, byCash)
-		limiter := map[int64]string{byCash: "buying power", byExp: "max exposure", byPos: "max position value", byRisk: "max risk per trade"}[qty]
+		limiter := map[money.Shares]string{byCash: "buying power", byExp: "max exposure", byPos: "max position value", byRisk: "max risk per trade"}[qty]
+		if !l.FractionalShares {
+			qty -= qty % money.ShareUnit
+		}
 		d.Qty = max(qty, 0)
-		d.EstCost = money.Cents(d.Qty) * r.EstPrice
-		d.PlannedRisk = money.Cents(d.Qty) * perShare
-		add("position_size", d.Qty >= 1, true, "%d shares (limited by %s; risk/share %s)", d.Qty, limiter, perShare)
+		d.EstCost = money.ValueUp(r.EstPrice, d.Qty)
+		d.PlannedRisk = money.ValueUp(perShare, d.Qty)
+		if l.FractionalShares {
+			add("position_size", d.Qty > 0 && d.EstCost >= l.MinOrderValue, true, "%s shares ≈ %s (limited by %s; risk/share %s; min order %s)",
+				d.Qty, d.EstCost, limiter, perShare, l.MinOrderValue)
+		} else {
+			add("position_size", d.Qty >= money.ShareUnit, true, "%s shares (whole shares only; limited by %s; risk/share %s)", d.Qty, limiter, perShare)
+		}
 		add("max_exposure", s.Exposure+d.EstCost <= l.MaxExposure, true, "exposure after %s (max %s)", s.Exposure+d.EstCost, l.MaxExposure)
 		add("no_leverage", d.EstCost <= s.Cash-s.ReservedCash, true, "cost %s, cash available %s", d.EstCost, s.Cash-s.ReservedCash)
 		add("risk_per_trade_max", d.PlannedRisk <= l.RiskPerTradeMax, true, "planned risk %s (max %s)", d.PlannedRisk, l.RiskPerTradeMax)
@@ -153,7 +166,7 @@ func (l Limits) CheckEntry(s State, r EntryRequest) Decision {
 	if !d.Allowed {
 		d.Qty, d.EstCost, d.PlannedRisk = 0, 0, 0
 	} else {
-		d.Reason = fmt.Sprintf("buy %d at ~%s, planned risk %s", d.Qty, d.EstPrice, d.PlannedRisk)
+		d.Reason = fmt.Sprintf("buy %s at ~%s, planned risk %s", d.Qty, d.EstPrice, d.PlannedRisk)
 	}
 	return d
 }

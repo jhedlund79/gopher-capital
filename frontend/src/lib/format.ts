@@ -46,3 +46,10 @@ export function human(s: string): string {
   const t = s.replace(/[_-]/g, ' ')
   return t.charAt(0).toUpperCase() + t.slice(1)
 }
+
+const sharesFmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 })
+
+/** Share quantity: whole numbers as is, fractions to at most 4 decimals. */
+export function shares(q: number): string {
+  return sharesFmt.format(q)
+}

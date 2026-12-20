@@ -45,7 +45,7 @@ func (a *App) watchLoop(ctx context.Context) {
 		}
 		if fs, err := ins.EntryFillsAfter(ctx, lastFill); err == nil {
 			for _, f := range fs {
-				a.alerts.Send(ctx, "trade", "Bought "+f.Symbol, fmt.Sprintf("%d %s at %s", f.Qty, f.Symbol, f.Price))
+				a.alerts.Send(ctx, "trade", "Bought "+f.Symbol, fmt.Sprintf("%s %s at %s", f.Qty, f.Symbol, f.Price))
 			}
 		}
 		if _, _, mf, err := ins.MaxIDs(ctx); err == nil {
@@ -56,7 +56,7 @@ func (a *App) watchLoop(ctx context.Context) {
 				lastTrade = tr.ID
 				verb := "Closed"
 				a.alerts.Send(ctx, "trade", fmt.Sprintf("%s %s %s", verb, tr.Symbol, signed(tr.NetPnL.String())),
-					fmt.Sprintf("%d %s %.2f → %.2f (%s)", tr.Qty, tr.Symbol, tr.EntryPrice, tr.ExitPrice, strings.ReplaceAll(tr.ExitReason, "_", " ")))
+					fmt.Sprintf("%s %s %.2f → %.2f (%s)", tr.Qty, tr.Symbol, tr.EntryPrice, tr.ExitPrice, strings.ReplaceAll(tr.ExitReason, "_", " ")))
 			}
 		}
 

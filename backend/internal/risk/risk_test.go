@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 )
 
 var now = time.Date(2026, 12, 21, 15, 0, 0, 0, time.UTC)
@@ -19,14 +21,16 @@ func okReq() EntryRequest {
 }
 
 func TestSizingByRisk(t *testing.T) {
-	d := DefaultLimits().CheckEntry(okState(), okReq())
-	if !d.Allowed || d.Qty != 2 { // $5 / $1.05 = 4 by risk, $250/$100.05 = 2 by position value
+	whole := DefaultLimits()
+	whole.FractionalShares = false
+	d := whole.CheckEntry(okState(), okReq())
+	if !d.Allowed || d.Qty != money.WholeShares(2) { // $5 / $1.05 = 4 by risk, $250/$100.05 = 2 by position value
 		t.Fatalf("%+v", d)
 	}
 	r := okReq()
 	r.Stop = 97.00 // $3.05/share → 1 share by risk
-	d = DefaultLimits().CheckEntry(okState(), r)
-	if !d.Allowed || d.Qty != 1 || d.PlannedRisk != 305 {
+	d = whole.CheckEntry(okState(), r)
+	if !d.Allowed || d.Qty != money.WholeShares(1) || d.PlannedRisk != 305 {
 		t.Fatalf("%+v", d)
 	}
 }
@@ -46,7 +50,7 @@ func TestBlocks(t *testing.T) {
 		"daily_loss":         func(s *State, _ *EntryRequest) { s.DayPnL = -1000 },
 		"min_price":          func(_ *State, r *EntryRequest) { r.Ask = 4 },
 		"valid_stop":         func(_ *State, r *EntryRequest) { r.Stop = 101 },
-		"position_size":      func(s *State, _ *EntryRequest) { s.Exposure = 45000 },
+		"position_size":      func(s *State, _ *EntryRequest) { s.Exposure = 49950 }, // $0.50 left: below the $1 minimum order
 	}
 	for name, mod := range cases {
 		s, r := okState(), okReq()
@@ -87,5 +91,29 @@ func TestValidateAndDailyLoss(t *testing.T) {
 	l.MaxPositionValue = 60000
 	if l.Validate() == nil {
 		t.Fatal("expected invalid")
+	}
+}
+
+func TestFractionalSizing(t *testing.T) {
+	// $286.02 stock, $250 cap: whole shares buy nothing, fractions buy 0.874064.
+	r := okReq()
+	r.Ask, r.EstPrice, r.Stop = 286.00, 28602, 284.00
+	whole := DefaultLimits()
+	whole.FractionalShares = false
+	if d := whole.CheckEntry(okState(), r); d.Allowed || !strings.HasPrefix(d.Reason, "position_size") {
+		t.Fatalf("whole shares should be rejected: %+v", d.Reason)
+	}
+	d := DefaultLimits().CheckEntry(okState(), r)
+	if !d.Allowed || d.Qty != 874064 || d.EstCost != 25000 || d.EstCost > DefaultLimits().MaxPositionValue {
+		t.Fatalf("fractional: allowed=%v qty=%s cost=%s reason=%s", d.Allowed, d.Qty, d.EstCost, d.Reason)
+	}
+	if d.PlannedRisk > DefaultLimits().RiskPerTradeMax {
+		t.Fatalf("risk %s over cap", d.PlannedRisk)
+	}
+	// Below the $1 minimum order: rejected.
+	s := okState()
+	s.Cash = 50
+	if d := DefaultLimits().CheckEntry(s, r); d.Allowed {
+		t.Fatalf("tiny order allowed: %s", d.Reason)
 	}
 }

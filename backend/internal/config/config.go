@@ -70,10 +70,12 @@ type Config struct {
 	RiskMaxTradesPerDay  int
 
 	// Simulated execution model (D-025).
-	SimSlippageBps       float64
-	SimCommission        float64 // dollars per order
-	SimSellFeeBps        float64
-	SimPartialFills      bool
+	SimSlippageBps  float64
+	SimCommission   float64 // dollars per order
+	SimSellFeeBps   float64
+	SimPartialFills bool
+	// SimFractionalShares allows fractional-share positions (D-028).
+	SimFractionalShares  bool
 	SimFallbackSpreadBps float64
 	SimEODExitMinutes    int
 
@@ -98,6 +100,7 @@ func (c Config) RiskLimits() risk.Limits {
 	l.RiskPerTradeMax = money.Nearest(c.RiskPerTradeMax)
 	l.DailyLossLimit = money.Nearest(c.RiskDailyLossLimit)
 	l.MaxTradesPerDay = c.RiskMaxTradesPerDay
+	l.FractionalShares = c.SimFractionalShares
 	return l
 }
 
@@ -230,6 +233,7 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		SimCommission:             atof("SIM_COMMISSION", "0"),
 		SimSellFeeBps:             atof("SIM_SELL_FEE_BPS", "0.3"),
 		SimPartialFills:           atob("SIM_PARTIAL_FILLS", "true"),
+		SimFractionalShares:       atob("SIM_FRACTIONAL_SHARES", "true"),
 		SimFallbackSpreadBps:      atof("SIM_FALLBACK_SPREAD_BPS", "20"),
 		SimEODExitMinutes:         atoi("SIM_EOD_EXIT_MINUTES", "10"),
 		AlertsDesktop:             atob("ALERTS_DESKTOP", "true"),

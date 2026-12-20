@@ -66,7 +66,7 @@ func accountFromRow(r sqlcdb.Account) broker.Account {
 func orderFromRow(r sqlcdb.Order) broker.Order {
 	return broker.Order{
 		ID: r.ID, ClientOrderID: r.ClientOrderID, AccountID: r.AccountID, Symbol: r.Symbol, Side: broker.Side(r.Side),
-		Type: broker.OrderType(r.Type), Qty: r.Qty, FilledQty: r.FilledQty, LimitPrice: money.Cents(r.LimitPriceCents),
+		Type: broker.OrderType(r.Type), Qty: money.Shares(r.Qty), FilledQty: money.Shares(r.FilledQty), LimitPrice: money.Cents(r.LimitPriceCents),
 		AvgFillPrice: money.Cents(r.AvgFillPriceCents), FilledValue: money.Cents(r.FilledValueCents),
 		Fees: money.Cents(r.FeesCents), Status: broker.OrderStatus(r.Status), RejectReason: r.RejectReason,
 		Intent: broker.Intent(r.Intent), Reason: r.Reason, SignalUID: r.SignalUid, Stop: money.Cents(r.StopCents),
@@ -77,10 +77,10 @@ func orderFromRow(r sqlcdb.Order) broker.Order {
 
 func positionFromRow(r sqlcdb.Position) broker.Position {
 	return broker.Position{
-		AccountID: r.AccountID, Symbol: r.Symbol, Qty: r.Qty, CostBasis: money.Cents(r.CostBasisCents),
+		AccountID: r.AccountID, Symbol: r.Symbol, Qty: money.Shares(r.Qty), CostBasis: money.Cents(r.CostBasisCents),
 		Stop: money.Cents(r.StopCents), Target: money.Cents(r.TargetCents), EntryOrderID: r.EntryOrderID,
-		OpenedAt: mustTS(r.OpenedAt), UpdatedAt: mustTS(r.UpdatedAt), EntryQty: r.EntryQty,
-		EntryValue: money.Cents(r.EntryValueCents), ExitQty: r.ExitQty, ExitValue: money.Cents(r.ExitValueCents),
+		OpenedAt: mustTS(r.OpenedAt), UpdatedAt: mustTS(r.UpdatedAt), EntryQty: money.Shares(r.EntryQty),
+		EntryValue: money.Cents(r.EntryValueCents), ExitQty: money.Shares(r.ExitQty), ExitValue: money.Cents(r.ExitValueCents),
 		Fees: money.Cents(r.FeesCents), Realized: money.Cents(r.RealizedCents),
 	}
 }
@@ -120,7 +120,7 @@ func (t simTx) OrderByClientID(ctx context.Context, accountID, clientID string) 
 func (t simTx) InsertOrder(ctx context.Context, o broker.Order) error {
 	return t.q.InsertOrder(ctx, sqlcdb.InsertOrderParams{
 		ID: o.ID, ClientOrderID: o.ClientOrderID, AccountID: o.AccountID, Symbol: o.Symbol, Side: string(o.Side),
-		Type: string(o.Type), Qty: o.Qty, FilledQty: o.FilledQty, LimitPriceCents: int64(o.LimitPrice),
+		Type: string(o.Type), Qty: int64(o.Qty), FilledQty: int64(o.FilledQty), LimitPriceCents: int64(o.LimitPrice),
 		AvgFillPriceCents: int64(o.AvgFillPrice), FilledValueCents: int64(o.FilledValue), FeesCents: int64(o.Fees),
 		Status: string(o.Status), RejectReason: o.RejectReason, Intent: string(o.Intent), Reason: o.Reason,
 		SignalUid: o.SignalUID, StopCents: int64(o.Stop), TargetCents: int64(o.Target),
@@ -130,7 +130,7 @@ func (t simTx) InsertOrder(ctx context.Context, o broker.Order) error {
 
 func (t simTx) UpdateOrder(ctx context.Context, o broker.Order) error {
 	return t.q.UpdateOrder(ctx, sqlcdb.UpdateOrderParams{
-		FilledQty: o.FilledQty, AvgFillPriceCents: int64(o.AvgFillPrice), FilledValueCents: int64(o.FilledValue),
+		FilledQty: int64(o.FilledQty), AvgFillPriceCents: int64(o.AvgFillPrice), FilledValueCents: int64(o.FilledValue),
 		FeesCents: int64(o.Fees), Status: string(o.Status), RejectReason: o.RejectReason, UpdatedAt: ts(o.UpdatedAt),
 		ID: o.ID,
 	})
@@ -189,9 +189,9 @@ func (t simTx) Positions(ctx context.Context, accountID string) ([]broker.Positi
 
 func (t simTx) SavePosition(ctx context.Context, p broker.Position) error {
 	return t.q.UpsertPosition(ctx, sqlcdb.UpsertPositionParams{
-		AccountID: p.AccountID, Symbol: p.Symbol, Qty: p.Qty, CostBasisCents: int64(p.CostBasis),
-		StopCents: int64(p.Stop), TargetCents: int64(p.Target), EntryOrderID: p.EntryOrderID, EntryQty: p.EntryQty,
-		EntryValueCents: int64(p.EntryValue), ExitQty: p.ExitQty, ExitValueCents: int64(p.ExitValue),
+		AccountID: p.AccountID, Symbol: p.Symbol, Qty: int64(p.Qty), CostBasisCents: int64(p.CostBasis),
+		StopCents: int64(p.Stop), TargetCents: int64(p.Target), EntryOrderID: p.EntryOrderID, EntryQty: int64(p.EntryQty),
+		EntryValueCents: int64(p.EntryValue), ExitQty: int64(p.ExitQty), ExitValueCents: int64(p.ExitValue),
 		FeesCents: int64(p.Fees), RealizedCents: int64(p.Realized), OpenedAt: ts(p.OpenedAt), UpdatedAt: ts(p.UpdatedAt),
 	})
 }
@@ -202,7 +202,7 @@ func (t simTx) DeletePosition(ctx context.Context, accountID, symbol string) err
 
 func (t simTx) InsertFill(ctx context.Context, f broker.Fill) (int64, error) {
 	return t.q.InsertFill(ctx, sqlcdb.InsertFillParams{
-		OrderID: f.OrderID, AccountID: f.AccountID, Symbol: f.Symbol, Side: string(f.Side), Qty: f.Qty,
+		OrderID: f.OrderID, AccountID: f.AccountID, Symbol: f.Symbol, Side: string(f.Side), Qty: int64(f.Qty),
 		PriceCents: int64(f.Price), FeeCents: int64(f.Fee), SlippageCents: int64(f.Slippage), Bid: f.Bid, Ask: f.Ask,
 		PriceSource: f.PriceSource, FilledAt: ts(f.FilledAt),
 	})
@@ -210,7 +210,7 @@ func (t simTx) InsertFill(ctx context.Context, f broker.Fill) (int64, error) {
 
 func (t simTx) InsertTrade(ctx context.Context, tr broker.Trade) (int64, error) {
 	return t.q.InsertTrade(ctx, sqlcdb.InsertTradeParams{
-		AccountID: tr.AccountID, Symbol: tr.Symbol, Qty: tr.Qty, EntryOrderID: tr.EntryOrderID,
+		AccountID: tr.AccountID, Symbol: tr.Symbol, Qty: int64(tr.Qty), EntryOrderID: tr.EntryOrderID,
 		ExitOrderID: tr.ExitOrderID, EntryPrice: tr.EntryPrice, ExitPrice: tr.ExitPrice,
 		GrossPnlCents: int64(tr.GrossPnL), FeesCents: int64(tr.Fees), NetPnlCents: int64(tr.NetPnL),
 		ExitReason: tr.ExitReason, OpenedAt: ts(tr.OpenedAt), ClosedAt: ts(tr.ClosedAt),
@@ -407,7 +407,7 @@ func (s *SimStore) Trades(ctx context.Context, accountID string, limit int) ([]b
 	}
 	out := make([]broker.Trade, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, broker.Trade{ID: r.ID, AccountID: r.AccountID, Symbol: r.Symbol, Qty: r.Qty,
+		out = append(out, broker.Trade{ID: r.ID, AccountID: r.AccountID, Symbol: r.Symbol, Qty: money.Shares(r.Qty),
 			EntryOrderID: r.EntryOrderID, ExitOrderID: r.ExitOrderID, EntryPrice: r.EntryPrice, ExitPrice: r.ExitPrice,
 			GrossPnL: money.Cents(r.GrossPnlCents), Fees: money.Cents(r.FeesCents), NetPnL: money.Cents(r.NetPnlCents),
 			ExitReason: r.ExitReason, OpenedAt: mustTS(r.OpenedAt), ClosedAt: mustTS(r.ClosedAt)})
@@ -417,7 +417,7 @@ func (s *SimStore) Trades(ctx context.Context, accountID string, limit int) ([]b
 
 func fillFromRow(r sqlcdb.Fill) broker.Fill {
 	return broker.Fill{ID: r.ID, OrderID: r.OrderID, AccountID: r.AccountID, Symbol: r.Symbol, Side: broker.Side(r.Side),
-		Qty: r.Qty, Price: money.Cents(r.PriceCents), Fee: money.Cents(r.FeeCents), Slippage: money.Cents(r.SlippageCents),
+		Qty: money.Shares(r.Qty), Price: money.Cents(r.PriceCents), Fee: money.Cents(r.FeeCents), Slippage: money.Cents(r.SlippageCents),
 		Bid: r.Bid, Ask: r.Ask, PriceSource: r.PriceSource, FilledAt: mustTS(r.FilledAt)}
 }
 
