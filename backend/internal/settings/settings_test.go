@@ -1,0 +1,90 @@
+package settings
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
+)
+
+type memStore struct{ kv map[string]string }
+
+func (m *memStore) Settings(context.Context) (map[string]string, error) { return m.kv, nil }
+func (m *memStore) PutSettings(_ context.Context, kv map[string]string, _ time.Time) error {
+	for k, v := range kv {
+		m.kv[k] = v
+	}
+	return nil
+}
+func (m *memStore) DeleteSettings(_ context.Context, keys []string) error {
+	for _, k := range keys {
+		delete(m.kv, k)
+	}
+	return nil
+}
+
+func defaults() Values {
+	return Values{Symbols: []string{"SPY", "AAPL"}, Risk: RiskFrom(risk.DefaultLimits()),
+		AI: ai.Runtime{Mode: ai.ModeGate, Model: "qwen", MinConfidence: 0.6}}
+}
+
+func TestUpdatePersistAndReload(t *testing.T) {
+	ctx := context.Background()
+	st := &memStore{kv: map[string]string{}}
+	b := Bounds{MaxExposure: 100000, MaxSymbols: 50}
+	m, warn, err := NewManager(ctx, st, defaults(), b)
+	if err != nil || len(warn) != 0 {
+		t.Fatal(err, warn)
+	}
+	var seen []string
+	m.OnChange(func(_, cur Values) { seen = cur.Symbols })
+	if _, ch, err := m.Update(ctx, Patch{Symbols: []string{" msft", "nvda "}}); err != nil || len(ch) != 1 {
+		t.Fatal(err, ch)
+	}
+	if strings.Join(seen, ",") != "MSFT,NVDA" {
+		t.Errorf("listener got %v", seen)
+	}
+	m2, _, _ := NewManager(ctx, st, defaults(), b)
+	if strings.Join(m2.Symbols(), ",") != "MSFT,NVDA" || !m2.Overridden()["symbols"] || m2.Overridden()["risk"] {
+		t.Errorf("reload %v %v", m2.Symbols(), m2.Overridden())
+	}
+	if _, err := m2.Reset(ctx, []string{"symbols"}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(m2.Symbols(), ",") != "SPY,AAPL" {
+		t.Errorf("reset %v", m2.Symbols())
+	}
+}
+
+func TestValidationRejectsUnsafe(t *testing.T) {
+	ctx := context.Background()
+	m, _, _ := NewManager(ctx, &memStore{kv: map[string]string{}}, defaults(), Bounds{MaxExposure: 100000, MaxSymbols: 3})
+	r := m.Get().Risk
+	r.MaxExposureCents = 200000 // leverage
+	if _, _, err := m.Update(ctx, Patch{Risk: &r}); err == nil || !strings.Contains(err.Error(), "leverage") {
+		t.Errorf("leverage accepted: %v", err)
+	}
+	if _, _, err := m.Update(ctx, Patch{Symbols: []string{"A", "B", "C", "D"}}); err == nil {
+		t.Error("too many symbols accepted")
+	}
+	if _, _, err := m.Update(ctx, Patch{Symbols: []string{"AAPL; DROP"}}); err == nil {
+		t.Error("bad ticker accepted")
+	}
+	if _, _, err := m.Update(ctx, Patch{AI: &ai.Runtime{Mode: "yolo"}}); err == nil {
+		t.Error("bad AI mode accepted")
+	}
+	if _, _, err := m.Update(ctx, Patch{Alerts: &Alerts{NtfyServer: "http://evil.example", NtfyTopic: "abcdefg"}}); err == nil {
+		t.Error("plain http ntfy accepted")
+	}
+}
+
+func TestBadStoredRowIgnored(t *testing.T) {
+	st := &memStore{kv: map[string]string{"settings.risk": `{"max_open_positions": -1}`, "settings.symbols": `["TSLA"]`}}
+	m, warn, err := NewManager(context.Background(), st, defaults(), Bounds{MaxExposure: 100000})
+	if err != nil || len(warn) != 1 || m.Get().Risk.MaxOpenPositions != 2 || m.Symbols()[0] != "TSLA" {
+		t.Errorf("err=%v warn=%v risk=%+v sym=%v", err, warn, m.Get().Risk, m.Symbols())
+	}
+}

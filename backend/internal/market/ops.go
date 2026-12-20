@@ -99,9 +99,39 @@ type Poller struct {
 	req      SyncRequest
 	interval time.Duration
 
-	mu     sync.Mutex
-	last   *SyncReport
-	onSync func(ctx context.Context, r SyncReport)
+	mu        sync.Mutex
+	last      *SyncReport
+	onSync    func(ctx context.Context, r SyncReport)
+	assetsDue bool
+}
+
+// SetSymbols changes the polled universe. The next poll also refreshes
+// asset metadata so new symbols are known before signals reference them.
+func (p *Poller) SetSymbols(symbols []string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.req.Symbols = append([]string(nil), symbols...)
+	p.assetsDue = true
+}
+
+// request returns the current sync request.
+func (p *Poller) request() SyncRequest {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	r := p.req
+	r.Symbols = append([]string(nil), p.req.Symbols...)
+	if p.assetsDue {
+		r.Assets, p.assetsDue = true, false
+	}
+	return r
+}
+
+// SyncNow runs one sync immediately (e.g. right after the universe changed),
+// regardless of market hours.
+func (p *Poller) SyncNow(ctx context.Context) SyncReport {
+	r := p.svc.Sync(ctx, p.request())
+	p.record(ctx, r)
+	return r
 }
 
 // NewPoller builds a poller for the given universe.
@@ -130,7 +160,7 @@ func (p *Poller) record(ctx context.Context, r SyncReport) {
 // returns when ctx is cancelled.
 func (p *Poller) Run(ctx context.Context) {
 	log := p.svc.cfg.Logger
-	first := p.req
+	first := p.request()
 	first.Assets = true
 	p.record(ctx, p.svc.Sync(ctx, first))
 	log.Info("market backfill finished", "ok", p.Last().OK)
@@ -156,7 +186,7 @@ func (p *Poller) Run(ctx context.Context) {
 				continue
 			}
 		}
-		r := p.svc.Sync(ctx, p.req)
+		r := p.svc.Sync(ctx, p.request())
 		p.record(ctx, r)
 		if !r.OK {
 			log.Warn("market poll had errors", "calendar", r.Calendar, "quote_error", r.QuoteError)

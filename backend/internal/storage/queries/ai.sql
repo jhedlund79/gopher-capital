@@ -38,3 +38,9 @@ SELECT model, prompt_version,
 FROM ai_analyses
 GROUP BY model, prompt_version
 ORDER BY analyses DESC;
+
+-- name: AnalysesSince :many
+SELECT * FROM ai_analyses
+WHERE created_at >= CAST(sqlc.arg(since) AS TEXT)
+ORDER BY created_at, id
+LIMIT sqlc.arg(max_rows);

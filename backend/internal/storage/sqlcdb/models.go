@@ -220,6 +220,15 @@ type Position struct {
 	UpdatedAt       string
 }
 
+type Report struct {
+	ID        string
+	SessionID string
+	Kind      string
+	Period    string
+	CreatedAt string
+	Body      string
+}
+
 type RiskEvent struct {
 	ID         int64
 	AccountID  string

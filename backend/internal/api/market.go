@@ -75,7 +75,7 @@ func (s *server) marketStatus(w http.ResponseWriter, r *http.Request) {
 		Provider:           "alpaca",
 		Feed:               m.Service.Feed(),
 		Limitations:        m.Service.Limitations(),
-		Symbols:            m.Symbols,
+		Symbols:            s.symbols(m.Symbols),
 		Timeframe:          m.Timeframe,
 		PollingEnabled:     m.PollingEnabled,
 		Market:             st,
@@ -172,7 +172,7 @@ func (s *server) marketSync(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	req := market.SyncRequest{Symbols: m.Symbols, Timeframe: m.Timeframe, Lookback: 5 * 24 * time.Hour, Assets: true}
+	req := market.SyncRequest{Symbols: s.symbols(m.Symbols), Timeframe: m.Timeframe, Lookback: 5 * 24 * time.Hour, Assets: true}
 	if len(body.Symbols) > 0 {
 		if len(body.Symbols) > 50 {
 			writeError(w, http.StatusBadRequest, "at most 50 symbols per sync")
