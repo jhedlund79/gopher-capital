@@ -40,6 +40,19 @@ type Options struct {
 	AI                 *AIOptions
 	Simulation         *SimulationOptions
 	Backtest           *BacktestOptions
+	// Symbols, when set, returns the current symbol universe (it can change
+	// at runtime from the Settings page) and overrides the static lists in
+	// the per-area options.
+	Symbols  func() []string
+	Insights *InsightsOptions
+}
+
+// symbols returns the live universe, or static when no provider is set.
+func (s *server) symbols(static []string) []string {
+	if s.o.Symbols != nil {
+		return s.o.Symbols()
+	}
+	return static
 }
 
 // NewHandler returns the root HTTP handler.
@@ -60,6 +73,7 @@ func NewHandler(o Options) http.Handler {
 	s.registerAI(mux)
 	s.registerSimulation(mux)
 	s.registerBacktest(mux)
+	s.registerInsights(mux)
 	// Unknown /api/v1 routes return JSON 404s rather than the default text.
 	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")

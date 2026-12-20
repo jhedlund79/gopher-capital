@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/storage/sqlcdb"
@@ -97,6 +98,19 @@ func (s *AIStore) ModelStats(ctx context.Context) ([]ai.ModelStats, error) {
 			ms.ValidRate = float64(r.ValidCount) / float64(r.Analyses)
 		}
 		out = append(out, ms)
+	}
+	return out, nil
+}
+
+// AnalysesSince lists analyses created at or after since, oldest first.
+func (s *AIStore) AnalysesSince(ctx context.Context, since time.Time, limit int) ([]ai.Analysis, error) {
+	rows, err := s.q.AnalysesSince(ctx, sqlcdb.AnalysesSinceParams{Since: fmtNanos(since), MaxRows: int64(limit)})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ai.Analysis, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, analysisFromRow(r))
 	}
 	return out, nil
 }

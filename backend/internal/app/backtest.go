@@ -48,7 +48,7 @@ func (b backtestStore) Get(ctx context.Context, id string) (json.RawMessage, err
 func (a *App) backtestConfig() backtest.Config {
 	c := a.cfg
 	return backtest.Config{
-		Strategy: a.strats.Current(), Timeframe: market.Timeframe(c.MarketTimeframe), Limits: c.RiskLimits(),
+		Strategy: a.strats.Current(), Timeframe: market.Timeframe(c.MarketTimeframe), Limits: a.engine.Limits(),
 		Execution: sim.Config{SlippageBps: c.SimSlippageBps, CommissionCents: money.Nearest(c.SimCommission),
 			SellFeeBps: c.SimSellFeeBps},
 		StartingCapital: money.FromDollars(int64(c.SimulationStartingCapital)), EODExitMinutes: c.SimEODExitMinutes,

@@ -45,7 +45,7 @@ func (s *server) backtestList(w http.ResponseWriter, r *http.Request) {
 	if runs == nil {
 		runs = []json.RawMessage{}
 	}
-	syms := s.o.Backtest.DefaultSymbols
+	syms := s.symbols(s.o.Backtest.DefaultSymbols)
 	if syms == nil {
 		syms = []string{}
 	}

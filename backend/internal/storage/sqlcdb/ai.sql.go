@@ -10,6 +10,63 @@ import (
 	"database/sql"
 )
 
+const analysesSince = `-- name: AnalysesSince :many
+SELECT id, signal_uid, symbol, model_config_id, provider, model, prompt_version, system_prompt, prompt, response_raw, valid, error, "action", confidence, reasoning, risk_flags, holding_period, latency_ms, prompt_tokens, completion_tokens, created_at FROM ai_analyses
+WHERE created_at >= CAST(?1 AS TEXT)
+ORDER BY created_at, id
+LIMIT ?2
+`
+
+type AnalysesSinceParams struct {
+	Since   string
+	MaxRows int64
+}
+
+func (q *Queries) AnalysesSince(ctx context.Context, arg AnalysesSinceParams) ([]AiAnalysis, error) {
+	rows, err := q.db.QueryContext(ctx, analysesSince, arg.Since, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AiAnalysis
+	for rows.Next() {
+		var i AiAnalysis
+		if err := rows.Scan(
+			&i.ID,
+			&i.SignalUid,
+			&i.Symbol,
+			&i.ModelConfigID,
+			&i.Provider,
+			&i.Model,
+			&i.PromptVersion,
+			&i.SystemPrompt,
+			&i.Prompt,
+			&i.ResponseRaw,
+			&i.Valid,
+			&i.Error,
+			&i.Action,
+			&i.Confidence,
+			&i.Reasoning,
+			&i.RiskFlags,
+			&i.HoldingPeriod,
+			&i.LatencyMs,
+			&i.PromptTokens,
+			&i.CompletionTokens,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertAnalysis = `-- name: InsertAnalysis :one
 INSERT INTO ai_analyses (signal_uid, symbol, model_config_id, provider, model, prompt_version, system_prompt, prompt,
                          response_raw, valid, error, action, confidence, reasoning, risk_flags, holding_period,

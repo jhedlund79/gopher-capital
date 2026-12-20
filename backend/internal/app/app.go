@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/alerts"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/api"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/backtest"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
@@ -19,7 +20,9 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market/alpaca"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/reports"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/scanner"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/settings"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/simulation"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
@@ -44,6 +47,11 @@ type App struct {
 	backtests *backtest.Manager
 	btCtx     context.Context
 	btCancel  context.CancelFunc
+
+	settings *settings.Manager
+	reports  *reports.Service
+	alerts   *alerts.Notifier
+	finalJob finalReportJob
 }
 
 // New opens the database (running migrations) and builds the HTTP server.
@@ -72,7 +80,13 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		db.Close()
 		return nil, err
 	}
+	if err := a.buildSettings(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
+	a.buildAlerts()
 	a.buildBacktest()
+	a.buildReports()
 	a.scanner = scanner.New(a.market, db.Strategies(), a.strats.Current, scanner.Config{
 		Timeframe: market.Timeframe(cfg.MarketTimeframe), Logger: log.With("component", "scanner"),
 		OnNewSignal: a.onSignal,
@@ -81,7 +95,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		// Scan right after every market sync so signals use the freshest
 		// bars, then let the simulation manage positions on the same data.
 		a.poller.SetOnSync(func(ctx context.Context, _ market.SyncReport) {
-			a.scanner.Run(ctx, cfg.MarketSymbols)
+			a.scanner.Run(ctx, a.symbols())
 			if err := a.engine.Tick(ctx); err != nil {
 				a.log.Error("simulation tick", "err", err)
 			}
@@ -112,6 +126,14 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			CanFetch: cfg.AlpacaConfigured(), DefaultCapitalCents: int64(money.FromDollars(int64(cfg.SimulationStartingCapital)))},
 		Strategy: &api.StrategyOptions{
 			Strategies: a.strats, Signals: db.Strategies(), Scanner: a.scanner, Symbols: cfg.MarketSymbols,
+		},
+		Symbols: a.symbols,
+		Insights: &api.InsightsOptions{
+			Store: db.Insights(), Reports: a.reports, Settings: a.settings, GenerateFinal: a.GenerateFinal,
+			Alerts: a.alerts.Since, TestAlert: func(ctx context.Context) {
+				a.alerts.Send(ctx, "health", "Test alert", "Alerts are working. You will be notified about trades, halts and problems.")
+			},
+			Backup: a.Backup, Backups: func() ([]storage.BackupInfo, error) { return storage.ListBackups(a.cfg.BackupDir) },
 		},
 	})
 	a.server = &http.Server{
@@ -155,12 +177,16 @@ func (a *App) buildMarket() error {
 }
 
 func (a *App) buildAI() error {
+	// The runtime client is always built (it only talks to the local
+	// Ollama URL) so AI can be switched on from the Settings page.
 	var provider ai.Provider
-	if a.cfg.AIMode != "off" {
-		o, err := ai.NewOllama(a.cfg.OllamaBaseURL, time.Duration(a.cfg.AITimeout)*time.Second)
-		if err != nil {
+	o, err := ai.NewOllama(a.cfg.OllamaBaseURL, time.Duration(a.cfg.AITimeout)*time.Second)
+	if err != nil {
+		if a.cfg.AIMode != "off" {
 			return err
 		}
+		a.log.Warn("AI runtime unavailable", "err", err)
+	} else {
 		provider = o
 	}
 	a.analyzer = ai.NewAnalyzer(provider, a.db.AI(), ai.Config{
@@ -277,10 +303,12 @@ func (a *App) Run(ctx context.Context) error {
 
 	if a.poller != nil {
 		go a.poller.Run(ctx)
-		a.log.Info("market polling started", "symbols", a.cfg.MarketSymbols, "timeframe", a.cfg.MarketTimeframe, "feed", a.cfg.AlpacaDataFeed)
+		a.log.Info("market polling started", "symbols", a.symbols(), "timeframe", a.cfg.MarketTimeframe, "feed", a.cfg.AlpacaDataFeed)
 	}
 
 	go a.simLoop(ctx)
+	go a.reportLoop(ctx)
+	go a.watchLoop(ctx)
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- a.server.Serve(ln) }()

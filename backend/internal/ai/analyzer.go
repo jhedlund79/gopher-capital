@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
@@ -79,7 +80,56 @@ type Config struct {
 type Analyzer struct {
 	p     Provider
 	store Store
-	cfg   Config
+
+	mu  sync.RWMutex
+	cfg Config
+}
+
+// Runtime is the part of the configuration that can change while running
+// (dashboard Settings page).
+type Runtime struct {
+	Mode          Mode    `json:"mode"`
+	Model         string  `json:"model"`
+	MinConfidence float64 `json:"min_confidence"`
+}
+
+// Validate checks a runtime configuration.
+func (r Runtime) Validate() error {
+	switch r.Mode {
+	case ModeOff, ModeAdvisory, ModeGate:
+	default:
+		return fmt.Errorf("AI mode must be off, advisory or gate")
+	}
+	if r.Mode != ModeOff && r.Model == "" {
+		return errors.New("an AI model is required unless AI is off")
+	}
+	if r.MinConfidence < 0 || r.MinConfidence > 1 {
+		return errors.New("minimum confidence must be between 0 and 1")
+	}
+	return nil
+}
+
+// SetRuntime changes mode, model and threshold for subsequent analyses.
+func (a *Analyzer) SetRuntime(r Runtime) error {
+	if err := r.Validate(); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.cfg.Mode, a.cfg.Model, a.cfg.MinConfidence = r.Mode, r.Model, r.MinConfidence
+	return nil
+}
+
+// GetRuntime returns the current runtime configuration.
+func (a *Analyzer) GetRuntime() Runtime {
+	c := a.conf()
+	return Runtime{Mode: c.Mode, Model: c.Model, MinConfidence: c.MinConfidence}
+}
+
+func (a *Analyzer) conf() Config {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.cfg
 }
 
 // NewAnalyzer builds an Analyzer. p may be nil when Mode is off.
@@ -100,16 +150,19 @@ func NewAnalyzer(p Provider, store Store, cfg Config) *Analyzer {
 }
 
 // Mode returns the configured mode.
-func (a *Analyzer) Mode() Mode { return a.cfg.Mode }
+func (a *Analyzer) Mode() Mode { return a.conf().Mode }
 
 // Model returns the configured model name.
-func (a *Analyzer) Model() string { return a.cfg.Model }
+func (a *Analyzer) Model() string { return a.conf().Model }
 
 // MinConfidence returns the gate threshold.
-func (a *Analyzer) MinConfidence() float64 { return a.cfg.MinConfidence }
+func (a *Analyzer) MinConfidence() float64 { return a.conf().MinConfidence }
 
 // Enabled reports whether analyses run.
-func (a *Analyzer) Enabled() bool { return a.cfg.Mode != ModeOff && a.p != nil && a.cfg.Model != "" }
+func (a *Analyzer) Enabled() bool {
+	c := a.conf()
+	return c.Mode != ModeOff && a.p != nil && c.Model != ""
+}
 
 // Models lists installed models from the runtime.
 func (a *Analyzer) Models(ctx context.Context) ([]ModelInfo, error) {
@@ -126,18 +179,32 @@ func (a *Analyzer) Store() Store { return a.store }
 // returns an error for model problems: those are recorded as invalid
 // analyses (fail safe). It errors only if the analysis cannot be stored.
 func (a *Analyzer) Analyze(ctx context.Context, signalUID string, ev strategy.Evaluation, recent []market.Bar, sess market.Session, feed market.Feed) (Analysis, error) {
-	now := a.cfg.Now()
+	return a.AnalyzeWith(ctx, "", signalUID, ev, recent, sess, feed)
+}
+
+// AnalyzeWith is Analyze with an explicit model ("" = the configured one).
+// The AI leaderboard uses it to let a second model review the same signal
+// in shadow mode (its verdict is recorded but never used).
+func (a *Analyzer) AnalyzeWith(ctx context.Context, model, signalUID string, ev strategy.Evaluation, recent []market.Bar, sess market.Session, feed market.Feed) (Analysis, error) {
+	cfg := a.conf()
+	if model != "" {
+		cfg.Model = model
+		if cfg.Mode == ModeOff {
+			cfg.Mode = ModeAdvisory
+		}
+	}
+	now := cfg.Now()
 	an := Analysis{
-		SignalUID: signalUID, Symbol: ev.Symbol, Model: a.cfg.Model, PromptVersion: PromptVersion,
+		SignalUID: signalUID, Symbol: ev.Symbol, Model: cfg.Model, PromptVersion: PromptVersion,
 		SystemPrompt: SystemPrompt, Prompt: CandidatePrompt(ev, recent, sess, feed, now), CreatedAt: now.UTC(),
 	}
 	if a.p != nil {
 		an.Provider = a.p.Name()
 	}
-	if !a.Enabled() {
+	if cfg.Mode == ModeOff || a.p == nil || cfg.Model == "" {
 		an.Error = "AI disabled"
 	} else {
-		res, err := a.p.Chat(ctx, a.cfg.Model, ChatRequest{System: SystemPrompt, User: an.Prompt, Schema: Schema, Temperature: 0, Seed: a.cfg.Seed, NumCtx: a.cfg.NumCtx})
+		res, err := a.p.Chat(ctx, cfg.Model, ChatRequest{System: SystemPrompt, User: an.Prompt, Schema: Schema, Temperature: 0, Seed: cfg.Seed, NumCtx: cfg.NumCtx})
 		an.LatencyMs = res.Latency.Milliseconds()
 		an.PromptTokens, an.CompletionTokens = res.PromptTokens, res.CompletionTokens
 		if res.Model != "" {
@@ -152,14 +219,14 @@ func (a *Analyzer) Analyze(ctx context.Context, signalUID string, ev strategy.Ev
 			an.Valid, an.Recommendation = true, &rec
 		}
 	}
-	opts, _ := json.Marshal(map[string]any{"temperature": 0, "seed": a.cfg.Seed, "num_ctx": a.cfg.NumCtx, "prompt_version": PromptVersion})
-	id, err := a.store.SaveAnalysis(ctx, an, a.cfg.BaseURL, string(opts))
+	opts, _ := json.Marshal(map[string]any{"temperature": 0, "seed": cfg.Seed, "num_ctx": cfg.NumCtx, "prompt_version": PromptVersion})
+	id, err := a.store.SaveAnalysis(ctx, an, cfg.BaseURL, string(opts))
 	if err != nil {
 		return an, fmt.Errorf("store analysis: %w", err)
 	}
 	an.ID = id
 	if !an.Valid {
-		a.cfg.Logger.Warn("AI analysis invalid (fail safe: no AI approval)", "symbol", ev.Symbol, "err", an.Error)
+		cfg.Logger.Warn("AI analysis invalid (fail safe: no AI approval)", "symbol", ev.Symbol, "err", an.Error)
 	}
 	return an, nil
 }
@@ -174,9 +241,10 @@ type Verdict struct {
 // are never blocked by AI. In gate mode a missing or invalid analysis blocks
 // the entry (fail safe).
 func (a *Analyzer) EntryVerdict(an *Analysis) Verdict {
-	switch a.cfg.Mode {
+	cfg := a.conf()
+	switch cfg.Mode {
 	case ModeOff, ModeAdvisory:
-		return Verdict{Allowed: true, Reason: "AI " + string(a.cfg.Mode) + ": strategy decides"}
+		return Verdict{Allowed: true, Reason: "AI " + string(cfg.Mode) + ": strategy decides"}
 	}
 	if an == nil || !an.Valid || an.Recommendation == nil {
 		reason := "no valid AI analysis"
@@ -189,8 +257,8 @@ func (a *Analyzer) EntryVerdict(an *Analysis) Verdict {
 	if r.Action != ActionBuy {
 		return Verdict{Allowed: false, Reason: fmt.Sprintf("AI recommends %s (%.2f)", r.Action, r.Confidence)}
 	}
-	if r.Confidence < a.cfg.MinConfidence {
-		return Verdict{Allowed: false, Reason: fmt.Sprintf("AI BUY confidence %.2f below %.2f", r.Confidence, a.cfg.MinConfidence)}
+	if r.Confidence < cfg.MinConfidence {
+		return Verdict{Allowed: false, Reason: fmt.Sprintf("AI BUY confidence %.2f below %.2f", r.Confidence, cfg.MinConfidence)}
 	}
 	return Verdict{Allowed: true, Reason: fmt.Sprintf("AI BUY %.2f", r.Confidence)}
 }
