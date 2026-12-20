@@ -118,3 +118,7 @@ Architecture decision log. Newest last. Entries marked **[DEFAULT — confirm wi
 - Quantities are stored as integer **micro-shares** (`money.Shares`, 1 share = 1,000,000); SQLite columns stay INTEGER (migration 000008 multiplied existing rows by 1e6). JSON shows decimal shares.
 - Value = price × qty rounded up to a cent for buys and down for sells (`money.ValueUp/ValueDown`); sizing rounds the quantity down (`money.SharesFor`), so cost never exceeds a limit. Minimum order $1 (`Limits.MinOrderValue`). Partial sells prorate cost basis exactly (`money.Prorate`).
 - `SIM_FRACTIONAL_SHARES=false` returns to whole shares.
+
+## D-029 Chart colours from shadcn/ui's chart palette — 2026-12-20 (Jason)
+- Charts use shadcn/ui's neutral-theme chart tokens `--chart-1..5` (light: orange, teal, slate blue, yellow, amber; dark: blue, green, amber, violet, red), plus `--chart-up` (chart-2) and `--chart-down` (chart-1 light / chart-5 dark) for rising and falling prices. Everything else stays monochrome (D-019).
+- Lightweight Charts can't read CSS oklch variables, so `chartColors()` in `src/lib/chartTheme.ts` resolves them to rgb at draw time; charts redraw on theme change. New charts must use `chartColors()` (or Tailwind `chart-*` classes for HTML), never hard-coded hues.

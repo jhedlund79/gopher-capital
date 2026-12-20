@@ -1,7 +1,7 @@
 import { AreaSeries, createChart, LineSeries, LineStyle, type UTCTimestamp } from 'lightweight-charts'
 import { useEffect, useRef } from 'react'
 
-import { chartOptions, fitSoon, grays } from '@/lib/chartTheme'
+import { alpha, chartColors, chartOptions, fitSoon, grays } from '@/lib/chartTheme'
 import { useResolvedTheme } from '@/lib/theme'
 
 export interface EquityPoint {
@@ -29,14 +29,15 @@ export function EquityCurve({ points, height = 220, baselineCents, compare }: {
   useEffect(() => {
     if (!el.current) return
     const g = grays()
+    const c = chartColors()
     const chart = createChart(el.current, chartOptions(height))
     const series = chart.addSeries(AreaSeries, {
-      lineColor: g.line, topColor: `${g.line}33`, bottomColor: `${g.line}00`, lineWidth: 2,
+      lineColor: c.c1, topColor: alpha(c.c1, 0.35), bottomColor: alpha(c.c1, 0.02), lineWidth: 2,
       priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
     })
     series.setData(toData(points))
     if (compare && compare.length > 1) {
-      const cmp = chart.addSeries(LineSeries, { color: g.muted, lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false,
+      const cmp = chart.addSeries(LineSeries, { color: c.c2, lineWidth: 2, lineStyle: LineStyle.Dashed, priceLineVisible: false,
         lastValueVisible: false, crosshairMarkerVisible: false, priceFormat: { type: 'price', precision: 2, minMove: 0.01 } })
       cmp.setData(toData(compare))
     }
