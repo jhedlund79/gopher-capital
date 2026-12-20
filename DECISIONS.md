@@ -199,3 +199,9 @@ AI-designed strategies are declarative RuleSpec JSON over a fixed feature whitel
 - **Approval:** with `require_approval`, or whenever real money is at stake (`LIVE_TRADING_ENABLED`, which cannot be on today), a winner becomes a proposal (`action=promote, status=proposed`) that changes nothing until approved (`POST /autopilot/approve/{id}`; re-checked against the current settings, then monitored) or dismissed; proposals expire after 72 hours and a newer one replaces an older one. Unapplied proposals do not start a cooldown.
 - For the future live phase: a change should run its monitoring period on paper or simulation before it is proposed for the live account. That is part of the live-trading build (needs Jason's authorization, D-018).
 
+
+## D-048 Paper-vs-sim fill calibration — 2026-12-20
+- The paper broker records the quote at submit (in memory) and books each fill with that quote's bid/ask and the touch (ask for buys, bid for sells) as its base, so `fills.slippage_cents` for `alpaca_paper` fills is real slippage. A restart loses pending quotes; those fills are left out.
+- `internal/calibration` measures slippage in bps against the touch over the last 90 days of paper fills (all accounts). After 30 measured fills it recommends the 75th percentile rounded up, capped at 100 bps (larger values mean a stale quote, not slippage).
+- `SIM_SLIPPAGE_AUTO` (default true): backtests and the autopilot use `max(SIM_SLIPPAGE_BPS, recommended)`. Calibration only ever makes the model more pessimistic. The live simulation engine keeps `SIM_SLIPPAGE_BPS`; raise it by hand if the report says so.
+- `GET /api/v1/calibration` shows the report; the self-check adds a `fill_calibration` check that fails when real fills are worse than configured.

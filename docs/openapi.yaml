@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MicroTrader AI API
-  version: 0.7.0
+  version: 0.8.0
   description: |
     Local-only API for the MicroTrader AI simulation. Binds to 127.0.0.1 by default.
     State-changing requests (POST, PUT, PATCH, DELETE) require `Authorization: Bearer <API_TOKEN>`;
@@ -1053,6 +1053,32 @@ components:
         ok: { type: boolean }
         detail: { type: string }
         critical: { type: boolean, description: A failing critical check makes the heartbeat report unhealthy }
+    CalibrationSide:
+      type: object
+      properties:
+        n: { type: integer }
+        mean_bps: { type: number }
+        median_bps: { type: number }
+        p75_bps: { type: number }
+        p90_bps: { type: number }
+        worst_bps: { type: number }
+        spread_bps: { type: number, description: Median quoted spread at submit }
+    Calibration:
+      type: object
+      description: Positive bps = filled worse than the touch (ask for buys, bid for sells).
+      properties:
+        generated_at: { type: string, format: date-time }
+        since: { type: string, format: date-time }
+        configured_bps: { type: number }
+        buy: { $ref: "#/components/schemas/CalibrationSide" }
+        sell: { $ref: "#/components/schemas/CalibrationSide" }
+        all: { $ref: "#/components/schemas/CalibrationSide" }
+        recommended_bps: { type: number, description: "p75 rounded up, capped at 100; 0 until min_samples fills" }
+        status: { type: string, enum: [insufficient_data, ok, optimistic] }
+        min_samples: { type: integer }
+        message: { type: string }
+        auto: { type: boolean, description: SIM_SLIPPAGE_AUTO }
+        effective_bps: { type: number, description: Slippage backtests and the autopilot use }
     OpsView:
       type: object
       description: Unattended-operation health. Never contains the heartbeat URL, ntfy topic or secret.
@@ -1949,6 +1975,13 @@ paths:
       operationId: getOps
       responses:
         "200": { description: Ops status, content: { application/json: { schema: { $ref: "#/components/schemas/OpsView" } } } }
+  /calibration:
+    get:
+      summary: Real Alpaca paper fills measured against the quote at submit, compared with SIM_SLIPPAGE_BPS (D-048)
+      operationId: getCalibration
+      responses:
+        "200": { description: Calibration report, content: { application/json: { schema: { $ref: "#/components/schemas/Calibration" } } } }
+        "500": { description: Database error, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /autopilot/approve/{id}:
     post:
       summary: Approve a proposal (approval mode); re-checked against the current settings, then applied and monitored (audited)

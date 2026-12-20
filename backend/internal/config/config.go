@@ -78,7 +78,11 @@ type Config struct {
 	RiskMaxTradesPerDay  int
 
 	// Simulated execution model (D-025).
-	SimSlippageBps  float64
+	SimSlippageBps float64
+	// SimSlippageAuto raises the slippage used by backtests and the
+	// autopilot to what real Alpaca paper fills show, once there are
+	// enough of them. It never lowers it (D-048).
+	SimSlippageAuto bool
 	SimCommission   float64 // dollars per order
 	SimSellFeeBps   float64
 	SimPartialFills bool
@@ -266,6 +270,7 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		RiskDailyLossLimit:        atof("RISK_DAILY_LOSS_LIMIT", "10"),
 		RiskMaxTradesPerDay:       atoi("RISK_MAX_TRADES_PER_DAY", "3"),
 		SimSlippageBps:            atof("SIM_SLIPPAGE_BPS", "5"),
+		SimSlippageAuto:           atob("SIM_SLIPPAGE_AUTO", "true"),
 		SimCommission:             atof("SIM_COMMISSION", "0"),
 		SimSellFeeBps:             atof("SIM_SELL_FEE_BPS", "0.3"),
 		SimPartialFills:           atob("SIM_PARTIAL_FILLS", "true"),

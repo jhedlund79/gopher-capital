@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -52,6 +53,12 @@ type Broker struct {
 	est   *sim.Broker
 	cfg   Config
 	mu    sync.Mutex
+	// prices and quotes record the quote seen when each order was sent,
+	// so its fills carry the touch they are measured against (fill
+	// calibration). In memory only: a restart loses the quote, and those
+	// fills are then left out of calibration.
+	prices sim.PriceSource
+	quotes map[string]sim.Price
 }
 
 var _ broker.Broker = (*Broker)(nil)
@@ -79,7 +86,7 @@ func New(api API, store sim.Store, prices sim.PriceSource, cfg Config) (*Broker,
 			}
 		}
 	}
-	return &Broker{api: api, store: store, est: est, cfg: cfg}, nil
+	return &Broker{api: api, store: store, est: est, cfg: cfg, prices: prices, quotes: map[string]sim.Price{}}, nil
 }
 
 // Name implements broker.Broker.
@@ -191,7 +198,42 @@ func (b *Broker) SubmitOrder(ctx context.Context, r broker.OrderRequest) (broker
 	if o.Status.Final() {
 		return o, nil
 	}
+	b.captureQuote(ctx, o)
 	return b.send(ctx, o)
+}
+
+// captureQuote remembers the current two-sided quote for a new order.
+// A missing quote only means its fills are not used for calibration.
+func (b *Broker) captureQuote(ctx context.Context, o broker.Order) {
+	if b.prices == nil {
+		return
+	}
+	q, err := b.prices.Price(ctx, o.Symbol)
+	if err != nil || q.Bid <= 0 || q.Ask <= 0 || q.Ask < q.Bid {
+		return
+	}
+	b.quotes[o.ID] = q
+}
+
+// fillExecution builds the booked execution for a paper fill, with the
+// quote captured at submit as its reference: Base is the touch (ask
+// for buys, bid for sells), so the fill's slippage is the real
+// difference between Alpaca's price and the quote.
+func (b *Broker) fillExecution(o broker.Order, qty money.Shares, px money.Cents, now time.Time) sim.Execution {
+	x := sim.Execution{Qty: qty, Price: px, Source: "alpaca_paper", At: now}
+	q, ok := b.quotes[o.ID]
+	if !ok {
+		return x
+	}
+	x.Bid, x.Ask = q.Bid, q.Ask
+	touch := q.Ask
+	if o.Side == broker.Sell {
+		touch = q.Bid
+	}
+	if c := money.Cents(math.Round(touch * 100)); c > 0 {
+		x.Base = c
+	}
+	return x
 }
 
 // validate mirrors the simulator's basic order rules (long only, market
@@ -284,6 +326,9 @@ func (b *Broker) finish(ctx context.Context, o broker.Order, mutate func(*broker
 		out = cur
 		return tx.UpdateOrder(ctx, cur)
 	})
+	if err == nil && out.Status.Final() {
+		delete(b.quotes, out.ID)
+	}
 	return out, err
 }
 
@@ -347,7 +392,7 @@ func (b *Broker) apply(ctx context.Context, o broker.Order, ro Order) (broker.Or
 					px = avg
 				}
 			}
-			if err := sim.ApplyFill(ctx, tx, &cur, sim.Execution{Qty: delta, Price: px, Source: "alpaca_paper", At: now}); err != nil {
+			if err := sim.ApplyFill(ctx, tx, &cur, b.fillExecution(cur, delta, px, now)); err != nil {
 				return err
 			}
 			if cur.Status == broker.StatusRejected { // local book refused (position smaller than sell)
@@ -372,6 +417,9 @@ func (b *Broker) apply(ctx context.Context, o broker.Order, ro Order) (broker.Or
 		out = cur
 		return nil
 	})
+	if err == nil && out.Status.Final() {
+		delete(b.quotes, out.ID)
+	}
 	return out, err
 }
 

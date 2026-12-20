@@ -75,6 +75,7 @@ type App struct {
 	aiProvider ai.Provider          // local Ollama runtime (nil if unavailable)
 	lab        *lab.Lab             // AI strategy lab (lab.go)
 	ops        *opsState            // heartbeat, phone kill switch, self-check (ops.go)
+	calCache   calibrationCache     // fill calibration report (calibration.go)
 }
 
 // New opens the database (running migrations) and builds the HTTP server.
@@ -196,6 +197,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Autopilot:     &api.AutopilotOptions{Service: a.autopilot, Base: a.btCtx},
 		Lab:           &api.LabOptions{Lab: a.lab},
 		Ops:           a.OpsStatus,
+		Calibration:   a.CalibrationStatus,
 	})
 	if handler, err = a.withFrontend(handler); err != nil {
 		db.Close()

@@ -460,3 +460,32 @@ func (s *SimStore) CountOrdersSince(ctx context.Context, accountID string, since
 	err := s.db.QueryRowContext(ctx, q, accountID, sinceTS(since)).Scan(&n)
 	return n, err
 }
+
+// PaperFills lists fills booked from Alpaca paper that carry the quote
+// seen at submit (bid and ask both set), newest first, for fill
+// calibration. All accounts are included: calibration measures the
+// market, not one session.
+func (s *SimStore) PaperFills(ctx context.Context, since time.Time, limit int) ([]broker.Fill, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, order_id, account_id, symbol, side, qty, price_cents, fee_cents,
+		slippage_cents, bid, ask, price_source, filled_at FROM fills
+		WHERE price_source = 'alpaca_paper' AND bid > 0 AND ask > 0 AND filled_at >= ?
+		ORDER BY filled_at DESC, id DESC LIMIT ?`, sinceTS(since), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []broker.Fill
+	for rows.Next() {
+		var f broker.Fill
+		var side, at string
+		var qty, px, fee, slip int64
+		if err := rows.Scan(&f.ID, &f.OrderID, &f.AccountID, &f.Symbol, &side, &qty, &px, &fee, &slip,
+			&f.Bid, &f.Ask, &f.PriceSource, &at); err != nil {
+			return nil, err
+		}
+		f.Side, f.Qty, f.Price, f.Fee, f.Slippage = broker.Side(side), money.Shares(qty), money.Cents(px), money.Cents(fee), money.Cents(slip)
+		f.FilledAt = mustTS(at)
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}

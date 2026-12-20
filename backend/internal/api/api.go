@@ -65,6 +65,9 @@ type Options struct {
 	// Ops, when set, serves GET /api/v1/ops: unattended-operation health
 	// (heartbeat, phone kill switch, self-check). Never URLs or secrets.
 	Ops func(ctx context.Context) any
+	// Calibration, when set, serves GET /api/v1/calibration: real paper
+	// fills against the simulator's slippage assumption.
+	Calibration func(ctx context.Context) (any, error)
 }
 
 // symbols returns the live universe, or static when no provider is set.
@@ -106,6 +109,16 @@ func NewHandler(o Options) http.Handler {
 	if o.Ops != nil {
 		mux.HandleFunc("GET /api/v1/ops", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, o.Ops(r.Context()))
+		})
+	}
+	if o.Calibration != nil {
+		mux.HandleFunc("GET /api/v1/calibration", func(w http.ResponseWriter, r *http.Request) {
+			v, err := o.Calibration(r.Context())
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "calibration unavailable")
+				return
+			}
+			writeJSON(w, http.StatusOK, v)
 		})
 	}
 	// Unknown /api/v1 routes return JSON 404s rather than the default text.

@@ -17,6 +17,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/alpacapaper"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/calibration"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/simulation"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
@@ -424,5 +425,25 @@ func TestClientOrderIDDeterministicAndBounded(t *testing.T) {
 	}
 	if a == alpacapaper.ClientOrderID("acct2", "entry|"+strings.Repeat("x", 500)) {
 		t.Fatal("account not part of id")
+	}
+}
+
+func TestFillsCarrySubmitQuoteForCalibration(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	if _, err := e.b.SubmitOrder(ctx, buy("entry|cal", money.WholeShares(2))); err != nil {
+		t.Fatal(err)
+	}
+	fs, err := e.db.Simulation().PaperFills(ctx, time.Time{}, 10)
+	if err != nil || len(fs) != 1 {
+		t.Fatalf("paper fills %+v %v", fs, err)
+	}
+	f := fs[0]
+	// Quote 99.98 x 100.00, fill 100.01: slippage is measured against the ask.
+	if f.Bid != 99.98 || f.Ask != 100 || f.Price != 10001 || f.Slippage != 2 {
+		t.Fatalf("fill %+v", f)
+	}
+	if bps, ok := calibration.SlippageBps(f); !ok || bps < 0.99 || bps > 1.01 {
+		t.Fatalf("bps %v %v", bps, ok)
 	}
 }

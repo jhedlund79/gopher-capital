@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/calibration"
 	"os"
 	"path/filepath"
 	"sync"
@@ -172,6 +173,16 @@ func (a *App) selfCheck(ctx context.Context) {
 	if g := o.sleep.Last(); g != nil && time.Since(g.Ended) < 24*time.Hour {
 		checks = append(checks, heartbeat.Check{Name: "slept", OK: false,
 			Detail: fmt.Sprintf("the Mac was asleep for %s until %s", g.Duration.Round(time.Minute), g.Ended.Local().Format("Jan 2 15:04"))})
+	}
+
+	// Fill calibration: real paper fills worse than the simulator assumes.
+	if r, err := a.calibrationReport(ctx, true); err == nil && r.Status != calibration.StatusInsufficient {
+		c := heartbeat.Check{Name: "fill_calibration", OK: r.Status == calibration.StatusOK,
+			Detail: fmt.Sprintf("paper fills p75 %.1f bps vs SIM_SLIPPAGE_BPS %.1f (%d fills)", r.All.P75Bps, r.ConfiguredBps, r.All.N)}
+		if !c.OK && a.cfg.SimSlippageAuto {
+			c.Detail += "; backtests use the measured value"
+		}
+		checks = append(checks, c)
 	}
 
 	o.mu.Lock()

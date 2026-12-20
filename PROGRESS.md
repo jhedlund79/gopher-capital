@@ -12,7 +12,8 @@ _Last updated: 2026-12-20_
 - PR-6 done: fill + cash reconciliation (D-045) in `safeguards/fills.go`; Alpaca `OrdersSince`; `alpacapaper.RemoteClientID`; tests.
 - PR-7 done: continuous sessions (D-046): `Engine.StartContinuous`, API `continuous`, `CONTINUOUS=1 make sim-start`. Dashboard option pending (UI batch).
 - PR-8 done: autopilot real-money rules (D-047) in `autopilot/live.go`: drift cap + anchors, holdout budget, consistency blocks, approval mode (propose/approve/dismiss/expire), API + OpenAPI. Tests.
-- Next: PR-9 paper-vs-sim calibration, PR-10/11 account type + live feed settings, then dashboard cards.
+- PR-9 done: paper-vs-sim fill calibration (D-048): paper fills keep the submit quote, `internal/calibration` report, `GET /api/v1/calibration`, `SIM_SLIPPAGE_AUTO` raises backtest/autopilot slippage, `fill_calibration` self-check. Tests.
+- Next: PR-10/11 account type + live feed settings, then dashboard cards.
 
 **Full-product features (2026-12-20, branch `claude/project-thread-t7s4cn`, merged into u7m99b):** all 21 suggested features plus Jason's later asks are built and merged: performance, journal, reports, activity, settings, alerts, backups/CSV, mode badge, ⌘K, screener (D-034), risk presets + header switch (D-035), deeper backtesting/comparisons, regime filter + news/earnings (D-036), ORB second strategy (D-037), live updates + AI leaderboard (D-038), launchd/setup wizard/PWA (D-039), autopilot (D-040), AI strategy lab (D-041), paper broker + safeguards, off by default (D-042). Built with parallel worker agents in git worktrees, then merged and tested. Tests: Go `go test ./...` pass, Vitest 62/62, typecheck clean. Not yet verified on Jason's Mac: launchd agents, paper broker, screener against live Alpaca screener endpoints.
 
