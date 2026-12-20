@@ -51,7 +51,7 @@ func (s *server) registerLab(mux *http.ServeMux) {
 // LabOverview is the Strategy lab page's data.
 type LabOverview struct {
 	Current    *lab.Run           `json:"current"`
-	Strategies []lab.RuleStrategy `json:"strategies"`
+	Strategies []lab.RuleStrategy `json:"strategies"` // evaluations without equity curves
 	Runs       []lab.Run          `json:"runs"`
 	AIReady    bool               `json:"ai_ready"`
 	Model      string             `json:"model"`
@@ -77,6 +77,13 @@ func (s *server) labOverview(w http.ResponseWriter, r *http.Request) {
 		s.o.Logger.Error("list lab runs", "err", err)
 		writeError(w, http.StatusInternalServerError, "could not list lab runs")
 		return
+	}
+	for i := range rs { // curves are in GET /lab/strategies/{id}; keep the list small
+		if ev := rs[i].Evaluation; ev != nil {
+			c := *ev
+			c.InSample.Equity, c.OutOfSample.Equity = nil, nil
+			rs[i].Evaluation = &c
+		}
 	}
 	out := LabOverview{Current: l.Current(), Strategies: rs, Runs: runs, AIReady: l.AIReady(), Model: l.Model(),
 		Gates: l.Gates(), ScoreRule: lab.ScoreRule, OOSPct: l.OOSPct(), Features: rules.FeatureNames()}

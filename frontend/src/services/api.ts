@@ -36,6 +36,9 @@ import type {
   ScreenerView,
   SetupStatus,
   SyncReport,
+  LabOverview,
+  LabRun,
+  RuleStrategy,
 } from '@/types/api'
 
 const BASE = '/api/v1'
@@ -248,3 +251,24 @@ export const getSetupStatus = (signal?: AbortSignal) => getJSON<SetupStatus>('/s
 
 /** Syncs calendar, bars and quotes for the watchlist (POST /market/sync). */
 export const syncMarketData = (token: string) => postJSON<SyncReport>('/market/sync', token, {})
+
+// ---- AI strategy lab ----
+
+export const getLab = (signal?: AbortSignal) => getJSON<LabOverview>('/lab', signal)
+
+export const getRuleStrategy = (id: string, signal?: AbortSignal) =>
+  getJSON<RuleStrategy>(`/lab/strategies/${encodeURIComponent(id)}`, signal)
+
+export const getLabRun = (id: string, signal?: AbortSignal) => getJSON<LabRun>(`/lab/runs/${encodeURIComponent(id)}`, signal)
+
+/** Starts a lab run: local AI proposals (unless noAI) plus unstored seeds, each evaluated on the full stored history. */
+export const startLabRun = (opts: { max?: number; no_ai?: boolean }, token: string) => postJSON<LabRun>('/lab/run', token, opts)
+
+export const cancelLabRun = (token: string) => postJSON<{ cancelling: boolean }>('/lab/cancel', token, {})
+
+/** Activates a rule strategy that passed its gates (the risk engine still decides every entry). */
+export const activateRuleStrategy = (id: string, token: string, reason = '') =>
+  postJSON<RuleStrategy>(`/lab/strategies/${encodeURIComponent(id)}/activate`, token, { reason })
+
+export const retireRuleStrategy = (id: string, token: string, reason = '') =>
+  postJSON<RuleStrategy>(`/lab/strategies/${encodeURIComponent(id)}/retire`, token, { reason })

@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   ListOrdered,
   Settings,
+  Sparkles,
   Trophy,
   ShieldCheck,
 } from 'lucide-react'
@@ -32,6 +33,7 @@ export const routes: Route[] = [
   { path: '/reports', title: 'Reports', description: 'Daily summaries and the 30-day report', icon: FileText, group: 'Analysis', keywords: 'daily final pdf export csv summary' },
   { path: '/scanner', title: 'Scanner & charts', description: 'Strategy evaluation per symbol and price charts', icon: CandlestickChart, group: 'Research', keywords: 'chart candles signals' },
   { path: '/backtest', title: 'Backtesting', description: 'Replay the strategy on history with the same risk rules and costs', icon: FlaskConical, group: 'Research', keywords: 'history replay' },
+  { path: '/lab', title: 'Strategy lab', description: 'The local AI designs rule strategies and tests them on all stored history, in and out of sample', icon: Sparkles, group: 'Research', keywords: 'ai strategy lab rules walk-forward out-of-sample autonomous discover' },
   { path: '/ai', title: 'Local AI', description: 'Model health and every recorded analysis', icon: Bot, group: 'Research', keywords: 'ollama model analysis' },
   { path: '/ai-models', title: 'AI models', description: 'Leaderboard: the configured model and shadow models scored against what actually happened', icon: Trophy, group: 'Research', keywords: 'leaderboard shadow compare accuracy ollama' },
   { path: '/activity', title: 'Activity log', description: 'Every decision, order, rejection, alert and setting change in one timeline', icon: Activity, group: 'System', keywords: 'audit log events history' },

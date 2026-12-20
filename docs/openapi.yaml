@@ -855,7 +855,7 @@ components:
         to: { type: string, format: date }
         sessions: { type: integer }
         metrics: { $ref: "#/components/schemas/LabMetrics" }
-        equity: { type: array, maxItems: 300, items: { type: object, properties: { time: { type: string, format: date-time }, equity_cents: { type: integer } } } }
+        equity: { type: [array, "null"], maxItems: 300, description: "Downsampled curve; null in the GET /lab list (use GET /lab/strategies/{id})", items: { type: object, properties: { time: { type: string, format: date-time }, equity_cents: { type: integer } } } }
     LabEvaluation:
       type: object
       description: Walk-forward result on the full stored history (in-sample then out-of-sample sessions).
