@@ -15,6 +15,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/alerts"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/api"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/autopilot"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/backtest"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
@@ -64,6 +65,8 @@ type App struct {
 	bus      *events.Bus   // live dashboard events (live.go)
 	liveKick chan struct{} // wakes livePump
 	shadow   *shadowRunner // shadow model reviews for the AI leaderboard (shadow.go)
+
+	autopilot *autopilot.Autopilot // automatic strategy tuning with guardrails (autopilot.go)
 }
 
 // New opens the database (running migrations) and builds the HTTP server.
@@ -105,6 +108,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.buildAlerts()
 	a.buildBacktest()
 	a.buildReports()
+	if err := a.buildAutopilot(ctx, nil, nil); err != nil {
+		db.Close()
+		return nil, err
+	}
 	a.scanner = scanner.New(a.market, db.Strategies(), a.strats.Enabled, scanner.Config{
 		Timeframe: market.Timeframe(cfg.MarketTimeframe), Logger: log.With("component", "scanner"),
 		OnNewSignal: a.onSignal,
@@ -163,6 +170,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Events:        &api.EventsOptions{Bus: a.bus},
 		Leaderboard:   &api.LeaderboardOptions{Board: a.Leaderboard},
 		Setup:         a.setupCheck,
+		Autopilot:     &api.AutopilotOptions{Service: a.autopilot, Base: a.btCtx},
 	})
 	if handler, err = a.withFrontend(handler); err != nil {
 		db.Close()
@@ -355,6 +363,7 @@ func (a *App) Run(ctx context.Context) error {
 	go a.marketContextLoop(ctx)
 	go a.livePump(ctx)
 	go a.shadow.Run(ctx)
+	go a.autopilot.Loop(ctx)
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- a.server.Serve(ln) }()

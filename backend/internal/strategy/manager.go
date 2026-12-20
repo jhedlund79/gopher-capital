@@ -257,3 +257,14 @@ func IDFromSignalUID(uid string) string {
 	}
 	return ""
 }
+
+// Build constructs a built-in strategy from a parameter set without
+// touching any Manager (missing keys take the defaults). The autopilot uses
+// it to replay candidate parameters; it validates exactly like UpdateParams.
+func Build(id string, params map[string]json.RawMessage) (Strategy, error) {
+	k, ok := kindOf(id)
+	if !ok {
+		return nil, fmt.Errorf("unknown strategy %q", id)
+	}
+	return k.fromJSON(params)
+}

@@ -55,6 +55,8 @@ type Options struct {
 	Leaderboard *LeaderboardOptions
 	// Setup runs the first-run checks for GET /api/v1/setup/status. Optional.
 	Setup SetupChecker
+	// Autopilot, when set, serves /api/v1/autopilot.
+	Autopilot *AutopilotOptions
 }
 
 // symbols returns the live universe, or static when no provider is set.
@@ -90,6 +92,7 @@ func NewHandler(o Options) http.Handler {
 	s.registerEvents(mux)
 	s.registerLeaderboard(mux)
 	s.registerSetup(mux)
+	s.registerAutopilot(mux)
 	// Unknown /api/v1 routes return JSON 404s rather than the default text.
 	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
