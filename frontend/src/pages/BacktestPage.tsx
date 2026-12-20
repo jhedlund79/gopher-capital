@@ -314,7 +314,9 @@ function SymbolTable({ r }: { r: BacktestResult }) {
           const d = r.diagnostics?.[sym]
           const bh = r.buy_hold?.[sym]
           const blocker = !d || d.bars_in_range === 0 ? 'No price data (download history)'
-            : d.evaluated === 0 ? `Data unusable: ${topReason(d.skipped)}` : topReason(d.failed_checks)
+            : d.evaluated === 0 ? `Data unusable: ${topReason(d.skipped)}`
+            : d.entry_signals > 0 && Object.keys(d.risk_blocked ?? {}).length > 0 ? `Signals blocked by risk: ${topReason(d.risk_blocked ?? {})}`
+            : topReason(d.failed_checks)
           return (
             <TableRow key={sym}>
               <TableCell className="font-mono font-medium">{sym}</TableCell>

@@ -330,6 +330,7 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 	}
 
 	m := &res.Metrics
+	diag := diagnostics{}
 	m.RejectionReasons, m.ExitReasons, m.BySymbol = map[string]int{}, map[string]int{}, map[string]money.Cents{}
 	sc := scanner.New(rp, scratch, func() strategy.Strategy { return cfg.Strategy }, scanner.Config{
 		Timeframe: cfg.Timeframe, HistorySessions: cfg.HistorySessions,
@@ -340,12 +341,13 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 			out := eng.HandleSignal(ctx, sig, true, "backtest: AI not replayed")
 			if out.Status == "rejected_risk" || out.Status == "order_rejected" {
 				m.EntriesRejected++
-				m.RejectionReasons[strings.SplitN(out.Reason, ":", 2)[0]]++
+				reason := strings.SplitN(out.Reason, ":", 2)[0]
+				m.RejectionReasons[reason]++
+				diag.get(sig.Symbol).RiskBlocked[reason]++
 			}
 		},
 	})
 
-	diag := diagnostics{}
 	for _, s := range sessions {
 		if err := ctx.Err(); err != nil {
 			return Result{}, err
@@ -404,7 +406,7 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 	for _, sym := range req.Symbols {
 		sd := res.Diagnostics[sym]
 		if sd.Skipped == nil {
-			sd.Skipped, sd.FailedChecks = map[string]int{}, map[string]int{}
+			sd = *diag.get(sym)
 		}
 		for _, b := range rp.bars[sym] {
 			if !b.Start.Before(sessions[0].Open) {
@@ -419,7 +421,16 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 		m.BuyHoldReturnPct = round2(float64(m.BuyHoldPnL) / float64(cfg.StartingCapital) * 100)
 	}
 	if m.Trades == 0 {
-		res.Warnings = append(res.Warnings, "No trades: the strategy found no qualifying entries in this range, so the account stayed in cash.")
+		if m.Signals == 0 {
+			res.Warnings = append(res.Warnings, "No trades: the strategy found no qualifying entries in this range, so the account stayed in cash.")
+		} else {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("No trades: the strategy produced %d entry signals, but the risk rules blocked every one (%s), so the account stayed in cash.",
+				m.Signals, topKeys(m.RejectionReasons, 3)))
+			if m.RejectionReasons["position_size"] > 0 {
+				res.Warnings = append(res.Warnings, fmt.Sprintf("position_size: one share costs more than the %s position cap (whole shares only). Raise the starting capital with \"Scale risk limits with capital\" on, or choose cheaper stocks.",
+					cfg.Limits.MaxPositionValue))
+			}
+		}
 		res.Warnings = append(res.Warnings, explainNoTrades(res.Diagnostics, req.Symbols)...)
 	}
 	res.DurationMs = time.Since(began).Milliseconds()

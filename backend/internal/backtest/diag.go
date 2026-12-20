@@ -21,6 +21,7 @@ type SymbolDiag struct {
 	EntrySignals int            `json:"entry_signals"` // all entry conditions passed
 	Skipped      map[string]int `json:"skipped"`       // scans not evaluated, by reason
 	FailedChecks map[string]int `json:"failed_checks"` // entry conditions that failed, by name (a scan can fail several)
+	RiskBlocked  map[string]int `json:"risk_blocked"`  // entry signals blocked by a risk rule, by rule
 }
 
 // BuyHold is how the stock itself moved over the range.
@@ -32,13 +33,18 @@ type BuyHold struct {
 
 type diagnostics map[string]*SymbolDiag
 
+func (d diagnostics) get(sym string) *SymbolDiag {
+	sd := d[sym]
+	if sd == nil {
+		sd = &SymbolDiag{Skipped: map[string]int{}, FailedChecks: map[string]int{}, RiskBlocked: map[string]int{}}
+		d[sym] = sd
+	}
+	return sd
+}
+
 func (d diagnostics) record(r scanner.Result) {
 	for _, s := range r.Symbols {
-		sd := d[s.Symbol]
-		if sd == nil {
-			sd = &SymbolDiag{Skipped: map[string]int{}, FailedChecks: map[string]int{}}
-			d[s.Symbol] = sd
-		}
+		sd := d.get(s.Symbol)
 		sd.Scans++
 		switch {
 		case s.Skipped != "":

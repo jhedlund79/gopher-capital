@@ -236,3 +236,32 @@ func TestRunExplainsNoTradesAndBuyHold(t *testing.T) {
 	}
 	t.Log(joined)
 }
+
+func TestRunExplainsExpensiveShares(t *testing.T) {
+	ctx := context.Background()
+	src := newFakeSource("AAA")
+	for i := range src.bars["AAA"] { // same shape, but $300+ a share
+		b := &src.bars["AAA"][i]
+		b.Open, b.High, b.Low, b.Close, b.VWAP = b.Open*15, b.High*15, b.Low*15, b.Close*15, b.VWAP*15
+	}
+	res, err := Run(ctx, src, scratch, testConfig(t), Request{Symbols: []string{"AAA"}, From: "2026-11-16", To: "2026-12-11"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Metrics.Trades != 0 || res.Metrics.Signals == 0 || res.Metrics.RejectionReasons["position_size"] == 0 {
+		t.Fatalf("expected blocked signals: %+v", res.Metrics)
+	}
+	joined := strings.Join(res.Warnings, "\n")
+	if !strings.Contains(joined, "blocked every one") || !strings.Contains(joined, "one share costs more") || strings.Contains(joined, "found no qualifying") {
+		t.Fatalf("warnings:\n%s", joined)
+	}
+	// With $10,000 and scaled limits the cap is $2,500, so it can trade.
+	res, err = Run(ctx, src, scratch, testConfig(t), Request{Symbols: []string{"AAA"}, From: "2026-11-16", To: "2026-12-11",
+		StartingCapitalCents: 1_000_000, ScaleLimits: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Metrics.Trades == 0 {
+		t.Fatalf("scaled run should trade: %+v", res.Metrics)
+	}
+}

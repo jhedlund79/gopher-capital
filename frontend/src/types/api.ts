@@ -353,6 +353,7 @@ export interface SymbolDiag {
   entry_signals: number
   skipped: Record<string, number>
   failed_checks: Record<string, number>
+  risk_blocked?: Record<string, number>
 }
 
 export interface BacktestSummary {
