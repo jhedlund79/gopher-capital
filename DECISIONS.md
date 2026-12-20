@@ -122,3 +122,10 @@ Architecture decision log. Newest last. Entries marked **[DEFAULT — confirm wi
 ## D-029 Chart colours from shadcn/ui's chart palette — 2026-12-20 (Jason)
 - Charts use shadcn/ui's neutral-theme chart tokens `--chart-1..5` (light: orange, teal, slate blue, yellow, amber; dark: blue, green, amber, violet, red), plus `--chart-up` (chart-2) and `--chart-down` (chart-1 light / chart-5 dark) for rising and falling prices. Everything else stays monochrome (D-019).
 - Lightweight Charts can't read CSS oklch variables, so `chartColors()` in `src/lib/chartTheme.ts` resolves them to rgb at draw time; charts redraw on theme change. New charts must use `chartColors()` (or Tailwind `chart-*` classes for HTML), never hard-coded hues.
+
+## D-030 AI Elements for AI explanations — 2026-12-20 (Jason)
+- Jason asked to use shadcn/ui AI Elements where they fit. They are copy-in patterns, so we use the shadcn `Trace` component (installed from the `radix-vega` registry style, since `new-york-v4` has no `trace` item) plus HoverCard, Progress and Collapsible.
+- `src/components/ai/AnalysisTrace.tsx` shows each stored model review as a Chain of Thought: strategy proposal (collapsible exact prompt, Tool pattern), model reply (collapsible raw JSON), schema validation, Reasoning (collapsible, with risk flags), and what the deterministic gate did. A Context hover shows prompt + reply tokens against `num_ctx` (now in GET /ai/status).
+- The gate line is computed client-side by `gateVerdict()` in `src/lib/ai.ts`, which mirrors the backend `EntryVerdict`; it is explanation only. Shadow (leaderboard) models get no gate line.
+- Skipped: `code-block` (would overwrite our custom Button and pull in a highlighter); raw text uses a styled `<pre>`. Trace and HoverCard were patched to Radix `data-[state=…]` selectors and a local `shimmer` utility, since the radix-vega CSS isn't installed.
+- Reuse `AnalysisTrace` wherever AI reasoning is shown (trade journal, tuner explanations) instead of new layouts.

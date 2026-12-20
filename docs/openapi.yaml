@@ -251,6 +251,7 @@ components:
         installed_models: { type: array, items: { $ref: "#/components/schemas/ModelInfo" } }
         error: { type: string }
         prompt_version: { type: string }
+        num_ctx: { type: integer, description: Context window in tokens requested from Ollama }
     ModelStats:
       type: object
       properties:

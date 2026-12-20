@@ -87,8 +87,11 @@ Done:
 - Decision D-027 (backtest model).
 - Backtest starting capital (+ optional limit scaling) and a Starting → Ending capital summary; theme toggle; automatic local API token (GET /api/v1/auth/local-token); `make env-sync`.
 
+- Fractional shares (D-028), shadcn chart palette (D-029).
+- AI Elements (D-030): Local AI page shows each analysis as a Trace (strategy proposal + exact prompt, raw reply, validation, reasoning, gate verdict) with a context-window hover; GET /ai/status gains `num_ctx`. Tests: Vitest 17/17, Playwright smoke 6/6, AI screenshots checked light + dark, go vet + api/ai tests pass. Files: frontend/src/components/ai/AnalysisTrace.tsx, src/lib/ai.ts, ui/{trace,hover-card,progress,collapsible}.tsx, AIPanel.tsx, e2e/mockApi.ts, backend api/ai.go, ai/analyzer.go.
+
 ## In progress
-Nothing. Next: Phase 8 prep.
+SIP history for backtests and history downloads (IEX fallback), live feed setting IEX/SIP, feed-aware data-limitations text. Then Phase 8 prep.
 
 ## Remaining
 Phase 1: only Jason's confirmation of defaults D-001…D-005 and merging the branch into main when Jason is ready.

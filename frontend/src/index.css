@@ -133,3 +133,21 @@
     @apply bg-background text-foreground antialiased;
   }
 }
+
+/* AI Elements (Trace): "running" lines shimmer; motion-reduce turns it off. */
+@utility shimmer {
+  background: linear-gradient(90deg, currentColor 40%, color-mix(in oklab, currentColor 35%, transparent) 50%, currentColor 60%);
+  background-size: 200% 100%;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer 1.6s linear infinite;
+}
+@utility shimmer-none {
+  animation: none;
+  background: none;
+  color: inherit;
+}
+@keyframes shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
