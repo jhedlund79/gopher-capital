@@ -337,6 +337,7 @@ components:
         fetch: { type: boolean, description: Download the calendar and bars from Alpaca first (read-only; needs keys) }
         starting_capital_cents: { type: integer, minimum: 10000, maximum: 1000000000, description: Overrides the configured starting capital }
         scale_limits: { type: boolean, description: Scale the dollar risk limits by starting capital / configured capital }
+        profile: { type: string, enum: [conservative, balanced, aggressive], description: Risk profile to replay with (omit for the current settings) }
     BacktestMetrics:
       type: object
       description: Money fields are integer cents.
@@ -363,6 +364,13 @@ components:
         pnl_by_symbol_cents: { type: object, additionalProperties: { type: integer } }
         sessions: { type: integer }
         halted_days: { type: integer }
+        ai_gate:
+          type: object
+          description: Only on runs that replayed stored local-AI reviews as a gate (no model is called)
+          properties:
+            reviewed: { type: integer, description: Entry signals with a stored review }
+            vetoed: { type: integer }
+            missing: { type: integer, description: Entry signals without a stored review (strategy decides) }
     BacktestSummary:
       type: object
       properties:
@@ -373,12 +381,18 @@ components:
         to: { type: string, format: date }
         symbols: { type: array, items: { type: string } }
         params_hash: { type: string }
+        profile: { type: string }
         metrics: { $ref: "#/components/schemas/BacktestMetrics" }
     BacktestJob:
       type: object
       properties:
         id: { type: string }
-        status: { type: string, enum: [preparing, running, done, failed] }
+        kind: { type: string, enum: [run, compare] }
+        status: { type: string, enum: [preparing, running, done, failed, cancelled] }
+        compare: { $ref: "#/components/schemas/CompareRequest" }
+        step: { type: string, description: The replay in progress (comparisons) }
+        steps_done: { type: integer }
+        steps_total: { type: integer }
         request: { $ref: "#/components/schemas/BacktestRequest" }
         started_at: { type: string, format: date-time }
         finished_at: { type: string, format: date-time }
@@ -408,6 +422,112 @@ components:
         warnings: { type: array, items: { type: string } }
         duration_ms: { type: integer }
         fingerprint: { type: string }
+    CompareRequest:
+      allOf:
+        - { $ref: "#/components/schemas/BacktestRequest" }
+        - type: object
+          properties:
+            variants: { type: array, maxItems: 4, items: { type: string, enum: [current, conservative, balanced, aggressive] } }
+            oos_pct: { type: integer, description: "0 = no split; 10..50 = hold out the last N% of sessions (walk-forward / out-of-sample)" }
+            ai_compare: { type: boolean, description: Also replay the current settings with stored local-AI reviews as a gate (never calls a model) }
+    ComparisonSegment:
+      type: object
+      properties:
+        run_id: { type: string, description: "The stored backtest run (GET /backtests/{id})" }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        params_hash: { type: string }
+        params: { type: object }
+        limits: { type: object }
+        metrics: { $ref: "#/components/schemas/BacktestMetrics" }
+        equity: { type: array, maxItems: 300, items: { type: object, properties: { time: { type: string, format: date-time }, equity_cents: { type: integer } } } }
+    Comparison:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        created_at: { type: string, format: date-time }
+        request: { $ref: "#/components/schemas/CompareRequest" }
+        rows:
+          type: array
+          items:
+            type: object
+            properties:
+              variant: { type: string }
+              label: { type: string }
+              full: { $ref: "#/components/schemas/ComparisonSegment" }
+              in_sample: { $ref: "#/components/schemas/ComparisonSegment" }
+              out_of_sample: { $ref: "#/components/schemas/ComparisonSegment" }
+        split:
+          type: object
+          properties:
+            oos_pct: { type: integer }
+            in_from: { type: string, format: date }
+            in_to: { type: string, format: date }
+            out_from: { type: string, format: date }
+            out_to: { type: string, format: date }
+            in_sessions: { type: integer }
+            out_sessions: { type: integer }
+            selected: { type: string, description: Variant a walk-forward selection picks (best in-sample net P&L) }
+            rule: { type: string }
+        ai:
+          type: object
+          properties:
+            available: { type: boolean }
+            reason: { type: string }
+            stored_reviews: { type: integer }
+            without_ai: { $ref: "#/components/schemas/ComparisonSegment" }
+            with_ai: { $ref: "#/components/schemas/ComparisonSegment" }
+        warnings: { type: array, items: { type: string } }
+        duration_ms: { type: integer }
+    ComparisonSummary:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        created_at: { type: string, format: date-time }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        symbols: { type: array, items: { type: string } }
+        variants: { type: array, items: { type: string } }
+        oos_pct: { type: integer }
+        ai_compare: { type: boolean }
+        best: { type: string }
+    RiskProfile:
+      type: object
+      description: A risk-appetite preset. Money fields are integer cents; exposure never exceeds the starting capital and risk per trade never exceeds $5.
+      properties:
+        id: { type: string, enum: [conservative, balanced, aggressive] }
+        name: { type: string }
+        summary: { type: string }
+        highlights: { type: array, items: { type: string } }
+        risk: { type: object, description: Same shape as the settings risk section }
+        params: { type: object, description: Full momentum strategy parameters }
+        param_changes: { type: object, description: Parameters that differ from the strategy defaults }
+        preview:
+          type: array
+          description: Exactly what applying this profile would change now
+          items:
+            type: object
+            properties:
+              section: { type: string, enum: [risk, strategy] }
+              key: { type: string }
+              from: {}
+              to: {}
+              money: { type: boolean }
+        available: { type: boolean }
+        unavailable_reason: { type: string }
+    ProfilesView:
+      type: object
+      properties:
+        profiles: { type: array, items: { $ref: "#/components/schemas/RiskProfile" } }
+        match:
+          type: object
+          description: Which profile the current values match (custom when hand-edited); risk and params reported separately
+          properties:
+            profile: { type: string, enum: [conservative, balanced, aggressive, custom] }
+            risk: { type: string }
+            params: { type: string }
     Trade:
       type: object
       properties:
@@ -720,6 +840,8 @@ paths:
                   default_symbols: { type: array, items: { type: string } }
                   can_fetch: { type: boolean }
                   default_capital_cents: { type: integer }
+                  comparisons: { type: array, items: { $ref: "#/components/schemas/ComparisonSummary" } }
+                  profiles: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string }, summary: { type: string } } } }
     post:
       summary: Start a backtest in the background (one at a time). AI is not replayed.
       operationId: startBacktest
@@ -739,3 +861,58 @@ paths:
       responses:
         "200": { description: Result, content: { application/json: { schema: { $ref: "#/components/schemas/BacktestResult" } } } }
         "404": { description: Unknown run, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /backtests/compare:
+    post:
+      summary: Run several variants (risk profiles / current settings) over the same data, optionally with an out-of-sample split and an AI-gate comparison. At most 10 replays; one job at a time.
+      operationId: compareBacktests
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CompareRequest" } } } }
+      responses:
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/BacktestJob" } } } }
+        "400": { description: Invalid request, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: A backtest is already running, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /backtests/cancel:
+    post:
+      summary: Cancel the running backtest or comparison
+      operationId: cancelBacktest
+      security: [{ bearerToken: [] }]
+      responses:
+        "202": { description: Cancelling }
+        "401": { description: Missing or invalid token }
+        "409": { description: Nothing is running, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /backtests/comparisons:
+    get:
+      summary: Saved comparisons, newest first
+      operationId: listComparisons
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 20 } }
+      responses:
+        "200": { description: Comparisons, content: { application/json: { schema: { type: object, properties: { comparisons: { type: array, items: { $ref: "#/components/schemas/ComparisonSummary" } } } } } } }
+  /backtests/comparisons/{id}:
+    get:
+      summary: Full result of a saved comparison
+      operationId: getComparison
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Comparison, content: { application/json: { schema: { $ref: "#/components/schemas/Comparison" } } } }
+        "404": { description: Unknown comparison, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /profiles:
+    get:
+      summary: Risk-appetite profiles, which one the current settings match, and a preview of each profile's changes
+      operationId: listProfiles
+      responses:
+        "200": { description: Profiles, content: { application/json: { schema: { $ref: "#/components/schemas/ProfilesView" } } } }
+  /profiles/{id}/apply:
+    post:
+      summary: Apply a profile's risk limits and strategy parameters (audited)
+      operationId: applyProfile
+      security: [{ bearerToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, enum: [conservative, balanced, aggressive] } }
+      responses:
+        "200": { description: Applied, content: { application/json: { schema: { $ref: "#/components/schemas/ProfilesView" } } } }
+        "400": { description: Refused by validation, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "404": { description: Unknown profile, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }

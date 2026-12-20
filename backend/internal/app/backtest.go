@@ -83,6 +83,7 @@ func (a *App) buildBacktest() {
 	mc := backtest.ManagerConfig{
 		Source: a.market, Store: backtestStore{a.db.Backtests()}, Config: a.backtestConfig, Logger: a.log.With("component", "backtest"),
 		NewScratch: func(ctx context.Context) (backtest.Scratch, error) { return storage.OpenScratch(ctx) },
+		Variant:    a.backtestVariant, StoredAI: a.storedAIVerdicts, Comparisons: backtestStore{a.db.Backtests()},
 	}
 	if a.cfg.AlpacaConfigured() {
 		mc.Prepare = a.prepareBacktest
@@ -103,8 +104,12 @@ func (a *App) Backtest(ctx context.Context, req backtest.Request, fetch bool) (b
 			return backtest.Result{}, err
 		}
 	}
+	cfg, _, err := a.backtestVariant(a.backtestConfig(), req.Profile)
+	if err != nil {
+		return backtest.Result{}, err
+	}
 	res, err := backtest.Run(ctx, a.market, func(ctx context.Context) (backtest.Scratch, error) { return storage.OpenScratch(ctx) },
-		a.backtestConfig(), req)
+		cfg, req)
 	if err != nil {
 		return res, err
 	}

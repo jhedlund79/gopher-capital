@@ -62,6 +62,16 @@ type AuditEvent struct {
 	Details    string
 }
 
+type BacktestComparison struct {
+	ID        string
+	Name      string
+	CreatedAt string
+	FromDate  string
+	ToDate    string
+	Summary   string
+	Result    string
+}
+
 type BacktestRun struct {
 	ID          string
 	Name        string
