@@ -1,4 +1,5 @@
 import { Download } from 'lucide-react'
+import { friendlyError } from '@/components/LoadState'
 import { useMemo, useState } from 'react'
 
 import { BarList, DailyPnlChart, DrawdownChart } from '@/components/charts'
@@ -79,9 +80,9 @@ export function PerformancePage() {
   if (perf.kind === 'error')
     return (
       <Alert>
-        <AlertTitle>No performance yet</AlertTitle>
+        <AlertTitle>{perf.message.includes('404') ? 'No performance yet' : 'Could not load performance'}</AlertTitle>
         <AlertDescription>
-          {perf.message.includes('404') ? 'Start a simulation from Risk & controls. Statistics appear as soon as it trades.' : perf.message}
+          {perf.message.includes('404') ? 'Start a simulation from Risk & controls. Statistics appear as soon as it trades.' : friendlyError(perf.message)}
         </AlertDescription>
       </Alert>
     )

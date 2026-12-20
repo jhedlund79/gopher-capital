@@ -1,4 +1,5 @@
 import { ArrowRight, Bot, Check, Clock, ShieldCheck, Target, X } from 'lucide-react'
+import { friendlyError } from '@/components/LoadState'
 import { useMemo } from 'react'
 
 import { TradeChart } from '@/components/charts'
@@ -190,7 +191,7 @@ export function JournalPage() {
   const journal = usePolling(load, 60_000)
 
   if (trades.kind === 'loading') return <Skeleton className="h-96 w-full" />
-  if (trades.kind === 'error') return <Alert><AlertTitle>Could not load trades</AlertTitle><AlertDescription>{trades.message}</AlertDescription></Alert>
+  if (trades.kind === 'error') return <Alert><AlertTitle>Could not load trades</AlertTitle><AlertDescription>{friendlyError(trades.message)}</AlertDescription></Alert>
   if (list.length === 0)
     return (
       <Card>
@@ -208,7 +209,7 @@ export function JournalPage() {
       </Card>
       <div>
         {journal.kind === 'loading' && <Skeleton className="h-96 w-full" />}
-        {journal.kind === 'error' && <Alert><AlertTitle>Could not load this trade</AlertTitle><AlertDescription>{journal.message}</AlertDescription></Alert>}
+        {journal.kind === 'error' && <Alert><AlertTitle>Could not load this trade</AlertTitle><AlertDescription>{friendlyError(journal.message)}</AlertDescription></Alert>}
         {journal.kind === 'ready' && <Detail j={journal.data} />}
       </div>
     </div>

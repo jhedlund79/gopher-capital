@@ -28,6 +28,7 @@ export function useServerReachable(): { state: Reachability; everUp: boolean; of
   const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const ctrl = useRef<AbortController>(undefined)
+  const again = useRef<() => void>(() => undefined)
 
   const check = useCallback(() => {
     clearTimeout(timer.current)
@@ -38,11 +39,12 @@ export function useServerReachable(): { state: Reachability; everUp: boolean; of
       if (c.signal.aborted) return
       setState(ok ? 'up' : 'down')
       if (ok) setEverUp(true)
-      timer.current = setTimeout(check, ok ? 30_000 : 5_000)
+      timer.current = setTimeout(() => again.current(), ok ? 30_000 : 5_000)
     })
   }, [])
 
   useEffect(() => {
+    again.current = check
     check()
     const on = () => {
       setOffline(false)

@@ -1,4 +1,5 @@
 import { BellRing, Database, Download, Loader2, Lock, Plus, RotateCcw, Save, X } from 'lucide-react'
+import { friendlyError } from '@/components/LoadState'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 
 import { ApiTokenField } from '@/components/ApiTokenField'
@@ -399,7 +400,7 @@ export function SettingsPage() {
   useEffect(() => {
     getSettings().then(setView, (e: unknown) => setError(e instanceof Error ? e.message : String(e)))
   }, [])
-  if (error) return <Alert variant="destructive"><AlertTitle>Settings unavailable</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>
+  if (error) return <Alert variant="destructive"><AlertTitle>Settings unavailable</AlertTitle><AlertDescription>{friendlyError(error)}</AlertDescription></Alert>
   if (!view) return <Skeleton className="h-96 w-full" />
   return (
     <div className="space-y-6">

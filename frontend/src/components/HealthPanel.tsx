@@ -1,4 +1,5 @@
 import { CircleCheck, CircleAlert, Database, ShieldOff } from 'lucide-react'
+import { friendlyError } from '@/components/LoadState'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -35,7 +36,7 @@ export function HealthPanel({ pollMs = 10_000 }: { pollMs?: number }) {
           <Alert variant="destructive">
             <CircleAlert />
             <AlertTitle>Backend unreachable</AlertTitle>
-            <AlertDescription>{state.message}</AlertDescription>
+            <AlertDescription>{friendlyError(state.message)}</AlertDescription>
           </Alert>
         )}
         {state.kind === 'ready' && (

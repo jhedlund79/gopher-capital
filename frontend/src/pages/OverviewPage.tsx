@@ -7,6 +7,7 @@ import { KpiStrip, PositionsTable, RiskEventsList, TradesTable } from '@/compone
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { PollView, friendlyError } from '@/components/LoadState'
 import { usePolling } from '@/hooks/usePolling'
 import { exchangeTime } from '@/lib/format'
 import { getRiskEvents, getSimulation, getTrades } from '@/services/api'
@@ -23,15 +24,20 @@ export function OverviewPage() {
       {sim.kind === 'error' && (
         <Alert variant="destructive">
           <AlertTitle>Backend unavailable</AlertTitle>
-          <AlertDescription>{sim.message}</AlertDescription>
+          <AlertDescription>{friendlyError(sim.message)}</AlertDescription>
         </Alert>
       )}
       {v && !v.session && (
         <Alert>
           <AlertTitle>No simulation yet</AlertTitle>
           <AlertDescription>
-            Start one from Risk &amp; controls (or <code className="font-mono">make sim-start</code>). It runs for 30 calendar days with $1,000 of
-            virtual cash.
+            <p>
+              Start one from{' '}
+              <a href="#/controls" className="text-foreground font-medium underline underline-offset-4">
+                Risk &amp; controls
+              </a>{' '}
+              (or run <code className="font-mono">make sim-start</code>). It runs for 30 calendar days with $1,000 of virtual cash.
+            </p>
           </AlertDescription>
         </Alert>
       )}
@@ -69,13 +75,13 @@ export function OverviewPage() {
           <CardHeader>
             <CardTitle>Recent trades</CardTitle>
           </CardHeader>
-          <CardContent>{trades.kind === 'ready' ? <TradesTable items={trades.data.trades} /> : <Skeleton className="h-20 w-full" />}</CardContent>
+          <CardContent><PollView state={trades} what="recent trades" skeleton="h-20">{(d) => <TradesTable items={d.trades} />}</PollView></CardContent>
         </Card>
         <Card>
           <CardHeader>
             <CardTitle>Risk events</CardTitle>
           </CardHeader>
-          <CardContent>{events.kind === 'ready' ? <RiskEventsList items={events.data.events} /> : <Skeleton className="h-20 w-full" />}</CardContent>
+          <CardContent><PollView state={events} what="risk events" skeleton="h-20">{(d) => <RiskEventsList items={d.events} />}</PollView></CardContent>
         </Card>
       </div>
       <div className="grid items-start gap-6 lg:grid-cols-2">

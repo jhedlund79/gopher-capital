@@ -1,4 +1,5 @@
 import { CircleAlert, Clock, Info, RefreshCw } from 'lucide-react'
+import { friendlyError } from '@/components/LoadState'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -35,7 +36,7 @@ export function MarketPanel({ pollMs = 15_000 }: { pollMs?: number }) {
           <Alert variant="destructive">
             <CircleAlert />
             <AlertTitle>Market status unavailable</AlertTitle>
-            <AlertDescription>{state.message}</AlertDescription>
+            <AlertDescription>{friendlyError(state.message)}</AlertDescription>
           </Alert>
         )}
         {state.kind === 'ready' && <MarketDetails s={state.data} />}

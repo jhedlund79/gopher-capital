@@ -1,4 +1,5 @@
 import { AlertOctagon, AlertTriangle, Download, Info, Search } from 'lucide-react'
+import { friendlyError } from '@/components/LoadState'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { Empty } from '@/components/sim'
@@ -129,7 +130,7 @@ export function ActivityPage() {
       </div>
       <Card className="py-2">
         <CardContent className="px-2">
-          {error && <p className="text-muted-foreground p-4 text-sm">{error}</p>}
+          {error && <p className="text-muted-foreground p-4 text-sm">{friendlyError(error)}</p>}
           {items === null && !error && <Skeleton className="m-2 h-64" />}
           {items?.length === 0 && <Empty>No matching activity.</Empty>}
           {groups.map((g) => (

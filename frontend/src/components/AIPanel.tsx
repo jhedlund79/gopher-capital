@@ -4,6 +4,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { PollView, friendlyError } from '@/components/LoadState'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { usePolling } from '@/hooks/usePolling'
 import { ago } from '@/lib/format'
@@ -142,7 +143,7 @@ export function AIPanel({ pollMs = 20_000 }: { pollMs?: number }) {
             <Alert variant="destructive">
               <CircleAlert />
               <AlertTitle>AI status unavailable</AlertTitle>
-              <AlertDescription>{status.message}</AlertDescription>
+              <AlertDescription>{friendlyError(status.message)}</AlertDescription>
             </Alert>
           )}
           {status.kind === 'ready' && <StatusDetails s={status.data} />}
@@ -157,7 +158,7 @@ export function AIPanel({ pollMs = 20_000 }: { pollMs?: number }) {
         </div>
         <div className="space-y-2">
           <h3 className="text-sm font-medium">Recent analyses</h3>
-          {analyses.kind === 'ready' ? <AnalysisList items={analyses.data.analyses} /> : <Skeleton className="h-24 w-full" />}
+          <PollView state={analyses} what="analyses">{(d) => <AnalysisList items={d.analyses} />}</PollView>
         </div>
       </CardContent>
     </Card>

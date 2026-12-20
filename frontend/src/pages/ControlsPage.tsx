@@ -1,6 +1,6 @@
 import { SimControls } from '@/components/SimControls'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Skeleton } from '@/components/ui/skeleton'
+import { PollView } from '@/components/LoadState'
 import { usePolling } from '@/hooks/usePolling'
 import { usd } from '@/lib/format'
 import { getSimulation } from '@/services/api'
@@ -67,14 +67,14 @@ export function ControlsPage() {
           <CardTitle>Risk limits</CardTitle>
           <CardDescription>Deterministic. The AI cannot change them. Set with RISK_* in .env.</CardDescription>
         </CardHeader>
-        <CardContent>{v ? <Limits v={v} /> : <Skeleton className="h-40 w-full" />}</CardContent>
+        <CardContent><PollView state={sim} what="risk limits" skeleton="h-40">{(d) => <Limits v={d} />}</PollView></CardContent>
       </Card>
       <Card>
         <CardHeader>
           <CardTitle>Execution model</CardTitle>
           <CardDescription>Conservative fill assumptions. Set with SIM_* in .env.</CardDescription>
         </CardHeader>
-        <CardContent>{v ? <Execution v={v} /> : <Skeleton className="h-40 w-full" />}</CardContent>
+        <CardContent><PollView state={sim} what="the execution model" skeleton="h-40">{(d) => <Execution v={d} />}</PollView></CardContent>
       </Card>
     </div>
   )
