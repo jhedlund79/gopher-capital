@@ -135,7 +135,12 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			},
 			Backup: a.Backup, Backups: func() ([]storage.BackupInfo, error) { return storage.ListBackups(a.cfg.BackupDir) },
 		},
+		Setup: a.setupCheck,
 	})
+	if handler, err = a.withFrontend(handler); err != nil {
+		db.Close()
+		return nil, err
+	}
 	a.server = &http.Server{
 		Addr:              cfg.Addr(),
 		Handler:           handler,

@@ -88,6 +88,11 @@ type Config struct {
 	BackupDir string
 	// BackupKeep is how many nightly backups to keep.
 	BackupKeep int
+
+	// FrontendDir, when set, makes the server also serve the built
+	// dashboard (frontend/dist) on the same address: single-process
+	// production mode used by the launchd agent. "" serves the API only.
+	FrontendDir string
 }
 
 // RiskLimits converts the configured limits to risk.Limits.
@@ -241,6 +246,7 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		AlertsNtfyTopic:           get("ALERTS_NTFY_TOPIC", ""),
 		BackupDir:                 get("BACKUP_DIR", "./data/backups"),
 		BackupKeep:                atoi("BACKUP_KEEP", "14"),
+		FrontendDir:               get("FRONTEND_DIR", ""),
 	}
 
 	// Without a model, AI is off by default; with one, it gates entries.

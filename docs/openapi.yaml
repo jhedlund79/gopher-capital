@@ -31,6 +31,25 @@ components:
         schema_version: { type: integer }
         trading_mode: { type: string, enum: [simulation] }
         live_trading_enabled: { type: boolean }
+    SetupStep:
+      type: object
+      description: One first-run check. Booleans and short messages only; never key or token values.
+      required: [id, title, ok, required, message]
+      properties:
+        id: { type: string, enum: [api_token, alpaca_keys, market_data, calendar, ollama, ai_model, watchlist, alerts] }
+        title: { type: string }
+        ok: { type: boolean }
+        required: { type: boolean, description: "false = recommended only (Ollama and the model are required while AI mode is advisory or gate)" }
+        skipped: { type: boolean, description: An earlier step must pass before this one can be checked }
+        message: { type: string }
+    SetupStatus:
+      type: object
+      required: [complete, all_ok, checked_at, steps]
+      properties:
+        complete: { type: boolean, description: Every required step passes }
+        all_ok: { type: boolean, description: Every step passes }
+        checked_at: { type: string, format: date-time }
+        steps: { type: array, items: { $ref: "#/components/schemas/SetupStep" } }
     Issue:
       type: object
       properties:
@@ -739,3 +758,10 @@ paths:
       responses:
         "200": { description: Result, content: { application/json: { schema: { $ref: "#/components/schemas/BacktestResult" } } } }
         "404": { description: Unknown run, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /setup/status:
+    get:
+      summary: First-run setup checks (keys present, Alpaca and Ollama reachable, calendar, token, watchlist, alerts)
+      description: Probes Alpaca (one latest-quote GET) and Ollama (model list) with short timeouts. Stores nothing.
+      operationId: getSetupStatus
+      responses:
+        "200": { description: Checks, content: { application/json: { schema: { $ref: "#/components/schemas/SetupStatus" } } } }
