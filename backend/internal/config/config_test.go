@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -135,5 +137,28 @@ func TestRiskAndSimDefaults(t *testing.T) {
 	bad := map[string]string{"RISK_MAX_POSITION_VALUE": "900"}
 	if _, err := FromLookup(func(k string) (string, bool) { v, ok := bad[k]; return v, ok }); err == nil {
 		t.Fatal("position value above exposure accepted")
+	}
+}
+
+func TestLoadEnvFileAliasesAndEmptyEnv(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("APCA_API_KEY_ID=kid\nAPCA_API_SECRET_KEY=sec\nALPACA_API_KEY=\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(dir, "backend")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(sub) // .env is one level up
+	t.Setenv("ALPACA_SECRET_KEY", "") // empty shell variable must not hide the file
+	c, err := Load(".env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.AlpacaAPIKey != "kid" || c.AlpacaSecretKey != "sec" || !c.AlpacaConfigured() {
+		t.Fatalf("keys not loaded: configured=%v", c.AlpacaConfigured())
+	}
+	if EnvFileUsed == "" || len(EnvKeysFound) != 3 {
+		t.Fatalf("diagnostics %q %v", EnvFileUsed, EnvKeysFound)
 	}
 }

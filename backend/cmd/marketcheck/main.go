@@ -36,7 +36,7 @@ func run(w io.Writer, envFile, symbolsFlag string, store bool) error {
 		return err
 	}
 	if !cfg.AlpacaConfigured() {
-		return errors.New("ALPACA_API_KEY and ALPACA_SECRET_KEY are not set (put them in .env)")
+		return errors.New(missingKeysHelp())
 	}
 	syms := cfg.MarketSymbols
 	if symbolsFlag != "" {
@@ -165,4 +165,21 @@ func minTime(a, b time.Time) time.Time {
 		return a
 	}
 	return b
+}
+
+// missingKeysHelp explains where keys were looked for, naming variables
+// but never printing any value.
+func missingKeysHelp() string {
+	msg := "Alpaca keys not found. Expected ALPACA_API_KEY and ALPACA_SECRET_KEY (or APCA_API_KEY_ID / APCA_API_SECRET_KEY) with non-empty values."
+	if config.EnvFileUsed == "" {
+		wd, _ := os.Getwd()
+		return msg + " No .env file was found in " + wd + " or its parent: run from the repo root, where .env should be."
+	}
+	var alpaca []string
+	for _, k := range config.EnvKeysFound {
+		if strings.Contains(k, "ALPACA") || strings.HasPrefix(k, "APCA") {
+			alpaca = append(alpaca, k)
+		}
+	}
+	return fmt.Sprintf("%s Read %s; Alpaca-looking variable names in it: %v (values not shown). Check the names match and the values are not empty or commented out.", msg, config.EnvFileUsed, alpaca)
 }

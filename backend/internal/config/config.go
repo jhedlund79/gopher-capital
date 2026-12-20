@@ -9,7 +9,9 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -92,15 +94,53 @@ func (c Config) Addr() string {
 	return net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
 }
 
+// EnvFileUsed is the .env file Load actually read ("" if none). It is for
+// diagnostics only (never print its contents: it holds secrets).
+var EnvFileUsed string
+
+// EnvKeysFound lists the variable names (not values) found in that file.
+var EnvKeysFound []string
+
 // Load reads an optional .env file (path may be empty to skip) and then the
-// process environment, applies defaults and validates the result.
+// process environment, applies defaults and validates the result. A
+// non-empty process environment variable wins over the file; an empty one
+// does not hide the file's value. A relative envFile that does not exist is
+// also looked for one directory up, so commands work from backend/ too.
 func Load(envFile string) (Config, error) {
+	file := map[string]string{}
+	EnvFileUsed, EnvKeysFound = "", nil
 	if envFile != "" {
-		if err := godotenv.Load(envFile); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return Config{}, fmt.Errorf("load %s: %w", envFile, err)
+		candidates := []string{envFile}
+		if !filepath.IsAbs(envFile) {
+			candidates = append(candidates, filepath.Join("..", envFile))
+		}
+		for _, c := range candidates {
+			m, err := godotenv.Read(c)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return Config{}, fmt.Errorf("load %s: %w", c, err)
+			}
+			file = m
+			if abs, err := filepath.Abs(c); err == nil {
+				c = abs
+			}
+			EnvFileUsed = c
+			for k := range m {
+				EnvKeysFound = append(EnvKeysFound, k)
+			}
+			sort.Strings(EnvKeysFound)
+			break
 		}
 	}
-	return FromLookup(os.LookupEnv)
+	return FromLookup(func(k string) (string, bool) {
+		if v, ok := os.LookupEnv(k); ok && strings.TrimSpace(v) != "" {
+			return v, true
+		}
+		v, ok := file[k]
+		return v, ok
+	})
 }
 
 // FromLookup builds a Config from a lookup function. It is the testable core
@@ -140,19 +180,21 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	c := Config{
-		Env:                       get("APP_ENV", "development"),
-		Host:                      get("APP_HOST", "127.0.0.1"),
-		Port:                      atoi("APP_PORT", "8080"),
-		LogLevel:                  strings.ToLower(get("LOG_LEVEL", "info")),
-		DatabasePath:              get("DATABASE_PATH", "./data/microtrader.db"),
-		APIToken:                  get("API_TOKEN", ""),
-		OllamaBaseURL:             get("OLLAMA_BASE_URL", "http://localhost:11434"),
-		OllamaModel:               get("OLLAMA_MODEL", ""),
-		OllamaNumCtx:              atoi("OLLAMA_NUM_CTX", "8192"),
-		AIMinConfidence:           atof("AI_MIN_CONFIDENCE", "0.6"),
-		AITimeout:                 atoi("AI_TIMEOUT_SECONDS", "90"),
-		AlpacaAPIKey:              get("ALPACA_API_KEY", ""),
-		AlpacaSecretKey:           get("ALPACA_SECRET_KEY", ""),
+		Env:             get("APP_ENV", "development"),
+		Host:            get("APP_HOST", "127.0.0.1"),
+		Port:            atoi("APP_PORT", "8080"),
+		LogLevel:        strings.ToLower(get("LOG_LEVEL", "info")),
+		DatabasePath:    get("DATABASE_PATH", "./data/microtrader.db"),
+		APIToken:        get("API_TOKEN", ""),
+		OllamaBaseURL:   get("OLLAMA_BASE_URL", "http://localhost:11434"),
+		OllamaModel:     get("OLLAMA_MODEL", ""),
+		OllamaNumCtx:    atoi("OLLAMA_NUM_CTX", "8192"),
+		AIMinConfidence: atof("AI_MIN_CONFIDENCE", "0.6"),
+		AITimeout:       atoi("AI_TIMEOUT_SECONDS", "90"),
+		// Alpaca's own docs and SDKs name these APCA_API_KEY_ID and
+		// APCA_API_SECRET_KEY; both spellings are accepted.
+		AlpacaAPIKey:              get("ALPACA_API_KEY", get("APCA_API_KEY_ID", get("ALPACA_API_KEY_ID", ""))),
+		AlpacaSecretKey:           get("ALPACA_SECRET_KEY", get("APCA_API_SECRET_KEY", get("ALPACA_API_SECRET_KEY", ""))),
 		AlpacaDataFeed:            get("ALPACA_DATA_FEED", "iex"),
 		AlpacaDataURL:             strings.TrimRight(get("ALPACA_DATA_URL", "https://data.alpaca.markets"), "/"),
 		AlpacaTradingURL:          strings.TrimRight(get("ALPACA_TRADING_URL", "https://paper-api.alpaca.markets"), "/"),
