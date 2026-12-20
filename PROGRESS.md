@@ -85,6 +85,7 @@ Done:
 - 7.5 Dashboard Backtesting page (#/backtest): new-run form (symbols, dates, name, download history, token), live progress, runs table, selected run with KPIs, equity curve vs starting capital, exit/blocked/by-symbol breakdown, trades, assumptions + fingerprint. Screenshots in project files phase7/.
 - Tests: Vitest 14/14, Playwright 4/4 smoke (+ screenshots 12/12), typecheck + oxlint clean; `go test ./...` all pass.
 - Decision D-027 (backtest model).
+- Backtest starting capital (+ optional limit scaling) and a Starting → Ending capital summary; theme toggle; automatic local API token (GET /api/v1/auth/local-token); `make env-sync`.
 
 ## In progress
 Nothing. Next: Phase 8 prep.

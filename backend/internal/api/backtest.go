@@ -17,6 +17,8 @@ type BacktestOptions struct {
 	// CanFetch reports whether missing history can be downloaded (market
 	// data keys configured).
 	CanFetch bool
+	// DefaultCapitalCents is the configured starting capital.
+	DefaultCapitalCents int64
 }
 
 func (s *server) registerBacktest(mux *http.ServeMux) {
@@ -48,7 +50,8 @@ func (s *server) backtestList(w http.ResponseWriter, r *http.Request) {
 		syms = []string{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"current": s.o.Backtest.Manager.Current(), "runs": runs,
-		"default_symbols": syms, "can_fetch": s.o.Backtest.CanFetch})
+		"default_symbols": syms, "can_fetch": s.o.Backtest.CanFetch,
+		"default_capital_cents": s.o.Backtest.DefaultCapitalCents})
 }
 
 func (s *server) backtestStart(w http.ResponseWriter, r *http.Request) {

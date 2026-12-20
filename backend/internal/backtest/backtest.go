@@ -71,7 +71,19 @@ type Request struct {
 	Symbols []string `json:"symbols"`
 	From    string   `json:"from"` // exchange date YYYY-MM-DD, inclusive
 	To      string   `json:"to"`   // inclusive
+	// StartingCapitalCents overrides the configured starting capital (0 = default).
+	StartingCapitalCents money.Cents `json:"starting_capital_cents,omitempty"`
+	// ScaleLimits scales the dollar risk limits (exposure, position value,
+	// risk per trade, daily loss) by StartingCapital / configured capital, so
+	// a larger account trades proportionally larger.
+	ScaleLimits bool `json:"scale_limits,omitempty"`
 }
+
+// Capital limits for a backtest request.
+const (
+	MinCapital money.Cents = 100_00        // $100
+	MaxCapital money.Cents = 10_000_000_00 // $10,000,000
+)
 
 // MaxSymbols caps one run's universe.
 const MaxSymbols = 20
@@ -97,6 +109,9 @@ func (r Request) Validate() error {
 	}
 	if len(r.Symbols) > MaxSymbols {
 		return fmt.Errorf("at most %d symbols", MaxSymbols)
+	}
+	if r.StartingCapitalCents != 0 && (r.StartingCapitalCents < MinCapital || r.StartingCapitalCents > MaxCapital) {
+		return fmt.Errorf("starting capital must be between %s and %s", MinCapital, MaxCapital)
 	}
 	if len(r.Name) > 100 {
 		return errors.New("name is limited to 100 characters")
@@ -151,6 +166,8 @@ type Metrics struct {
 	BySymbol         map[string]money.Cents `json:"pnl_by_symbol_cents"`
 	Sessions         int                    `json:"sessions"`
 	HaltedDays       int                    `json:"halted_days"`
+	BuyHoldReturnPct float64                `json:"buy_hold_return_pct"` // equal-weight, no costs
+	BuyHoldPnL       money.Cents            `json:"buy_hold_pnl_cents"`
 }
 
 // Result is a complete, reproducible run record.
@@ -171,8 +188,14 @@ type Result struct {
 	Trades      []broker.Trade   `json:"trades"`
 	Equity      []EquityPoint    `json:"equity"`
 	Warnings    []string         `json:"warnings"`
-	DurationMs  int64            `json:"duration_ms"`
-	Fingerprint string           `json:"fingerprint"` // hash of inputs + data, for reproducibility checks
+	// Diagnostics explains what the scanner saw per symbol.
+	Diagnostics map[string]SymbolDiag `json:"diagnostics"`
+	// BuyHold is each stock's own move; Benchmark is an equal-weight
+	// buy-and-hold curve of the same symbols with the same capital.
+	BuyHold     map[string]BuyHold `json:"buy_hold"`
+	Benchmark   []EquityPoint      `json:"benchmark"`
+	DurationMs  int64              `json:"duration_ms"`
+	Fingerprint string             `json:"fingerprint"` // hash of inputs + data, for reproducibility checks
 }
 
 // Summary is the list view of a run.
@@ -214,6 +237,12 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 	if err != nil {
 		return Result{}, err
 	}
+	if req.StartingCapitalCents != 0 && req.StartingCapitalCents != cfg.StartingCapital {
+		if req.ScaleLimits && cfg.StartingCapital > 0 {
+			cfg.Limits = ScaleLimits(cfg.Limits, float64(req.StartingCapitalCents)/float64(cfg.StartingCapital))
+		}
+		cfg.StartingCapital = req.StartingCapitalCents
+	}
 
 	cal, err := src.StoredCalendar(ctx, from.AddDate(0, 0, -40), to.AddDate(0, 0, 1))
 	if err != nil {
@@ -249,13 +278,14 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 		"eod_exit_minutes": cfg.EODExitMinutes,
 		"stop_check":       "bid and completed bar lows since entry (exit no better than the stop)",
 		"history_sessions": cfg.HistorySessions,
+		"limits_scaled":    req.ScaleLimits && req.StartingCapitalCents != 0,
 	}
 
 	// Load bars once (history for warm-up plus the range).
 	rp := &replay{cal: cal, bars: map[string][]market.Bar{}, tf: cfg.Timeframe, tfDur: tfDur, feed: src.Feed(),
 		validation: src.ValidationConfig(), halfSpread: cfg.QuoteSpreadBps / 2 / 10000}
 	h := sha256.New()
-	fmt.Fprintf(h, "%s|%s|%v|%s|%s|%+v|%+v|%v|", req.From, req.To, req.Symbols, cfg.Timeframe, res.ParamsHash, cfg.Limits, cfg.Execution, cfg.QuoteSpreadBps)
+	fmt.Fprintf(h, "%s|%s|%v|%s|%s|%+v|%+v|%v|%d|", req.From, req.To, req.Symbols, cfg.Timeframe, res.ParamsHash, cfg.Limits, cfg.Execution, cfg.QuoteSpreadBps, cfg.StartingCapital)
 	histFrom := sessions[0].Open.AddDate(0, 0, -30)
 	for _, sym := range req.Symbols {
 		bars, err := src.StoredBars(ctx, sym, cfg.Timeframe, histFrom, sessions[len(sessions)-1].Close.Add(time.Hour))
@@ -272,7 +302,7 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 			fmt.Fprintf(h, "%s%d%.4f%.4f%.4f%.4f%d", sym, b.Start.Unix(), b.Open, b.High, b.Low, b.Close, b.Volume)
 		}
 		if inRange == 0 {
-			res.Warnings = append(res.Warnings, fmt.Sprintf("%s: no stored bars in range", sym))
+			res.Warnings = append(res.Warnings, fmt.Sprintf("%s: no price bars stored for this range; tick \"Download missing history\" (or FETCH=1)", sym))
 		}
 	}
 	res.Fingerprint = hex.EncodeToString(h.Sum(nil))[:16]
@@ -300,6 +330,7 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 	}
 
 	m := &res.Metrics
+	diag := diagnostics{}
 	m.RejectionReasons, m.ExitReasons, m.BySymbol = map[string]int{}, map[string]int{}, map[string]money.Cents{}
 	sc := scanner.New(rp, scratch, func() strategy.Strategy { return cfg.Strategy }, scanner.Config{
 		Timeframe: cfg.Timeframe, HistorySessions: cfg.HistorySessions,
@@ -310,7 +341,9 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 			out := eng.HandleSignal(ctx, sig, true, "backtest: AI not replayed")
 			if out.Status == "rejected_risk" || out.Status == "order_rejected" {
 				m.EntriesRejected++
-				m.RejectionReasons[strings.SplitN(out.Reason, ":", 2)[0]]++
+				reason := strings.SplitN(out.Reason, ":", 2)[0]
+				m.RejectionReasons[reason]++
+				diag.get(sig.Symbol).RiskBlocked[reason]++
 			}
 		},
 	})
@@ -322,7 +355,7 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 		m.Sessions++
 		for t := s.Open.Add(tfDur); !t.After(s.Close); t = t.Add(tfDur) {
 			rp.now = t.Add(time.Second)
-			sc.Run(ctx, req.Symbols)
+			diag.record(sc.Run(ctx, req.Symbols))
 			if err := eng.Tick(ctx); err != nil {
 				return Result{}, fmt.Errorf("tick %s: %w", rp.now, err)
 			}
@@ -369,11 +402,47 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 	if v.Account != nil {
 		m.Fees = v.Account.Fees
 	}
+	res.Diagnostics = diag.out()
+	for _, sym := range req.Symbols {
+		sd := res.Diagnostics[sym]
+		if sd.Skipped == nil {
+			sd = *diag.get(sym)
+		}
+		for _, b := range rp.bars[sym] {
+			if !b.Start.Before(sessions[0].Open) {
+				sd.BarsInRange++
+			}
+		}
+		res.Diagnostics[sym] = sd
+	}
+	res.BuyHold, res.Benchmark = buyAndHold(rp.bars, req.Symbols, sessions, cfg.StartingCapital)
+	if n := len(res.Benchmark); n > 0 {
+		m.BuyHoldPnL = res.Benchmark[n-1].Equity - cfg.StartingCapital
+		m.BuyHoldReturnPct = round2(float64(m.BuyHoldPnL) / float64(cfg.StartingCapital) * 100)
+	}
 	if m.Trades == 0 {
-		res.Warnings = append(res.Warnings, "no trades: the strategy found no qualifying entries in this range")
+		if m.Signals == 0 {
+			res.Warnings = append(res.Warnings, "No trades: the strategy found no qualifying entries in this range, so the account stayed in cash.")
+		} else {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("No trades: the strategy produced %d entry signals, but the risk rules blocked every one (%s), so the account stayed in cash.",
+				m.Signals, topKeys(m.RejectionReasons, 3)))
+			if m.RejectionReasons["position_size"] > 0 {
+				res.Warnings = append(res.Warnings, fmt.Sprintf("position_size: one share costs more than the %s position cap (whole shares only). Raise the starting capital with \"Scale risk limits with capital\" on, or choose cheaper stocks.",
+					cfg.Limits.MaxPositionValue))
+			}
+		}
+		res.Warnings = append(res.Warnings, explainNoTrades(res.Diagnostics, req.Symbols)...)
 	}
 	res.DurationMs = time.Since(began).Milliseconds()
 	return res, nil
+}
+
+// ScaleLimits multiplies the dollar limits by f (counts and prices are kept).
+func ScaleLimits(l risk.Limits, f float64) risk.Limits {
+	sc := func(c money.Cents) money.Cents { return money.Cents(math.Round(float64(c) * f)) }
+	l.MaxExposure, l.MaxPositionValue = sc(l.MaxExposure), sc(l.MaxPositionValue)
+	l.RiskPerTradeMin, l.RiskPerTradeMax, l.DailyLossLimit = sc(l.RiskPerTradeMin), sc(l.RiskPerTradeMax), sc(l.DailyLossLimit)
+	return l
 }
 
 func computeMetrics(m *Metrics, start, final money.Cents, trades []broker.Trade, eq []EquityPoint) {

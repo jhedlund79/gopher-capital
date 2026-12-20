@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -161,5 +162,106 @@ func TestReplayHidesIncompleteBars(t *testing.T) {
 	q, ok, _ = rp.StoredQuote(context.Background(), "AAA")
 	if ok && q.Usable {
 		t.Fatalf("stale quote should not be usable")
+	}
+}
+
+func TestRunStartingCapital(t *testing.T) {
+	ctx := context.Background()
+	src := newFakeSource("AAA", "BBB")
+	base := Request{Symbols: []string{"AAA", "BBB"}, From: "2026-11-16", To: "2026-12-11"}
+	plain, err := Run(ctx, src, scratch, testConfig(t), base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixed := base
+	fixed.StartingCapitalCents = 1_000_000 // $10,000, same dollar limits
+	a, err := Run(ctx, src, scratch, testConfig(t), fixed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Metrics.StartingCapital != 1_000_000 || a.Metrics.FinalEquity != 1_000_000+a.Metrics.NetPnL {
+		t.Fatalf("capital not applied: %+v", a.Metrics)
+	}
+	if a.Metrics.NetPnL != plain.Metrics.NetPnL {
+		t.Fatalf("unscaled limits should trade the same: %d vs %d", a.Metrics.NetPnL, plain.Metrics.NetPnL)
+	}
+	scaled := fixed
+	scaled.ScaleLimits = true
+	b, err := Run(ctx, src, scratch, testConfig(t), scaled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Limits.MaxExposure != 10*risk.DefaultLimits().MaxExposure || b.Limits.MaxOpenPositions != risk.DefaultLimits().MaxOpenPositions {
+		t.Fatalf("limits not scaled: %+v", b.Limits)
+	}
+	if b.Metrics.NetPnL <= a.Metrics.NetPnL || b.Fingerprint == a.Fingerprint {
+		t.Fatalf("scaled run should trade larger: %d vs %d", b.Metrics.NetPnL, a.Metrics.NetPnL)
+	}
+	bad := base
+	bad.StartingCapitalCents = 50
+	if _, err := Run(ctx, src, scratch, testConfig(t), bad); err == nil {
+		t.Fatal("expected capital validation error")
+	}
+}
+
+func TestRunExplainsNoTradesAndBuyHold(t *testing.T) {
+	ctx := context.Background()
+	src := newFakeSource("AAA")
+	// Make the stock drift steadily down with flat volume: no entries.
+	for i := range src.bars["AAA"] {
+		b := &src.bars["AAA"][i]
+		p := 50 * (1 - float64(i)*0.00005)
+		b.Open, b.Close, b.High, b.Low, b.VWAP, b.Volume = p, p*0.99995, p*1.0003, p*0.9997, p, 10000
+	}
+	res, err := Run(ctx, src, scratch, testConfig(t), Request{Symbols: []string{"AAA", "ZZZ"}, From: "2026-11-16", To: "2026-12-11"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Metrics.Trades != 0 || res.Metrics.NetPnL != 0 {
+		t.Fatalf("expected no trades: %+v", res.Metrics)
+	}
+	d := res.Diagnostics["AAA"]
+	if d.BarsInRange == 0 || d.Scans == 0 || d.Evaluated == 0 || len(d.FailedChecks) == 0 {
+		t.Fatalf("diagnostics: %+v", d)
+	}
+	bh := res.BuyHold["AAA"]
+	if bh.ReturnPct >= 0 || res.Metrics.BuyHoldReturnPct >= 0 || len(res.Benchmark) != res.Metrics.Sessions {
+		t.Fatalf("buy and hold: %+v %v", bh, res.Metrics.BuyHoldReturnPct)
+	}
+	joined := strings.Join(res.Warnings, "\n")
+	for _, want := range []string{"No trades", "AAA: no bar met every entry rule", "ZZZ: no price bars"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("warnings missing %q:\n%s", want, joined)
+		}
+	}
+	t.Log(joined)
+}
+
+func TestRunExplainsExpensiveShares(t *testing.T) {
+	ctx := context.Background()
+	src := newFakeSource("AAA")
+	for i := range src.bars["AAA"] { // same shape, but $300+ a share
+		b := &src.bars["AAA"][i]
+		b.Open, b.High, b.Low, b.Close, b.VWAP = b.Open*15, b.High*15, b.Low*15, b.Close*15, b.VWAP*15
+	}
+	res, err := Run(ctx, src, scratch, testConfig(t), Request{Symbols: []string{"AAA"}, From: "2026-11-16", To: "2026-12-11"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Metrics.Trades != 0 || res.Metrics.Signals == 0 || res.Metrics.RejectionReasons["position_size"] == 0 {
+		t.Fatalf("expected blocked signals: %+v", res.Metrics)
+	}
+	joined := strings.Join(res.Warnings, "\n")
+	if !strings.Contains(joined, "blocked every one") || !strings.Contains(joined, "one share costs more") || strings.Contains(joined, "found no qualifying") {
+		t.Fatalf("warnings:\n%s", joined)
+	}
+	// With $10,000 and scaled limits the cap is $2,500, so it can trade.
+	res, err = Run(ctx, src, scratch, testConfig(t), Request{Symbols: []string{"AAA"}, From: "2026-11-16", To: "2026-12-11",
+		StartingCapitalCents: 1_000_000, ScaleLimits: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Metrics.Trades == 0 {
+		t.Fatalf("scaled run should trade: %+v", res.Metrics)
 	}
 }

@@ -99,16 +99,23 @@ export function backtestResult() {
       starting_capital: 100000, eod_exit_minutes: 10, stop_check: 'bid and completed bar lows since entry (exit no better than the stop)',
       history_sessions: 12,
     },
-    metrics, trades, equity, warnings: [], duration_ms: 8421, fingerprint: 'a41c9be2d0f37718',
+    metrics: { ...metrics, buy_hold_return_pct: 2.41, buy_hold_pnl_cents: 2410 }, trades, equity, warnings: [], duration_ms: 8421,
+    fingerprint: 'a41c9be2d0f37718',
+    benchmark: equity.filter((_, i) => i % 13 === 12).map((p, i) => ({ time: p.time, equity_cents: 100000 + Math.round(Math.sin(i / 3) * 900 + i * 120) })),
+    buy_hold: Object.fromEntries(syms.map((s, i) => [s, { first_open: 100 + i * 50, last_close: 100 + i * 50 + (i - 2) * 3, return_pct: +((((i - 2) * 3) / (100 + i * 50)) * 100).toFixed(2) }])),
+    diagnostics: Object.fromEntries(syms.map((s, i) => [s, { bars_in_range: 1560 - i * 12, scans: 1560, evaluated: 1480 - i * 40,
+      entry_signals: 3 + i * 2, skipped: { 'stale data (gap in bars)': 40 + i * 40, 'not enough history': 40 },
+      failed_checks: { relative_volume: 900 - i * 30, rsi_band: 700 + i * 20, momentum: 650, trend: 500 } }])),
   }
 }
 
 export function backtestList() {
   const r = backtestResult()
-  const older = { ...r.metrics, net_pnl_cents: -412, return_pct: -0.41, trades: 9, win_rate: 0.33, max_drawdown_cents: 903 }
+  const older = { ...r.metrics, net_pnl_cents: -412, final_equity_cents: 99588, return_pct: -0.41, trades: 9, win_rate: 0.33, max_drawdown_cents: 903 }
   return {
     current: null,
     can_fetch: true,
+    default_capital_cents: 100000,
     default_symbols: ['SPY', 'QQQ', 'IWM', 'AAPL', 'MSFT', 'NVDA', 'AMZN', 'META', 'GOOGL', 'AMD', 'TSLA'],
     runs: [
       { id: r.id, name: r.name, created_at: r.created_at, from: r.request.from, to: r.request.to, symbols: r.request.symbols,

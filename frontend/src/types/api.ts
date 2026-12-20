@@ -318,6 +318,8 @@ export interface BacktestRequest {
   symbols: string[]
   from: string // YYYY-MM-DD (exchange date)
   to: string
+  starting_capital_cents?: number
+  scale_limits?: boolean
 }
 
 export interface BacktestMetrics {
@@ -343,6 +345,18 @@ export interface BacktestMetrics {
   pnl_by_symbol_cents: Record<string, number>
   sessions: number
   halted_days: number
+  buy_hold_return_pct?: number
+  buy_hold_pnl_cents?: number
+}
+
+export interface SymbolDiag {
+  bars_in_range: number
+  scans: number
+  evaluated: number
+  entry_signals: number
+  skipped: Record<string, number>
+  failed_checks: Record<string, number>
+  risk_blocked?: Record<string, number>
 }
 
 export interface BacktestSummary {
@@ -373,6 +387,7 @@ export interface BacktestList {
   runs: BacktestSummary[]
   default_symbols: string[]
   can_fetch: boolean
+  default_capital_cents: number
 }
 
 export interface BacktestResult {
@@ -392,6 +407,9 @@ export interface BacktestResult {
   warnings: string[]
   duration_ms: number
   fingerprint: string
+  diagnostics?: Record<string, SymbolDiag>
+  buy_hold?: Record<string, { first_open: number; last_close: number; return_pct: number }>
+  benchmark?: { time: string; equity_cents: number }[]
 }
 
 // --- Product features: performance, journal, activity, reports, settings ---

@@ -84,6 +84,13 @@ func run(ctx context.Context, w io.Writer, envFile, from, to, symbols, name stri
 	fmt.Fprintf(w, "  Max drawdown %s (%.2f%%)   fees %s\n", m.MaxDrawdown, m.MaxDrawdownPct, m.Fees)
 	fmt.Fprintf(w, "  Entry signals %d   rejected by risk %d %v\n", m.Signals, m.EntriesRejected, m.RejectionReasons)
 	fmt.Fprintf(w, "  Exits        %v\n", m.ExitReasons)
+	fmt.Fprintf(w, "  Buy & hold   %s (%+.2f%%) for the same symbols, equal weight, no costs\n", m.BuyHoldPnL, m.BuyHoldReturnPct)
+	fmt.Fprintln(w, "\n  Symbol  move      bars   scans  usable  entry signals  blocked by risk / skipped / most-failed entry rules")
+	for _, sym := range req.Symbols {
+		d, bh := res.Diagnostics[sym], res.BuyHold[sym]
+		fmt.Fprintf(w, "  %-6s  %+7.2f%%  %5d  %6d  %6d  %13d  %v / %v / %v\n", sym, bh.ReturnPct, d.BarsInRange, d.Scans, d.Evaluated,
+			d.EntrySignals, d.RiskBlocked, d.Skipped, d.FailedChecks)
+	}
 	for _, warn := range res.Warnings {
 		fmt.Fprintf(w, "  Warning: %s\n", warn)
 	}

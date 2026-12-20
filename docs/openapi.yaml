@@ -335,6 +335,8 @@ components:
         from: { type: string, format: date, description: First exchange date (inclusive) }
         to: { type: string, format: date, description: Last exchange date (inclusive); range at most ~13 months }
         fetch: { type: boolean, description: Download the calendar and bars from Alpaca first (read-only; needs keys) }
+        starting_capital_cents: { type: integer, minimum: 10000, maximum: 1000000000, description: Overrides the configured starting capital }
+        scale_limits: { type: boolean, description: Scale the dollar risk limits by starting capital / configured capital }
     BacktestMetrics:
       type: object
       description: Money fields are integer cents.
@@ -717,6 +719,7 @@ paths:
                   runs: { type: array, items: { $ref: "#/components/schemas/BacktestSummary" } }
                   default_symbols: { type: array, items: { type: string } }
                   can_fetch: { type: boolean }
+                  default_capital_cents: { type: integer }
     post:
       summary: Start a backtest in the background (one at a time). AI is not replayed.
       operationId: startBacktest
