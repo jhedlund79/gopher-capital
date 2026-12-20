@@ -3,7 +3,8 @@
 _Last updated: 2026-12-20_
 
 ## Current phase
-Phase 1 — Foundation: **complete, awaiting Jason's review** (pushed to GitHub branch `claude/project-thread-u7m99b`; no PR yet, per Jason).
+Phase 2 — Market Data: **in progress** (started 2026-12-20; Jason approved starting it).
+Phase 1 — Foundation: complete (pushed to GitHub branch `claude/project-thread-u7m99b`; no PR yet, per Jason).
 
 ## Completed
 - 1.1 Handoff docs: CLAUDE.md, PROJECT.md (plan v1.1 verbatim), ROADMAP.md, PROGRESS.md, DECISIONS.md, NEXT_SESSION.md.
@@ -14,8 +15,15 @@ Phase 1 — Foundation: **complete, awaiting Jason's review** (pushed to GitHub 
 - 1.6 `docker-compose.yml` (backend + frontend/nginx, 127.0.0.1 ports, named volume, Ollama via host.docker.internal), Dockerfiles, Makefile, README dev instructions.
 - 1.7 Verification (see below).
 
+## Phase 2 progress
+Done:
+- 2.0 Checked Alpaca docs (2026-12-20): bars `GET data.alpaca.markets/v2/stocks/bars` (default feed is sip → always send `feed=iex`; limit ≤10000 total, paginate on next_page_token); latest quotes `/v2/stocks/quotes/latest`; assets `paper-api/v2/assets/{symbol}`; calendar `paper-api/v3/calendar/XNYS` (v2/calendar marked legacy, used as fallback). Free plan: IEX only, 200 historical calls/min.
+- 2.1 Migration 000002: symbols, market_bars, market_quotes, market_calendar, market_calendar_coverage.
+- 2.2 `internal/market`: types, read-only `Provider` interface, `Calendar` (open/closed, holidays, early closes, next/previous session, expected bar starts), validation (bar sanity, forming bars, gaps/coverage, staleness, quote crossed/stale). Tests pass.
+- 2.3 `internal/market/alpaca`: GET-only client with rate limiter (180/min), retries on 429/5xx, pagination, error mapping (401/403/404), v3→v2 calendar fallback. Tests against hand-made fixtures that follow the documented schemas, plus a test asserting only GET requests and no order/position paths.
+
 ## In progress
-Nothing.
+- 2.4 sqlc queries + storage for market data, then `market.Service` (sync calendar/symbols/bars/quotes with caching).
 
 ## Remaining
 Phase 1: only Jason's confirmation of defaults D-001…D-005 and merging the branch into main when Jason is ready.
@@ -38,4 +46,4 @@ CLAUDE.md, PROJECT.md, ROADMAP.md, PROGRESS.md, DECISIONS.md, NEXT_SESSION.md, R
 - Docker Compose: both images build, backend container healthy, dashboard on 127.0.0.1:3000, `/api` proxied through nginx, token guard works.
 
 ## Exact next task
-Phase 2.1: add sqlc (config + queries for existing tables), then create the `internal/market` package with a `MarketDataProvider` interface and an Alpaca client that fetches 5-minute bars for one symbol (IEX feed), with tests using a recorded HTTP fixture. Needs Jason's Alpaca API keys in `.env` for a live check.
+2.4: add `backend/sqlc.yaml` + `internal/storage/queries/market.sql`, generate into `internal/storage/sqlcdb`, then write `internal/market/service.go` (SyncCalendar, SyncSymbols, SyncBars with incremental caching, LatestQuotes) with tests on a temp SQLite DB.

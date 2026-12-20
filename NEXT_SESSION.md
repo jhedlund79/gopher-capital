@@ -1,12 +1,14 @@
 # NEXT_SESSION
 
-**Phase:** 1 complete (awaiting Jason's review); Phase 2 not started.
-**State:** pushed to branch `claude/project-thread-u7m99b` (no PR yet, Jason chose branch only). Backend + frontend + Docker Compose all run and tests pass. See PROGRESS.md for verification details.
-**Next exact task:** Phase 2.1 — wire sqlc for existing tables, then `internal/market` with a `MarketDataProvider` interface and an Alpaca 5-minute-bar client (IEX feed) tested against a recorded fixture.
-**Before starting Phase 2:** confirm Jason has answered D-001…D-005 in DECISIONS.md; ask for Alpaca keys (go in `.env`, never committed); verify current Alpaca data API docs and free-tier limits by web search.
+**Phase:** 2 — Market Data, in progress. Phase 1 complete (branch pushed, no PR, per Jason).
+**Done in Phase 2:** migration 000002, `internal/market` (types, calendar, validation), `internal/market/alpaca` (read-only client). See PROGRESS.md.
+**Next exact task:** 2.4 — sqlc config + market queries → generated `internal/storage/sqlcdb`; then `internal/market/service.go` (sync + cache) with temp-DB tests.
+**Then:** 2.5 config (ALPACA_* URLs, MARKET_SYMBOLS) + wiring in app → 2.6 GET /api/v1/market/status, /market/bars (+ POST /market/sync, token) → 2.7 `cmd/marketcheck` + `make market-check` for Jason to verify against real Alpaca → docs/openapi → push only after asking Jason.
+**Jason's Alpaca paper keys are in `.env` on his Mac only.** Never ask for them in chat; test with fixtures here.
 **Watch out for:**
-- Run the server from the repo root (`make run-backend`) so `.env` and `./data/` resolve there.
-- Docker uses the `microtrader-data` volume, not `./data/`.
-- Node 26 has no Corepack; install pnpm with npm.
+- Alpaca bars default to feed=sip, which the free plan rejects: always send feed=iex.
+- IEX bars are often missing for quiet minutes; gaps are warnings, not errors.
+- sqlc is installed with `go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1` (needs cgo); generated code is committed so it's only needed to regenerate.
+- Run the server from the repo root (`make run-backend`). Docker uses the `microtrader-data` volume.
 
 Resume: read CLAUDE.md and this file, run `git status` / `git log`, then do the next exact task.

@@ -5,7 +5,7 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done. Full detail per pha
 | # | Phase | Status | Depends on | Acceptance criteria |
 |---|---|---|---|---|
 | 1 | Foundation | ✅ (awaiting review) | — | App starts locally, connects to SQLite, serves `/api/v1/health`, has documented dev instructions |
-| 2 | Market Data (Alpaca) | ⬜ | 1 | Reliably retrieves and stores market data; detects stale/incomplete data |
+| 2 | Market Data (Alpaca) | 🟨 | 1 | Reliably retrieves and stores market data; detects stale/incomplete data |
 | 3 | Strategy and Scanner | ⬜ | 2 | Scanner generates repeatable, testable signals without AI |
 | 4 | Local AI (Ollama) | ⬜ | 3 | Local model analyzes candidates; validated structured recommendations; no cloud inference |
 | 5 | Risk and Simulation Engine | ⬜ | 3, 4 | Autonomous complete simulated cycle on $1,000; all risk limits enforced; restart-safe |
@@ -25,3 +25,15 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done. Full detail per pha
 | 1.5 React + TS + Tailwind frontend showing health | ✅ |
 | 1.6 Docker Compose, Makefile, README dev instructions | ✅ |
 | 1.7 Tests green (Go + Vitest), end-to-end local verification | ✅ |
+
+## Phase 2 milestones
+
+| Milestone | Status |
+|---|---|
+| 2.1 Market data migration | ✅ |
+| 2.2 Market types, calendar, validation | ✅ |
+| 2.3 Read-only Alpaca client | ✅ |
+| 2.4 sqlc + market data storage + sync/cache service | 🟨 |
+| 2.5 Config + app wiring | ⬜ |
+| 2.6 Market API endpoints | ⬜ |
+| 2.7 `make market-check` real-API verification command | ⬜ |

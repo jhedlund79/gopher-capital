@@ -43,3 +43,15 @@ Architecture decision log. Newest last. Entries marked **[DEFAULT — confirm wi
 
 ## D-013 Frontend linting with oxlint — 2026-12-20
 - The current Vite template ships oxlint instead of ESLint; kept as-is (fast, zero config).
+
+## D-014 Market data prices stored as float64 / REAL — 2026-12-20
+- Bars and quotes are observations used by indicators, which are floating-point anyway. The no-float rule in CLAUDE.md applies to accounting (cash, fills, P&L); Phase 5 converts prices to fixed-point at the simulated-broker boundary.
+
+## D-015 Alpaca endpoints and feed — 2026-12-20
+- Bars and quotes from `data.alpaca.markets` with `feed=iex` sent explicitly (API default is sip, rejected on the free plan). `adjustment=raw` for intraday work.
+- Assets and the market calendar come from the **paper** trading host (`paper-api.alpaca.markets`), `GET` only. Calendar uses `/v3/calendar/XNYS`, falling back to `/v2/calendar` (marked legacy in the docs) on 404.
+- Client-side limit of 180 requests/min (free plan allows 200), retries on 429/5xx with backoff honoring `X-RateLimit-Reset`.
+- The client has no method that can send anything but GET; a test enforces it.
+
+## D-016 Calendar coverage table — 2026-12-20
+- `market_calendar_coverage` records which date ranges were fetched, so "no session on this date" (holiday) is distinguishable from "never fetched" (unknown → treat market as closed and refuse to trade).

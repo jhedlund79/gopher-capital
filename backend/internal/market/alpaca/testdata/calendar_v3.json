@@ -1,0 +1,5 @@
+{"market":{"acronym":"NYSE","mic":"XNYS","name":"New York Stock Exchange","timezone":"America/New_York"},
+ "calendar":[
+  {"date":"2026-11-25","core_start":"2026-11-25T09:30:00-05:00","core_end":"2026-11-25T16:00:00-05:00","pre_start":"2026-11-25T04:00:00-05:00","post_end":"2026-11-25T20:00:00-05:00","settlement_date":"2026-11-27"},
+  {"date":"2026-11-27","core_start":"2026-11-27T09:30:00-05:00","core_end":"2026-11-27T13:00:00-05:00","settlement_date":"2026-11-30"}
+ ]}
