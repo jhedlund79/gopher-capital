@@ -109,6 +109,7 @@ export function AppShell({ route, children }: { route: string; children: ReactNo
                             <span>{r.title}</span>
                           </a>
                         </SidebarMenuButton>
+                        {r.path === '/autopilot' && <AutopilotChip />}
                       </SidebarMenuItem>
                     ))}
                 </SidebarMenu>
@@ -129,7 +130,6 @@ export function AppShell({ route, children }: { route: string; children: ReactNo
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <h1 className="shrink-0 text-sm font-semibold whitespace-nowrap">{current.title}</h1>
             <ModeBadge />
-            <AutopilotChip />
           </div>
           <CommandPalette />
           <LiveIndicator />

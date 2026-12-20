@@ -7,6 +7,7 @@ import { StrategyBadge } from '@/components/StrategyBadge'
 import { Empty, Kpi, Pnl } from '@/components/sim'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
+import { SidebarMenuBadge } from '@/components/ui/sidebar'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -29,7 +30,6 @@ import { usePolling } from '@/hooks/usePolling'
 import { chartColors } from '@/lib/chartTheme'
 import { ago, exchangeTime, human, usd } from '@/lib/format'
 import { rememberManualToken, tokenOf, useApiToken, type TokenState } from '@/lib/token'
-import { cn } from '@/lib/utils'
 import {
   cancelAutopilot,
   getAutopilot,
@@ -167,7 +167,11 @@ function ChangeTrace({ ch }: { ch: AutopilotChange }) {
     <Trace>
       <TraceLine>
         <TraceIcon><FileText /></TraceIcon>
-        <TraceTitle>Proposed by {ch.source}{ch.candidate.model ? ` (${ch.candidate.model})` : ''}</TraceTitle>
+        <TraceTitle>
+          {ch.action === 'rollback' || ch.action === 'revert'
+            ? `Undid change #${ch.related_id ?? '?'} (${ch.action === 'rollback' ? 'automatic' : 'by hand'}), first proposed by ${ch.candidate.source}`
+            : `Proposed by ${ch.candidate.source}${ch.candidate.model ? ` (${ch.candidate.model})` : ''}`}
+        </TraceTitle>
       </TraceLine>
       {ch.candidate.rationale ? (
         <TraceCollapsible>
@@ -569,15 +573,15 @@ function useRecentAutopilotChange(): AutopilotChange | undefined {
   return st.kind === 'ready' ? st.data.recent : undefined
 }
 
+/** Sidebar badge on the Autopilot item after a recent automatic change. */
 export function AutopilotChip() {
   const ch = useRecentAutopilotChange()
   if (!ch) return null
   return (
-    <a href="#/autopilot" className="hidden md:inline-flex" title={ch.explanation}>
-      <Badge variant="outline" className={cn('gap-1 font-normal')}>
-        <WandSparkles /> Autopilot {ch.action === 'rollback' ? 'rolled back' : 'tuned'} {ch.strategy_id} · {ago(ch.created_at)}
-      </Badge>
-    </a>
+    <SidebarMenuBadge title={`Autopilot ${ch.action === 'rollback' ? 'rolled back' : 'changed'} ${ch.strategy_id} ${ago(ch.created_at)}`}
+      className="bg-sidebar-accent text-[10px] font-normal" data-testid="autopilot-chip">
+      {ch.action === 'rollback' ? 'rolled back' : 'new'}
+    </SidebarMenuBadge>
   )
 }
 
