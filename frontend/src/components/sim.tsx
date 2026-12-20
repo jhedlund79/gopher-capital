@@ -25,7 +25,7 @@ export function Empty({ children }: { children: ReactNode }) {
   return <div className="text-muted-foreground flex min-h-20 items-center justify-center text-sm">{children}</div>
 }
 
-function Kpi({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
+export function Kpi({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
   return (
     <Card className="gap-1 py-4">
       <CardContent className="space-y-1 px-4">

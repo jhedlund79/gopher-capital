@@ -1,3 +1,5 @@
+import type { Trade } from '@/types/api'
+
 // Shared API fixtures for component tests and the Playwright mock backend.
 export const simView = {
   session: {
@@ -45,3 +47,74 @@ export const events = [
   { id: 1, occurred_at: '2026-12-21T16:00:00Z', kind: 'entry_rejected', symbol: 'TSLA', blocking: true,
     message: 'ai_gate: AI recommends HOLD (0.55)' },
 ]
+
+/** A deterministic, realistic-looking backtest result (no randomness). */
+export function backtestResult() {
+  const syms = ['SPY', 'QQQ', 'AAPL', 'NVDA', 'MSFT']
+  const reasons = ['target', 'strategy_exit', 'stop', 'end_of_day', 'strategy_exit', 'stop', 'target']
+  const trades: Trade[] = []
+  const equity: { time: string; equity_cents: number }[] = []
+  let eq = 100000
+  const day0 = Date.parse('2026-11-02T14:30:00Z')
+  let id = 1
+  for (let d = 0; d < 20; d++) {
+    const open = day0 + (d + 2 * Math.floor(d / 5)) * 86_400_000
+    for (let k = 0; k < 13; k++) {
+      eq += Math.round(Math.sin((d * 13 + k) / 7) * 35 + Math.cos(k / 2) * 12 + 4)
+      equity.push({ time: new Date(open + k * 1_800_000).toISOString(), equity_cents: eq })
+    }
+    if (d % 3 !== 2) {
+      const reason = reasons[(d * 5 + id) % reasons.length]
+      const pnl = reason === 'stop' ? -310 - ((d * 37) % 120) : reason === 'target' ? 520 + ((d * 53) % 140) : ((d * 97) % 400) - 150
+      const entry = 100 + ((d * 31) % 300) + 0.37
+      trades.push({ id, symbol: syms[(d * 3 + id) % syms.length], qty: 1 + (d % 2), entry_price: entry, exit_price: +(entry + pnl / 100).toFixed(2),
+        fees_cents: 1, net_pnl_cents: pnl, exit_reason: reason,
+        closed_at: new Date(open + 9_000_000 + (d % 4) * 1_800_000).toISOString() })
+      id++
+    }
+  }
+  const net = trades.reduce((s, t) => s + t.net_pnl_cents, 0)
+  const wins = trades.filter((t) => t.net_pnl_cents > 0)
+  const losses = trades.filter((t) => t.net_pnl_cents <= 0)
+  const gw = wins.reduce((s, t) => s + t.net_pnl_cents, 0)
+  const gl = -losses.reduce((s, t) => s + t.net_pnl_cents, 0)
+  const by = (f: (t: Trade) => string, v: (t: Trade) => number) =>
+    trades.reduce<Record<string, number>>((m, t) => ((m[f(t)] = (m[f(t)] ?? 0) + v(t)), m), {})
+  const metrics = {
+    starting_capital_cents: 100000, final_equity_cents: 100000 + net, net_pnl_cents: net, return_pct: net / 1000,
+    trades: trades.length, wins: wins.length, losses: losses.length, win_rate: wins.length / trades.length,
+    avg_win_cents: Math.round(gw / wins.length), avg_loss_cents: -Math.round(gl / losses.length), profit_factor: +(gw / gl).toFixed(2),
+    expectancy_cents: Math.round(net / trades.length), max_drawdown_cents: 1184, max_drawdown_pct: 1.17, fees_cents: trades.length,
+    signals: 41, entries_rejected: 15, rejection_reasons: { max_trades_per_day: 9, max_open_positions: 4, no_duplicate: 2 },
+    exit_reasons: by((t) => t.exit_reason, () => 1), pnl_by_symbol_cents: by((t) => t.symbol, (t) => t.net_pnl_cents),
+    sessions: 20, halted_days: 0,
+  }
+  const request = { name: 'November, default params', symbols: syms, from: '2026-11-02', to: '2026-11-27' }
+  return {
+    id: 'bt_4f2a9c1d7e03', name: request.name, created_at: '2026-12-20T17:55:00Z', request, timeframe: '5Min', feed: 'iex',
+    strategy_id: 'momentum', strategy_version: 1, params_hash: '9c1d7e034f2a', params: {}, limits: {},
+    assumptions: {
+      quote_model: 'bid/ask = last completed bar close ± 5.0 bps half spread; decisions at bar close', slippage_bps: 5, sell_fee_bps: 0.3,
+      commission_cents: 0, partial_fills: false, ai: 'not replayed: entries decided by strategy and risk rules only',
+      starting_capital: 100000, eod_exit_minutes: 10, stop_check: 'bid and completed bar lows since entry (exit no better than the stop)',
+      history_sessions: 12,
+    },
+    metrics, trades, equity, warnings: [], duration_ms: 8421, fingerprint: 'a41c9be2d0f37718',
+  }
+}
+
+export function backtestList() {
+  const r = backtestResult()
+  const older = { ...r.metrics, net_pnl_cents: -412, return_pct: -0.41, trades: 9, win_rate: 0.33, max_drawdown_cents: 903 }
+  return {
+    current: null,
+    can_fetch: true,
+    default_symbols: ['SPY', 'QQQ', 'IWM', 'AAPL', 'MSFT', 'NVDA', 'AMZN', 'META', 'GOOGL', 'AMD', 'TSLA'],
+    runs: [
+      { id: r.id, name: r.name, created_at: r.created_at, from: r.request.from, to: r.request.to, symbols: r.request.symbols,
+        params_hash: r.params_hash, metrics: r.metrics },
+      { id: 'bt_0b7713aa9e41', name: '', created_at: '2026-12-20T16:20:00Z', from: '2026-10-01', to: '2026-10-31', symbols: ['SPY', 'QQQ'],
+        params_hash: r.params_hash, metrics: older },
+    ],
+  }
+}

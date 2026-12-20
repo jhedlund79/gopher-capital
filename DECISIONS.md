@@ -105,3 +105,9 @@ Architecture decision log. Newest last. Entries marked **[DEFAULT — confirm wi
 - Daily loss shutdown: when equity − start-of-day equity ≤ −$10 (realized + unrealized), the day is halted (persisted), working entry orders are canceled and **all positions are closed at market** (`daily_loss`). No new entries until the next exchange date.
 - Pause: no new entries, positions still managed. Emergency stop: pause + cancel all orders + close all positions. Stop/abort requires a flat book. At the 30-day end: no new entries, close positions, then mark completed.
 - Restart: the active session resumes; stale entry orders are canceled; cash and positions are replayed from fills and a mismatch pauses the session (resume refuses until it reconciles).
+
+## D-027 Backtest model — 2026-12-20
+- A backtest replays stored bars through the **same** scanner, strategy, risk engine and simulated broker as the forward simulation, on a throwaway SQLite database, with a simulated clock that steps to each bar end + 1 s. Only completed bars are visible (no look-ahead).
+- Historical quotes are not available on IEX, so the quote is the last completed bar close ± half of an assumed 10 bps spread; it is unusable if the last bar is more than two bars old (no trading through gaps). Slippage, fees, the $5 risk cap, exposure, daily-loss and end-of-day rules are the live settings.
+- The local AI is **not** replayed (it would take hours and is not deterministic); backtests measure the deterministic strategy + risk rules. Partial fills are off (no displayed size).
+- Each run stores its request, strategy params hash, limits, assumptions and a fingerprint (hash of inputs + every bar); same inputs give the same result. One run at a time in the background; history can be downloaded first (read-only Alpaca calls).

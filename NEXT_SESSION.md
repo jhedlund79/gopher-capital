@@ -1,8 +1,8 @@
 # NEXT_SESSION
 
-**Phase:** 7 — Backtesting. Backend done (internal/backtest, storage backtest_runs, API /api/v1/backtests, `make backtest`). Phases 1–6 complete; branch `claude/project-thread-u7m99b` pushed, no PR (ask before PRs/merges to main, real-money trading, or deleting data).
-**Next exact task:** 7.5 — frontend Backtesting page (route /backtest): form (symbols, from/to, "Download missing history" when can_fetch), job progress polling GET /backtests `current`, runs table, selected run: KPI metrics, equity curve, trades table, assumptions + warnings. Add mock to e2e/mockApi.ts, Vitest + screenshot check.
-**Then:** D-027 (backtest assumptions) in DECISIONS.md, ROADMAP Phase 7 ✅, push. Then Phase 8 prep.
+**Phase:** 8 — 30-day simulation run (next). Phases 1–7 complete; branch `claude/project-thread-u7m99b` pushed, no PR (ask before PRs/merges to main, real-money trading, or deleting data).
+**Next exact task:** Phase 8 prep per ROADMAP.md (read the Phase 8 row first). The real run needs Jason's Mac (server kept running, Ollama up, market polling on). Ask him before starting the 30-day session.
+**Backtesting (done):** dashboard #/backtest or `make backtest FROM= TO= SYMBOLS= FETCH=1`. Results in table backtest_runs. AI not replayed (D-027). A 20-session, 2-symbol run takes ~4.5 s here (scanner re-evaluates history every bar; optimise if long runs feel slow).
 **Waiting on Jason:** nothing for Phases 6–7. Both real checks passed on his iMac 2026-12-20 (Alpaca market data; Ollama `qwen3.8:27b`, AI_MODE=gate). Phase 8 (30-day run) will need him to keep the server running on his Mac.
 **Standing goals:** monochrome shadcn/ui UI (D-019). Long-term real-money autonomy (D-018) is NOT to be built; the Broker interface must let a paper/live broker slot in later behind the risk engine.
 **Watch out for:**

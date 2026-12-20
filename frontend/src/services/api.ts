@@ -1,6 +1,10 @@
 import type {
   AIStatus,
   Analysis,
+  BacktestJob,
+  BacktestList,
+  BacktestRequest,
+  BacktestResult,
   Bar,
   Fill,
   Order,
@@ -64,6 +68,33 @@ export const getSymbolSignals = (symbol: string, signal?: AbortSignal) =>
   getJSON<{ signals: Signal[] }>(`/signals?symbol=${encodeURIComponent(symbol)}&limit=200`, signal)
 
 export type SimAction = 'start' | 'pause' | 'resume' | 'emergency-stop' | 'stop'
+
+async function postJSON<T>(path: string, token: string, body: unknown): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    let detail = ''
+    try {
+      detail = ((await res.json()) as { error?: string }).error ?? ''
+    } catch {
+      /* not JSON */
+    }
+    throw new Error(detail || `HTTP ${res.status}`)
+  }
+  return (await res.json()) as T
+}
+
+export const getBacktests = (signal?: AbortSignal) => getJSON<BacktestList>('/backtests', signal)
+
+export const getBacktest = (id: string, signal?: AbortSignal) =>
+  getJSON<BacktestResult>(`/backtests/${encodeURIComponent(id)}`, signal)
+
+/** Starts a background backtest. The API token is required. */
+export const startBacktest = (req: BacktestRequest & { fetch: boolean }, token: string) =>
+  postJSON<BacktestJob>('/backtests', token, req)
 
 /** Sends a simulation control request. The API token is required. */
 export async function controlSimulation(action: SimAction, token: string, reason = 'dashboard'): Promise<void> {

@@ -309,3 +309,84 @@ export interface Bar {
   close: number
   volume: number
 }
+
+export interface BacktestRequest {
+  name?: string
+  symbols: string[]
+  from: string // YYYY-MM-DD (exchange date)
+  to: string
+}
+
+export interface BacktestMetrics {
+  starting_capital_cents: number
+  final_equity_cents: number
+  net_pnl_cents: number
+  return_pct: number
+  trades: number
+  wins: number
+  losses: number
+  win_rate: number // 0..1
+  avg_win_cents: number
+  avg_loss_cents: number
+  profit_factor: number
+  expectancy_cents: number
+  max_drawdown_cents: number
+  max_drawdown_pct: number
+  fees_cents: number
+  signals: number
+  entries_rejected: number
+  rejection_reasons: Record<string, number>
+  exit_reasons: Record<string, number>
+  pnl_by_symbol_cents: Record<string, number>
+  sessions: number
+  halted_days: number
+}
+
+export interface BacktestSummary {
+  id: string
+  name: string
+  created_at: string
+  from: string
+  to: string
+  symbols: string[]
+  params_hash: string
+  metrics: BacktestMetrics
+}
+
+export interface BacktestJob {
+  id: string
+  status: 'preparing' | 'running' | 'done' | 'failed'
+  request: BacktestRequest
+  started_at: string
+  finished_at?: string
+  sessions_done: number
+  sessions_total: number
+  error?: string
+  summary?: BacktestSummary
+}
+
+export interface BacktestList {
+  current: BacktestJob | null
+  runs: BacktestSummary[]
+  default_symbols: string[]
+  can_fetch: boolean
+}
+
+export interface BacktestResult {
+  id: string
+  name: string
+  created_at: string
+  request: BacktestRequest
+  timeframe: string
+  feed: string
+  strategy_id: string
+  strategy_version: number
+  params_hash: string
+  assumptions: Record<string, string | number | boolean>
+  metrics: BacktestMetrics
+  trades: Trade[]
+  equity: { time: string; equity_cents: number }[]
+  warnings: string[]
+  duration_ms: number
+  fingerprint: string
+}

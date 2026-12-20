@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 
-import { events, fills, orders, simView, trades } from '../src/test/fixtures'
+import { backtestList, backtestResult, events, fills, orders, simView, trades } from '../src/test/fixtures'
 
 // Deterministic synthetic 5-minute bars for one session (no network).
 function bars(symbol: string) {
@@ -66,6 +66,8 @@ export async function mockApi(page: Page) {
       case p === '/signals': return json({ signals: [{ id: 1, uid: 'u', strategy_id: 'momentum', symbol: url.searchParams.get('symbol') ?? 'SPY',
         timeframe: '5Min', bar_start: '2026-12-21T15:00:00Z', generated_at: '2026-12-21T15:05:00Z', action: 'ENTER_LONG', score: 0.7,
         price: 100.2, status: 'order_submitted' }] })
+      case p === '/backtests': return json(backtestList())
+      case p.startsWith('/backtests/'): return json(backtestResult())
       case p === '/scanner': return json({ scan: null })
       case p === '/ai/status': return json(ai)
       case p === '/ai/analyses': return json({ analyses: [] })

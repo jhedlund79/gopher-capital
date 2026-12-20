@@ -28,3 +28,15 @@ test('controls need a token and report API errors', async ({ page }) => {
   await pause.click()
   await expect(page.getByText('invalid or missing API token')).toBeVisible()
 })
+
+test('backtesting page shows runs, metrics, curve and trades', async ({ page }) => {
+  await page.goto('/#/backtest')
+  await expect(page.getByRole('heading', { name: 'November, default params' })).toBeVisible()
+  await expect(page.getByTestId('backtest-detail').getByTestId('equity-chart')).toBeVisible()
+  await expect(page.getByText('Profit factor')).toBeVisible()
+  const run = page.getByRole('button', { name: 'Run backtest' })
+  await expect(run).toBeDisabled()
+  await page.getByLabel('API token').fill('wrong')
+  await run.click()
+  await expect(page.getByText('invalid or missing API token')).toBeVisible()
+})

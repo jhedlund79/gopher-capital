@@ -1,0 +1,367 @@
+import { Download, FlaskConical, KeyRound, Play } from 'lucide-react'
+import { useCallback, useState, type FormEvent } from 'react'
+
+import { EquityCurve } from '@/components/EquityCurve'
+import { Empty, Kpi, Pnl, TradesTable } from '@/components/sim'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { usePolling } from '@/hooks/usePolling'
+import { etShort, human, usd } from '@/lib/format'
+import { TOKEN_KEY } from '@/lib/token'
+import { cn } from '@/lib/utils'
+import { getBacktest, getBacktests, startBacktest } from '@/services/api'
+import type { BacktestJob, BacktestList, BacktestMetrics, BacktestResult, BacktestSummary } from '@/types/api'
+
+const isoDate = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
+function defaultRange(): [string, string] {
+  const to = new Date()
+  to.setDate(to.getDate() - 1)
+  const from = new Date(to)
+  from.setDate(from.getDate() - 30)
+  return [isoDate(from), isoDate(to)]
+}
+
+const pct = (v: number, digits = 2) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(digits)}%`
+
+function NewRun({ list, onStarted }: { list: BacktestList; onStarted: (job: BacktestJob) => void }) {
+  const [initFrom, initTo] = defaultRange()
+  const [symbols, setSymbols] = useState(list.default_symbols.join(', '))
+  const [from, setFrom] = useState(initFrom)
+  const [to, setTo] = useState(initTo)
+  const [name, setName] = useState('')
+  const [fetchHistory, setFetchHistory] = useState(list.can_fetch)
+  const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY) ?? '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const running = list.current?.status === 'running' || list.current?.status === 'preparing'
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      const syms = symbols.split(/[\s,]+/).map((s) => s.trim().toUpperCase()).filter(Boolean)
+      const job = await startBacktest({ name: name.trim(), symbols: syms, from, to, fetch: fetchHistory }, token)
+      sessionStorage.setItem(TOKEN_KEY, token)
+      onStarted(job)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>New backtest</CardTitle>
+        <CardDescription>
+          Replays historical 5-minute bars through the current strategy, risk limits and simulated broker. The local AI is not replayed.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={submit} className="grid gap-4 md:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr]">
+          <div className="space-y-2 md:col-span-2 xl:col-span-1">
+            <Label htmlFor="bt-symbols">Symbols</Label>
+            <Input id="bt-symbols" value={symbols} onChange={(e) => setSymbols(e.target.value)} className="font-mono" placeholder="SPY, AAPL" />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="bt-from">From</Label>
+            <Input id="bt-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="tabular-nums" />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="bt-to">To</Label>
+            <Input id="bt-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} className="tabular-nums" />
+          </div>
+          <div className="space-y-2 md:col-span-2 xl:col-span-1">
+            <Label htmlFor="bt-name">Name (optional)</Label>
+            <Input id="bt-name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} placeholder="e.g. November, default params" />
+          </div>
+          <div className="space-y-2 md:col-span-2">
+            <Label htmlFor="bt-token" className="flex items-center gap-2">
+              <KeyRound className="size-4" /> API token
+            </Label>
+            <Input id="bt-token" type="password" autoComplete="off" placeholder="API_TOKEN" value={token}
+              onChange={(e) => setToken(e.target.value)} className="font-mono" />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-4 md:col-span-2 xl:col-span-3">
+            <label className={cn('flex items-center gap-2 text-sm', !list.can_fetch && 'text-muted-foreground')}>
+              <input type="checkbox" className="accent-foreground size-4" checked={fetchHistory} disabled={!list.can_fetch}
+                onChange={(e) => setFetchHistory(e.target.checked)} />
+              <Download className="size-4" aria-hidden />
+              Download missing history from Alpaca first
+              {!list.can_fetch && <span className="text-xs">(needs Alpaca keys in .env)</span>}
+            </label>
+            <Button type="submit" disabled={busy || running || !token}>
+              <Play /> {running ? 'A backtest is running' : busy ? 'Starting…' : 'Run backtest'}
+            </Button>
+          </div>
+        </form>
+        {error && (
+          <Alert variant="destructive" className="mt-4">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+function JobStatus({ job }: { job: BacktestJob }) {
+  const frac = job.sessions_total > 0 ? job.sessions_done / job.sessions_total : 0
+  const active = job.status === 'running' || job.status === 'preparing'
+  if (job.status === 'failed') {
+    return (
+      <Alert variant="destructive">
+        <AlertTitle>Backtest failed</AlertTitle>
+        <AlertDescription>{job.error}</AlertDescription>
+      </Alert>
+    )
+  }
+  if (!active) return null
+  return (
+    <Card className="py-4" data-testid="backtest-progress">
+      <CardContent className="space-y-2 px-6">
+        <div className="flex items-center justify-between text-sm">
+          <span className="font-medium">
+            {job.status === 'preparing' ? 'Downloading history…' : `Replaying ${job.request.from} → ${job.request.to}`}
+          </span>
+          <span className="text-muted-foreground tabular-nums">
+            {job.sessions_total > 0 ? `${job.sessions_done} / ${job.sessions_total} sessions` : 'starting'}
+          </span>
+        </div>
+        <div className="bg-muted h-1.5 overflow-hidden rounded-full">
+          <div className="bg-foreground h-full rounded-full transition-[width] duration-500" style={{ width: `${Math.max(frac * 100, 2)}%` }} />
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+function RunsTable({ runs, selected, onSelect }: { runs: BacktestSummary[]; selected?: string; onSelect: (id: string) => void }) {
+  if (runs.length === 0) return <Empty>No backtests yet. Run one above, or use make backtest.</Empty>
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Run</TableHead>
+          <TableHead>Range</TableHead>
+          <TableHead className="text-right">Symbols</TableHead>
+          <TableHead className="text-right">Trades</TableHead>
+          <TableHead className="text-right">Win rate</TableHead>
+          <TableHead className="text-right">Max DD</TableHead>
+          <TableHead className="text-right">Net P&L</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {runs.map((r) => (
+          <TableRow key={r.id} data-state={r.id === selected ? 'selected' : undefined} className="cursor-pointer"
+            onClick={() => onSelect(r.id)}>
+            <TableCell>
+              <div className="font-medium">{r.name || r.id}</div>
+              <div className="text-muted-foreground text-xs">{etShort(r.created_at)}</div>
+            </TableCell>
+            <TableCell className="text-xs tabular-nums">{r.from} → {r.to}</TableCell>
+            <TableCell className="text-right tabular-nums">{r.symbols.length}</TableCell>
+            <TableCell className="text-right tabular-nums">{r.metrics.trades}</TableCell>
+            <TableCell className="text-right tabular-nums">{r.metrics.trades ? `${Math.round(r.metrics.win_rate * 100)}%` : '—'}</TableCell>
+            <TableCell className="text-right tabular-nums">{usd(r.metrics.max_drawdown_cents)}</TableCell>
+            <TableCell className="text-right">
+              <Pnl cents={r.metrics.net_pnl_cents} />
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  )
+}
+
+function MetricsStrip({ m }: { m: BacktestMetrics }) {
+  return (
+    <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+      <Kpi label="Net P&L" value={<Pnl cents={m.net_pnl_cents} />} sub={`${pct(m.return_pct)} · final ${usd(m.final_equity_cents)}`} />
+      <Kpi label="Win rate" value={m.trades ? `${Math.round(m.win_rate * 100)}%` : '—'} sub={`${m.wins} wins · ${m.losses} losses`} />
+      <Kpi label="Profit factor" value={m.losses ? m.profit_factor.toFixed(2) : m.wins ? '∞' : '—'} sub={`Expectancy ${usd(m.expectancy_cents, true)} / trade`} />
+      <Kpi label="Max drawdown" value={usd(m.max_drawdown_cents)} sub={`${m.max_drawdown_pct.toFixed(2)}% from peak`} />
+      <Kpi label="Trades" value={m.trades} sub={`${m.signals} entry signals · ${m.entries_rejected} blocked by risk`} />
+    </div>
+  )
+}
+
+function Breakdown({ title, items, money }: { title: string; items: Record<string, number>; money?: boolean }) {
+  const entries = Object.entries(items).sort((a, b) => (money ? a[1] - b[1] : b[1] - a[1]))
+  return (
+    <div className="space-y-2">
+      <div className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{title}</div>
+      {entries.length === 0 ? (
+        <p className="text-muted-foreground text-sm">None</p>
+      ) : (
+        <dl className="divide-y text-sm">
+          {entries.map(([k, v]) => (
+            <div key={k} className="flex items-center justify-between gap-4 py-1.5">
+              <dt className={money ? 'font-mono' : ''}>{money ? k : human(k)}</dt>
+              <dd className="tabular-nums">{money ? <Pnl cents={v} /> : v}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </div>
+  )
+}
+
+const assumptionLabels: Record<string, string> = {
+  ai: 'Local AI', quote_model: 'Quote model', slippage_bps: 'Slippage', sell_fee_bps: 'Sell-side fees', commission_cents: 'Commission',
+  partial_fills: 'Partial fills', starting_capital: 'Starting capital', eod_exit_minutes: 'End-of-day exit', stop_check: 'Stop check',
+  history_sessions: 'Warm-up history (sessions)',
+}
+
+function assumptionValue(k: string, v: string | number | boolean): string {
+  if (typeof v === 'boolean') return v ? 'Yes' : 'No'
+  if (k === 'starting_capital' || k === 'commission_cents') return usd(Number(v))
+  if (k.endsWith('_bps')) return `${v} bps`
+  if (k === 'eod_exit_minutes') return `${v} min before close`
+  return String(v)
+}
+
+function RunDetail({ id }: { id: string }) {
+  const load = useCallback((signal: AbortSignal) => getBacktest(id, signal), [id])
+  const res = usePolling(load, 300_000)
+  if (res.kind === 'loading') return <Skeleton className="h-96 w-full" />
+  if (res.kind === 'error') return <p className="text-muted-foreground text-sm">{res.message}</p>
+  const r: BacktestResult = res.data
+  const m = r.metrics
+  return (
+    <div className="space-y-6" data-testid="backtest-detail">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight">{r.name || r.id}</h2>
+          <p className="text-muted-foreground text-sm">
+            {r.request.from} → {r.request.to} · {m.sessions} sessions · {r.timeframe} {r.feed.toUpperCase()} bars ·{' '}
+            <span className="font-mono">{r.request.symbols.join(' ')}</span>
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Badge variant="outline" className="font-mono">{r.strategy_id} v{r.strategy_version}</Badge>
+          <Badge variant="outline" className="font-mono" title="Same data, parameters and assumptions give the same fingerprint">
+            #{r.fingerprint}
+          </Badge>
+        </div>
+      </div>
+      {r.warnings.length > 0 && (
+        <Alert>
+          <AlertTitle>Heads up</AlertTitle>
+          <AlertDescription>
+            <ul className="list-disc pl-4">
+              {r.warnings.map((w) => <li key={w}>{w}</li>)}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
+      <MetricsStrip m={m} />
+      <div className="grid gap-6 xl:grid-cols-3">
+        <Card className="xl:col-span-2">
+          <CardHeader>
+            <CardTitle>Equity curve</CardTitle>
+            <CardDescription>Account value through the run; the dashed line is the starting capital.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {r.equity.length < 2 ? (
+              <Empty>Not enough points to draw a curve.</Empty>
+            ) : (
+              <EquityCurve points={r.equity.map((p) => ({ time: p.time, cents: p.equity_cents }))} height={400}
+                baselineCents={m.starting_capital_cents} />
+            )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Breakdown</CardTitle>
+            <CardDescription>Why trades closed, why entries were blocked, and P&L by symbol.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            <Breakdown title="Exits" items={m.exit_reasons} />
+            <Breakdown title="Blocked entries" items={m.rejection_reasons} />
+            <Breakdown title="P&L by symbol" items={m.pnl_by_symbol_cents} money />
+          </CardContent>
+        </Card>
+      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>Trades</CardTitle>
+          <CardDescription>
+            {m.trades} closed trades · fees {usd(m.fees_cents)} · avg win {usd(m.avg_win_cents)} · avg loss {usd(m.avg_loss_cents)}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <TradesTable items={[...r.trades].reverse()} />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Assumptions</CardTitle>
+          <CardDescription>Recorded with the run so results can be reproduced. Computed in {(r.duration_ms / 1000).toFixed(1)} s.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <dl className="grid gap-x-8 text-sm md:grid-cols-2">
+            {Object.entries(r.assumptions).sort().map(([k, v]) => (
+              <div key={k} className="flex items-start justify-between gap-4 border-b py-2">
+                <dt className="text-muted-foreground shrink-0">{assumptionLabels[k] ?? human(k)}</dt>
+                <dd className="text-right font-medium">{assumptionValue(k, v)}</dd>
+              </div>
+            ))}
+            <div className="flex items-start justify-between gap-4 border-b py-2">
+              <dt className="text-muted-foreground">Params hash</dt>
+              <dd className="font-mono text-xs">{r.params_hash}</dd>
+            </div>
+          </dl>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+export function BacktestPage() {
+  const list = usePolling(getBacktests, 3_000)
+  const [selected, setSelected] = useState<string>()
+  const [started, setStarted] = useState<BacktestJob>()
+  const data = list.kind === 'ready' ? list.data : undefined
+  // Until the next poll reports it, show the job we just started.
+  const job = started && data?.current?.id !== started.id ? started : (data?.current ?? null)
+  // Selection defaults to the newest run, so a finished run shows up by itself.
+  const shown = selected ?? data?.runs[0]?.id
+  const onStarted = (j: BacktestJob) => {
+    setStarted(j)
+    setSelected(undefined)
+  }
+
+  return (
+    <div className="space-y-6">
+      {list.kind === 'loading' && <Skeleton className="h-56 w-full" />}
+      {list.kind === 'error' && <p className="text-muted-foreground text-sm">{list.message}</p>}
+      {data && <NewRun list={{ ...data, current: job }} onStarted={onStarted} />}
+      {job && <JobStatus job={job} />}
+      {data && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <FlaskConical className="size-4" /> Runs
+            </CardTitle>
+            <CardDescription>Saved backtests, newest first. Select one to see its details.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <RunsTable runs={data.runs} selected={shown} onSelect={setSelected} />
+          </CardContent>
+        </Card>
+      )}
+      {shown && <RunDetail key={shown} id={shown} />}
+    </div>
+  )
+}

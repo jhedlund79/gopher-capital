@@ -3,7 +3,7 @@
 _Last updated: 2026-12-20_
 
 ## Current phase
-Phase 7 — Backtesting: **backend done** (engine, metrics, storage, API, `make backtest`); dashboard Backtesting page in progress.
+Phase 7 — Backtesting: **complete** (2026-12-20). Run from the dashboard (Backtesting page) or `make backtest FETCH=1`.
 Phase 6 — Dashboard: complete (2026-12-20).
 Phase 5 — Risk and Simulation Engine: **complete in code** (2026-12-20); a real forward run needs market data on Jason's Mac (Phase 8).
 Phase 4 — Local AI: complete; `make ai-check` passed on Jason's iMac 2026-12-20 with `qwen3.8:27b` (19 GB, 3/3 valid, ~4.3 s warm, ~25 s cold, fully on GPU). Next: Phase 5 (risk + simulation engine).
@@ -82,8 +82,12 @@ Done:
 - 7.4 `cmd/backtest` + `make backtest FROM= TO= SYMBOLS= FETCH=1`; `make dev` runs backend + frontend together.
 - Tests: backtest determinism/validation/no-lookahead, storage, API end-to-end. `go test ./...` all pass.
 
+- 7.5 Dashboard Backtesting page (#/backtest): new-run form (symbols, dates, name, download history, token), live progress, runs table, selected run with KPIs, equity curve vs starting capital, exit/blocked/by-symbol breakdown, trades, assumptions + fingerprint. Screenshots in project files phase7/.
+- Tests: Vitest 14/14, Playwright 4/4 smoke (+ screenshots 12/12), typecheck + oxlint clean; `go test ./...` all pass.
+- Decision D-027 (backtest model).
+
 ## In progress
-7.5 Dashboard Backtesting page (form, progress, runs list, equity curve, metrics, trades).
+Nothing. Next: Phase 8 prep.
 
 ## Remaining
 Phase 1: only Jason's confirmation of defaults D-001…D-005 and merging the branch into main when Jason is ready.
@@ -110,4 +114,4 @@ CLAUDE.md, PROJECT.md, ROADMAP.md, PROGRESS.md, DECISIONS.md, NEXT_SESSION.md, R
 - Docker Compose: both images build, backend container healthy, dashboard on 127.0.0.1:3000, `/api` proxied through nginx, token guard works.
 
 ## Exact next task
-7.5 Dashboard Backtesting page, then Phase 7 docs (D-027 backtest assumptions) and push.
+Phase 8 prep: see NEXT_SESSION.md.

@@ -10,7 +10,7 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done. Full detail per pha
 | 4 | Local AI (Ollama) | ✅ | 3 | Local model analyzes candidates; validated structured recommendations; no cloud inference |
 | 5 | Risk and Simulation Engine | ✅ | 3, 4 | Autonomous complete simulated cycle on $1,000; all risk limits enforced; restart-safe |
 | 6 | Dashboard | ✅ | 5 | Monitor and control the simulation from the local dashboard |
-| 7 | Backtesting | ⬜ | 3, 5 | Reproducible historical results including execution assumptions |
+| 7 | Backtesting | ✅ | 3, 5 | Reproducible historical results including execution assumptions |
 | 8 | 30-Day Autonomous Simulation | ⬜ | 5, 6 | 30 calendar days, auditable history, final report |
 | 9 | Paper-Trading Evaluation | ⬜ | 8 | Only after simulation review; live trading stays disabled |
 | 10 | Autonomous Live Trading (goal, not scheduled) | ⬜ | 9 + Jason's explicit authorization | Separate phase: Alpaca live broker behind the same risk engine; only built when Jason explicitly authorizes it (DECISIONS.md D-018) |
@@ -81,3 +81,13 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done. Full detail per pha
 | 6.4 Candlestick chart with signals and fills | ✅ |
 | 6.5 Simulation controls | ✅ |
 | 6.6 Playwright smoke tests | ✅ |
+
+## Phase 7 milestones
+
+| Milestone | Status |
+|---|---|
+| 7.1 Replay engine (same strategy, risk, broker; no look-ahead) | ✅ |
+| 7.2 Metrics + equity curve, deterministic fingerprint | ✅ |
+| 7.3 Saved runs + API (/api/v1/backtests) | ✅ |
+| 7.4 `make backtest` CLI (optional history download) | ✅ |
+| 7.5 Dashboard Backtesting page | ✅ |

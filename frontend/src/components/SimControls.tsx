@@ -16,10 +16,10 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { TOKEN_KEY } from '@/lib/token'
 import { controlSimulation, type SimAction } from '@/services/api'
 import type { SimulationView } from '@/types/api'
 
-const TOKEN_KEY = 'microtrader.apiToken'
 
 /** Start, pause, resume and emergency-stop the simulation. The API token is
  * kept only in this browser tab's sessionStorage. */
