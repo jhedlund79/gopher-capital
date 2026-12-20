@@ -62,8 +62,9 @@ func (f *fakeAlpaca) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, f.positions)
 	case r.Method == http.MethodGet && r.URL.Path == "/v2/orders":
 		var out []map[string]any
+		all := r.URL.Query().Get("status") == "all"
 		for _, o := range f.orders {
-			if s := o["status"]; s == "new" || s == "partially_filled" || s == "accepted" {
+			if s := o["status"]; all || s == "new" || s == "partially_filled" || s == "accepted" {
 				out = append(out, o)
 			}
 		}

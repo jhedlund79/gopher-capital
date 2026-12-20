@@ -51,6 +51,13 @@ func (a *App) buildSafeguards(ctx context.Context) error {
 			return acct, err
 		},
 		Fills: sims.AllFills,
+		LocalOrders: func(ctx context.Context, id string, since time.Time) (os []broker.Order, err error) {
+			err = sims.InTx(ctx, func(tx sim.Tx) error {
+				os, err = tx.Orders(ctx, id, broker.OrderFilter{Since: since, Limit: 5000})
+				return err
+			})
+			return os, err
+		},
 		Alert: func(ctx context.Context, kind, title, body string) { a.alerts.Send(ctx, kind, title, body) },
 		AlertsToPhone: func() bool {
 			return a.settings.Get().Alerts.NtfyTopic != ""

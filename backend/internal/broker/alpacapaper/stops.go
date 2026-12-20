@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
@@ -328,4 +330,25 @@ func (b *Broker) Stops(ctx context.Context) ([]ProtectiveStop, error) {
 		return []ProtectiveStop{}, nil
 	}
 	return b.cfg.Stops.ActiveStops(ctx, b.cfg.Execution.AccountID)
+}
+
+// RemoteClientID maps a local order's client key to the client_order_id
+// Alpaca knows it by: protective-stop executions ("pstop|SYM|seq") use the
+// stop's id, everything else ClientOrderID.
+func RemoteClientID(accountID, localKey string) string {
+	var sym string
+	var seq int
+	if strings.HasPrefix(localKey, "pstop|") {
+		parts := strings.Split(localKey, "|")
+		if len(parts) == 3 {
+			sym = parts[1]
+			if n, err := strconv.Atoi(parts[2]); err == nil {
+				seq = n
+			}
+		}
+		if sym != "" && seq > 0 {
+			return StopClientID(accountID, sym, seq)
+		}
+	}
+	return ClientOrderID(accountID, localKey)
 }

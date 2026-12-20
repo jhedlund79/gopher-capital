@@ -440,6 +440,30 @@ func (c *Client) OpenOrders(ctx context.Context) ([]Order, error) {
 	return os, err
 }
 
+// OrdersSince reads every order (any status) created after t, oldest
+// first, following pages up to 5,000 orders.
+func (c *Client) OrdersSince(ctx context.Context, after time.Time) ([]Order, error) {
+	var all []Order
+	cursor := after.UTC()
+	for page := 0; page < 10; page++ {
+		var os []Order
+		q := url.Values{"status": {"all"}, "limit": {"500"}, "direction": {"asc"}, "after": {cursor.Format(time.RFC3339Nano)}}
+		if err := c.do(ctx, http.MethodGet, "/v2/orders", q, nil, &os); err != nil {
+			return nil, err
+		}
+		all = append(all, os...)
+		if len(os) < 500 {
+			return all, nil
+		}
+		last, err := time.Parse(time.RFC3339Nano, os[len(os)-1].CreatedAt)
+		if err != nil || !last.After(cursor) {
+			return all, nil
+		}
+		cursor = last
+	}
+	return all, nil
+}
+
 // OrderByClientID reads GET /v2/orders:by_client_order_id. ErrNotFound
 // means Alpaca has no order with that id (it was never accepted).
 func (c *Client) OrderByClientID(ctx context.Context, clientID string) (Order, error) {

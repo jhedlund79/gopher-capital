@@ -3,6 +3,7 @@ package alpacapaper_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/alpacapaper"
@@ -131,5 +132,22 @@ func TestNoStopsWhenDisabled(t *testing.T) {
 	}
 	if n := len(e.fake.stopOrders()); n != 0 {
 		t.Fatalf("stops placed while disabled: %d", n)
+	}
+}
+
+func TestOrdersSinceListsAllStatuses(t *testing.T) {
+	ctx := context.Background()
+	e := newEnvWith(t, true)
+	entryWithStop(e, t)
+	if err := e.b.Process(ctx); err != nil {
+		t.Fatal(err)
+	}
+	os, err := e.api.OrdersSince(ctx, e.now.Add(-time.Hour))
+	if err != nil || len(os) != 2 {
+		t.Fatalf("%d orders, %v", len(os), err)
+	}
+	if alpacapaper.RemoteClientID(e.acct, "pstop|AAPL|1") != alpacapaper.StopClientID(e.acct, "AAPL", 1) ||
+		alpacapaper.RemoteClientID(e.acct, "entry|s1") != alpacapaper.ClientOrderID(e.acct, "entry|s1") {
+		t.Fatal("RemoteClientID mapping")
 	}
 }

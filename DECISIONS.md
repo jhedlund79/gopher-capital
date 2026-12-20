@@ -182,3 +182,8 @@ AI-designed strategies are declarative RuleSpec JSON over a fixed feature whitel
 - Quantity or price changes replace the stop (cancel, then place). Stops are only placed while the market is open; positions are intraday, so DAY expiry at the close is intended. The engine's own minute-by-minute stop checks remain as a second line.
 - Reconciliation treats open `mt-stop-` sell orders as expected while the local book holds the symbol, and flags one for a symbol the book does not hold.
 
+## D-045 Fill and cash reconciliation with the broker — 2026-12-20
+- Besides positions and open orders, reconciliation (every minute, paper broker) now compares, for the last 3 days: every final local order with fills against Alpaca's record of the same order (filled quantity exact, average price within 1 cent), and Alpaca orders with fills that this app never placed (manual trades). Orders that changed in the last 2 minutes are skipped (a fill may be booked on one side first). Protective-stop executions map to their local `broker_stop` exits.
+- Cash: the local ledger is the session's virtual capital, not the Alpaca account, so the check is on movements. A baseline pairs Alpaca cash with local cash when nothing is in flight; afterwards both must move by the same amount within $1 + 2 cents per fill (local fees are estimates). Deposits, withdrawals, paper-account resets, real fees or outside trades show up as drift.
+- Problems feed the existing rule: two mismatching checks in a row halt entries until cleared. Clearing a halt re-baselines cash from the balances at that moment (the person has looked at the account). The latest drift is shown in the reconciliation state (`cash_drift_cents`).
+

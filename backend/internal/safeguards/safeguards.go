@@ -106,6 +106,9 @@ type ReconcileState struct {
 	LastMismatchAt *time.Time `json:"last_mismatch_at,omitempty"`
 	CleanSince     *time.Time `json:"clean_since,omitempty"`
 	Streak         int        `json:"mismatch_streak"`
+	// CashDriftCents is how much more the broker's cash moved than the
+	// local ledger's since the cash baseline (paper broker only).
+	CashDriftCents *money.Cents `json:"cash_drift_cents,omitempty"`
 }
 
 // Store persists state (the settings key/value table).
@@ -147,6 +150,9 @@ type Deps struct {
 	// LocalAccount reads the local ledger account (cash) by id. It must not
 	// lock the engine (the guard runs under the engine lock).
 	LocalAccount func(ctx context.Context, accountID string) (broker.Account, error)
+	// LocalOrders lists the account's orders created since t (fill
+	// reconciliation with the broker). Optional.
+	LocalOrders func(ctx context.Context, accountID string, since time.Time) ([]broker.Order, error)
 	// Fills lists the account's fills (for unsettled sale proceeds).
 	Fills func(ctx context.Context, accountID string) ([]broker.Fill, error)
 	// Alert sends a notification (kind as in internal/alerts).
@@ -172,6 +178,7 @@ type Manager struct {
 	acctAt    time.Time
 	reconBusy sync.Mutex
 	lossMu    sync.Mutex
+	cashDrift *money.Cents // last cash reconciliation drift (paper broker)
 }
 
 // New builds the manager and loads the stored configuration.
@@ -385,6 +392,21 @@ func (m *Manager) compare(ctx context.Context) ([]string, error) {
 			problems = append(problems, fmt.Sprintf("local open %s order %s for %s is not open at the broker", o.Side, o.ID, o.Symbol))
 		}
 	}
+	fp, err := m.compareFills(ctx, acct, now)
+	if err != nil {
+		return nil, err
+	}
+	problems = append(problems, fp...)
+	cp, drift, err := m.compareCash(ctx, acct, now, len(os) > 0 || len(ros) > 0)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	m.cashDrift = drift
+	m.mu.Unlock()
+	if cp != "" {
+		problems = append(problems, cp)
+	}
 	return problems, nil
 }
 
@@ -410,6 +432,9 @@ func (m *Manager) Reconcile(ctx context.Context) (ReconcileState, error) {
 	}
 	now := m.d.Now().UTC()
 	s.CheckedAt, s.Broker = &now, m.brokerName()
+	m.mu.Lock()
+	s.CashDriftCents = m.cashDrift
+	m.mu.Unlock()
 	if len(problems) == 0 {
 		s.Streak = 0
 		if !s.Halted {
@@ -432,6 +457,11 @@ func (m *Manager) Reconcile(ctx context.Context) (ReconcileState, error) {
 
 // ClearHalt re-checks and clears a reconciliation halt if the book matches.
 func (m *Manager) ClearHalt(ctx context.Context) (ReconcileState, error) {
+	// The person checked the broker account: cash reconciliation restarts
+	// from the balances as they are now (deposits, resets, real fees).
+	if err := m.rebaseCash(ctx); err != nil {
+		return ReconcileState{}, fmt.Errorf("re-baseline cash: %w", err)
+	}
 	problems, err := m.compare(ctx)
 	if err != nil {
 		return ReconcileState{}, err
