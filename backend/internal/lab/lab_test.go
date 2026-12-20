@@ -17,6 +17,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/candidates"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/lab"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/lab/labstore"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/rules"
@@ -154,7 +155,7 @@ func newEnv(t *testing.T, days int) *env {
 	e := &env{db: db, mgr: mgr, ai: &fakeAI{}, src: newFakeSource(days, "AAA", "BBB")}
 	var mu sync.Mutex
 	e.lab = lab.New(ctx, lab.Config{
-		Store: db.Lab(), Registry: mgr, Source: e.src,
+		Store: labstore.New(db), Registry: mgr, Source: e.src,
 		NewScratch: func(ctx context.Context) (backtest.Scratch, error) { return storage.OpenScratch(ctx) },
 		BaseConfig: func() backtest.Config {
 			return backtest.Config{Strategies: mgr.All(), Timeframe: "5Min", Limits: risk.DefaultLimits(), StartingCapital: 100000,
@@ -358,7 +359,7 @@ func TestLabRunEvaluateActivateRetire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lab2 := lab.New(ctx, lab.Config{Store: e.db.Lab(), Registry: mgr2})
+	lab2 := lab.New(ctx, lab.Config{Store: labstore.New(e.db), Registry: mgr2})
 	if err := lab2.LoadActive(ctx); err != nil {
 		t.Fatal(err)
 	}

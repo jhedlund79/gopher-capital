@@ -821,6 +821,154 @@ components:
         regime_config: { $ref: "#/components/schemas/RegimeConfig" }
         news_config: { $ref: "#/components/schemas/NewsConfig" }
         news_available: { type: boolean }
+    RuleSpec:
+      type: object
+      description: |
+        Declarative long-only intraday rule strategy (internal/rules, version 1). Data only, never code:
+        conditions compare whitelisted features (price, EMA/SMA, RSI, ATR, VWAP, relative volume, ROC,
+        opening range, minutes since open, prior-day close/high/low, gap %) with constants or other features.
+        Validated strictly on every load; the full JSON schema is rules.Schema().
+      additionalProperties: true
+      required: [version, name, entry, stop, target]
+    LabMetrics:
+      type: object
+      properties:
+        trades: { type: integer }
+        wins: { type: integer }
+        losses: { type: integer }
+        win_rate: { type: number }
+        profit_factor: { type: number }
+        net_pnl_cents: { type: integer }
+        return_pct: { type: number }
+        expectancy_cents: { type: integer }
+        max_drawdown_cents: { type: integer }
+        max_drawdown_pct: { type: number }
+        fees_cents: { type: integer }
+        signals: { type: integer }
+        entries_rejected: { type: integer }
+        buy_hold_return_pct: { type: number }
+    LabSegment:
+      type: object
+      properties:
+        run_id: { type: string, description: Stored backtest run of this replay }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        sessions: { type: integer }
+        metrics: { $ref: "#/components/schemas/LabMetrics" }
+        equity: { type: array, maxItems: 300, items: { type: object, properties: { time: { type: string, format: date-time }, equity_cents: { type: integer } } } }
+    LabEvaluation:
+      type: object
+      description: Walk-forward result on the full stored history (in-sample then out-of-sample sessions).
+      properties:
+        strategy_id: { type: string }
+        spec_hash: { type: string }
+        symbols: { type: array, items: { type: string } }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        feed: { type: string }
+        oos_pct: { type: integer }
+        in_sample: { $ref: "#/components/schemas/LabSegment" }
+        out_of_sample: { $ref: "#/components/schemas/LabSegment" }
+        score: { type: number }
+        passed: { type: boolean }
+        reasons: { type: array, items: { type: string } }
+        score_rule: { type: string }
+        warnings: { type: array, items: { type: string } }
+        evaluated_at: { type: string, format: date-time }
+        duration_ms: { type: integer }
+    RuleStrategy:
+      type: object
+      required: [id, spec_hash, name, spec, rules, status, source, enabled]
+      properties:
+        id: { type: string, description: "rules-<slug>-<hash6>" }
+        spec_hash: { type: string }
+        name: { type: string }
+        spec: { $ref: "#/components/schemas/RuleSpec" }
+        rules: { type: array, items: { type: string }, description: The spec in plain English }
+        status: { type: string, enum: [candidate, active, retired, rejected] }
+        status_reason: { type: string }
+        source: { type: string, description: "lab:ai | lab:seed | ..." }
+        model: { type: string }
+        rationale: { type: string, description: The proposer's explanation (untrusted text) }
+        lab_run_id: { type: string }
+        score: { type: [number, "null"] }
+        evaluation: { $ref: "#/components/schemas/LabEvaluation" }
+        evaluated_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        enabled: { type: boolean, description: Registered and enabled in the strategy manager }
+    LabRun:
+      type: object
+      properties:
+        id: { type: string }
+        trigger: { type: string }
+        status: { type: string, enum: [running, done, failed, cancelled] }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        use_ai: { type: boolean }
+        model: { type: string }
+        max: { type: integer }
+        candidates:
+          type: array
+          items:
+            type: object
+            properties:
+              strategy_id: { type: string }
+              name: { type: string }
+              source: { type: string }
+              outcome: { type: string, enum: [evaluated, duplicate, failed, skipped] }
+              status: { type: string }
+              score: { type: number }
+              passed: { type: boolean }
+              error: { type: string }
+        attempts:
+          type: array
+          description: Model calls (prompt and raw answer); only in GET /lab/runs/{id}
+          items:
+            type: object
+            properties:
+              n: { type: integer }
+              model: { type: string }
+              system: { type: string }
+              prompt: { type: string }
+              response: { type: string }
+              valid: { type: integer }
+              errors: { type: array, items: { type: string } }
+              latency_ms: { type: integer }
+              prompt_tokens: { type: integer }
+              completion_tokens: { type: integer }
+        notes: { type: array, items: { type: string } }
+        error: { type: string }
+        step: { type: string }
+        steps_done: { type: integer }
+        steps_total: { type: integer }
+    LabOverview:
+      type: object
+      properties:
+        current: { oneOf: [{ $ref: "#/components/schemas/LabRun" }, { type: "null" }] }
+        strategies: { type: array, items: { $ref: "#/components/schemas/RuleStrategy" } }
+        runs: { type: array, items: { $ref: "#/components/schemas/LabRun" } }
+        ai_ready: { type: boolean }
+        model: { type: string }
+        gates: { type: object, properties: { min_trades: { type: integer }, min_oos_trades: { type: integer }, min_oos_profit_factor: { type: number }, max_oos_drawdown_pct: { type: number }, require_is_profit: { type: boolean }, require_oos_profit: { type: boolean } } }
+        score_rule: { type: string }
+        oos_pct: { type: integer }
+        plan:
+          oneOf:
+            - type: "null"
+            - type: object
+              properties:
+                symbols: { type: array, items: { type: string } }
+                from: { type: string }
+                to: { type: string }
+                in_from: { type: string }
+                in_to: { type: string }
+                out_from: { type: string }
+                out_to: { type: string }
+                in_sessions: { type: integer }
+                out_sessions: { type: integer }
+        plan_error: { type: string }
+        features: { type: array, items: { type: string } }
 paths:
   /health:
     get:
@@ -1302,3 +1450,74 @@ paths:
       operationId: getSetupStatus
       responses:
         "200": { description: Checks, content: { application/json: { schema: { $ref: "#/components/schemas/SetupStatus" } } } }
+  /lab:
+    get:
+      summary: AI strategy lab overview (rule strategies, recent lab runs, gates, the data the next evaluation replays)
+      operationId: getLab
+      responses:
+        "200": { description: Overview, content: { application/json: { schema: { $ref: "#/components/schemas/LabOverview" } } } }
+  /lab/strategies/{id}:
+    get:
+      summary: One rule strategy with its evaluation
+      operationId: getRuleStrategy
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Rule strategy, content: { application/json: { schema: { $ref: "#/components/schemas/RuleStrategy" } } } }
+        "404": { description: Unknown rule strategy, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /lab/runs/{id}:
+    get:
+      summary: One lab run with the model transcripts
+      operationId: getLabRun
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Lab run, content: { application/json: { schema: { $ref: "#/components/schemas/LabRun" } } } }
+        "404": { description: Unknown lab run, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /lab/run:
+    post:
+      summary: Start a lab run (local AI proposals plus unstored seeds, each evaluated on the full stored history; audited)
+      operationId: startLabRun
+      security: [{ bearerToken: [] }]
+      requestBody: { required: false, content: { application/json: { schema: { type: object, properties: { max: { type: integer, minimum: 0, maximum: 6, description: "AI proposals to request (0 = default 3)" }, no_ai: { type: boolean } } } } } }
+      responses:
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/LabRun" } } } }
+        "400": { description: Invalid request, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: A lab run is already in progress, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /lab/cancel:
+    post:
+      summary: Cancel the running lab run (audited)
+      operationId: cancelLabRun
+      security: [{ bearerToken: [] }]
+      responses:
+        "202": { description: Cancelling }
+        "401": { description: Missing or invalid token }
+        "409": { description: No lab run is in progress, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /lab/strategies/{id}/activate:
+    post:
+      summary: Activate a rule strategy that passed its evaluation gates (registers and enables it; the risk engine still decides every entry; audited)
+      operationId: activateRuleStrategy
+      security: [{ bearerToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody: { required: false, content: { application/json: { schema: { type: object, properties: { reason: { type: string, maxLength: 300 } } } } } }
+      responses:
+        "200": { description: Activated, content: { application/json: { schema: { $ref: "#/components/schemas/RuleStrategy" } } } }
+        "400": { description: Not a rule strategy ID or invalid body, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "404": { description: Unknown rule strategy, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: Not evaluated or failed its gates, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /lab/strategies/{id}/retire:
+    post:
+      summary: Retire a rule strategy (disables and unregisters it; audited; idempotent)
+      operationId: retireRuleStrategy
+      security: [{ bearerToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody: { required: false, content: { application/json: { schema: { type: object, properties: { reason: { type: string, maxLength: 300 } } } } } }
+      responses:
+        "200": { description: Retired, content: { application/json: { schema: { $ref: "#/components/schemas/RuleStrategy" } } } }
+        "400": { description: Not a rule strategy ID or invalid body, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "404": { description: Unknown rule strategy, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }

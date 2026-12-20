@@ -51,12 +51,12 @@ type Coverage struct {
 // Gates are the thresholds a candidate must meet to stay a candidate
 // (otherwise it is rejected). They never activate anything by themselves.
 type Gates struct {
-	MinTrades          int     // in-sample + out-of-sample
-	MinOOSTrades       int     //
-	MinOOSProfitFactor float64 // ignored when there are no losing trades
-	MaxOOSDrawdownPct  float64 //
-	RequireISProfit    bool
-	RequireOOSProfit   bool
+	MinTrades          int     `json:"min_trades"` // in-sample + out-of-sample
+	MinOOSTrades       int     `json:"min_oos_trades"`
+	MinOOSProfitFactor float64 `json:"min_oos_profit_factor"` // ignored when there are no losing trades
+	MaxOOSDrawdownPct  float64 `json:"max_oos_drawdown_pct"`
+	RequireISProfit    bool    `json:"require_is_profit"`
+	RequireOOSProfit   bool    `json:"require_oos_profit"`
 }
 
 // DefaultGates are deliberately strict: an AI-designed strategy has to make
@@ -335,3 +335,22 @@ func (l *Lab) evaluateCandidate(ctx context.Context, c candidates.Candidate, run
 		"status": status, "oos_trades": ev.OutOfSample.Metrics.Trades, "oos_net_pnl_cents": ev.OutOfSample.Metrics.NetPnL})
 	return ev, nil
 }
+
+// AIReady reports whether a lab run would ask the local model now.
+func (l *Lab) AIReady() bool {
+	return l.cfg.AI != nil && l.cfg.AI.Provider != nil && (l.cfg.AIEnabled == nil || l.cfg.AIEnabled())
+}
+
+// Model returns the local model the lab would ask ("" if none).
+func (l *Lab) Model() string {
+	if l.cfg.AI == nil || l.cfg.AI.Model == nil {
+		return ""
+	}
+	return l.cfg.AI.Model()
+}
+
+// Gates returns the evaluation gates.
+func (l *Lab) Gates() Gates { return l.cfg.Gates }
+
+// OOSPct returns the out-of-sample share of sessions.
+func (l *Lab) OOSPct() int { return l.cfg.OOSPct }

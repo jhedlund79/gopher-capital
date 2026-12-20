@@ -1,4 +1,7 @@
-package storage
+// Package labstore keeps the strategy lab's rule strategies and lab runs in
+// SQLite (migration 000014). It is separate from package storage so that
+// storage does not depend on the lab (and, through it, on backtest).
+package labstore
 
 import (
 	"context"
@@ -10,16 +13,27 @@ import (
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/lab"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/rules"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
 )
 
-// LabStore keeps rule strategies and lab runs (migration 000014). It
-// implements lab.Store with hand-written SQL.
+// LabStore implements lab.Store with hand-written SQL.
 type LabStore struct{ db *sql.DB }
 
 var _ lab.Store = (*LabStore)(nil)
 
-// Lab returns the strategy-lab store.
-func (db *DB) Lab() *LabStore { return &LabStore{db: db.DB} }
+// New returns the strategy-lab store of an open database.
+func New(db *storage.DB) *LabStore { return &LabStore{db: db.DB} }
+
+// Timestamps use the storage package's fixed-width UTC format so they sort
+// as text.
+const tsNanos = "2006-01-02T15:04:05.000000000Z"
+
+func fmtNanos(t time.Time) string { return t.UTC().Format(tsNanos) }
+
+func mustTS(s string) time.Time {
+	t, _ := time.Parse(time.RFC3339Nano, s)
+	return t
+}
 
 const ruleCols = `id, spec_hash, name, spec, status, status_reason, source, model, rationale, lab_run_id, score,
 	evaluation, evaluated_at, created_at, updated_at`
