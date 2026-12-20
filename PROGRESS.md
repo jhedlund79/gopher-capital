@@ -3,7 +3,7 @@
 _Last updated: 2026-12-20_
 
 ## Current phase
-Phase 1 — Foundation: **complete, awaiting Jason's review** (local commits on branch `claude/project-thread-u7m99b`, not pushed yet).
+Phase 1 — Foundation: **complete, awaiting Jason's review** (pushed to GitHub branch `claude/project-thread-u7m99b`; no PR yet, per Jason).
 
 ## Completed
 - 1.1 Handoff docs: CLAUDE.md, PROJECT.md (plan v1.1 verbatim), ROADMAP.md, PROGRESS.md, DECISIONS.md, NEXT_SESSION.md.
@@ -18,7 +18,7 @@ Phase 1 — Foundation: **complete, awaiting Jason's review** (local commits on 
 Nothing.
 
 ## Remaining
-Phase 1: only Jason's confirmation of defaults D-001…D-005 and pushing the branch / opening a PR.
+Phase 1: only Jason's confirmation of defaults D-001…D-005 and merging the branch into main when Jason is ready.
 Phases 2–9: see ROADMAP.md.
 
 ## Known bugs / limitations
