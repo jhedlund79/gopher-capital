@@ -25,9 +25,17 @@ All commands run from the repository root.
 make setup          # creates .env from .env.example and installs frontend deps
 # edit .env and set API_TOKEN (e.g. `openssl rand -hex 32`)
 
+make dev            # backend + dashboard together; Ctrl-C stops both
+
+# or separately, in two terminals:
 make run-backend    # API on http://127.0.0.1:8080  (SQLite at ./data/microtrader.db)
-make run-frontend   # in a second terminal: dashboard on http://127.0.0.1:5173
+make run-frontend   # dashboard on http://127.0.0.1:5173
 ```
+
+If `pnpm --version` is not 12.x (for example an older pnpm, or Corepack failing with
+`Cannot find module .../pnpm.cjs`), run `corepack disable pnpm`, then
+`npm install -g pnpm@12.30.1` (or `pnpm self-update 12.30.1`), open a new terminal
+and run `make setup` again.
 
 The backend creates `./data/` and applies database migrations automatically on start. Check it:
 

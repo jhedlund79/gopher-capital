@@ -1,7 +1,7 @@
 # Run from the repository root. `.env` and `./data/` live here.
 export GOTOOLCHAIN ?= auto
 
-.PHONY: help setup build build-backend run-backend run-frontend test test-backend test-frontend lint fmt docker-up docker-down market-check ai-check sqlc sim-status sim-start sim-pause sim-resume sim-emergency-stop
+.PHONY: help setup build build-backend run-backend run-frontend dev test test-backend test-frontend lint fmt docker-up docker-down market-check ai-check sqlc sim-status sim-start sim-pause sim-resume sim-emergency-stop
 
 help:          ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -21,6 +21,9 @@ run-backend: build-backend ## Run the API on 127.0.0.1:8080
 
 run-frontend:  ## Run the Vite dev server on 127.0.0.1:5173 (proxies /api)
 	cd frontend && pnpm dev
+
+dev: build-backend ## Run backend + frontend together (Ctrl-C stops both)
+	./scripts/dev.sh
 
 test: test-backend test-frontend ## Run all tests
 
