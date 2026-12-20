@@ -1,13 +1,13 @@
 # Run from the repository root. `.env` and `./data/` live here.
 export GOTOOLCHAIN ?= auto
 
-.PHONY: help setup build build-backend run-backend run-frontend dev backtest test test-backend test-frontend lint fmt docker-up docker-down market-check ai-check sqlc sim-status sim-start sim-pause sim-resume sim-emergency-stop
+.PHONY: help setup build build-backend run-backend run-frontend dev backtest env-sync test test-backend test-frontend lint fmt docker-up docker-down market-check ai-check sqlc sim-status sim-start sim-pause sim-resume sim-emergency-stop
 
 help:          ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
 
-setup:         ## Install frontend deps and create .env if missing
-	@test -f .env || (cp .env.example .env && echo "created .env from .env.example - set API_TOKEN")
+setup:         ## Install frontend deps; create/complete .env (adds missing settings, generates API_TOKEN)
+	./scripts/env-sync.sh
 	cd frontend && pnpm install
 
 build: build-backend  ## Build backend binary and frontend bundle
@@ -66,6 +66,9 @@ sim-emergency-stop: ## Pause, cancel all orders and close all positions
 backtest:      ## Replay history: FROM=YYYY-MM-DD TO=YYYY-MM-DD SYMBOLS=SPY,AAPL FETCH=1 (downloads bars first) — all optional
 	cd backend && go build -o bin/backtest ./cmd/backtest
 	./backend/bin/backtest -from "$(FROM)" -to "$(TO)" -symbols "$(SYMBOLS)" -name "$(NAME)" $(if $(FETCH),-fetch,)
+
+env-sync:      ## Add settings missing from .env (suggested values) and generate API_TOKEN if empty; never changes existing values
+	./scripts/env-sync.sh
 
 sqlc:          ## Regenerate sqlc code (needs: go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1)
 	cd backend && sqlc generate
