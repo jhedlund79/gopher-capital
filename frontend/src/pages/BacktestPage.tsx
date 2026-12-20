@@ -1,6 +1,7 @@
-import { Download, FlaskConical, KeyRound, Play } from 'lucide-react'
+import { Download, FlaskConical, Play } from 'lucide-react'
 import { useCallback, useState, type FormEvent } from 'react'
 
+import { ApiTokenField } from '@/components/ApiTokenField'
 import { EquityCurve } from '@/components/EquityCurve'
 import { Empty, Kpi, Pnl, TradesTable } from '@/components/sim'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -13,7 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { usePolling } from '@/hooks/usePolling'
 import { etShort, human, usd } from '@/lib/format'
-import { TOKEN_KEY } from '@/lib/token'
+import { rememberManualToken, tokenOf, useApiToken } from '@/lib/token'
 import { cn } from '@/lib/utils'
 import { getBacktest, getBacktests, startBacktest } from '@/services/api'
 import type { BacktestJob, BacktestList, BacktestMetrics, BacktestResult, BacktestSummary } from '@/types/api'
@@ -38,7 +39,8 @@ function NewRun({ list, onStarted }: { list: BacktestList; onStarted: (job: Back
   const [to, setTo] = useState(initTo)
   const [name, setName] = useState('')
   const [fetchHistory, setFetchHistory] = useState(list.can_fetch)
-  const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY) ?? '')
+  const [tokenState, setToken] = useApiToken()
+  const token = tokenOf(tokenState)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const running = list.current?.status === 'running' || list.current?.status === 'preparing'
@@ -50,7 +52,7 @@ function NewRun({ list, onStarted }: { list: BacktestList; onStarted: (job: Back
     try {
       const syms = symbols.split(/[\s,]+/).map((s) => s.trim().toUpperCase()).filter(Boolean)
       const job = await startBacktest({ name: name.trim(), symbols: syms, from, to, fetch: fetchHistory }, token)
-      sessionStorage.setItem(TOKEN_KEY, token)
+      rememberManualToken(tokenState)
       onStarted(job)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -85,12 +87,8 @@ function NewRun({ list, onStarted }: { list: BacktestList; onStarted: (job: Back
             <Label htmlFor="bt-name">Name (optional)</Label>
             <Input id="bt-name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} placeholder="e.g. November, default params" />
           </div>
-          <div className="space-y-2 md:col-span-2">
-            <Label htmlFor="bt-token" className="flex items-center gap-2">
-              <KeyRound className="size-4" /> API token
-            </Label>
-            <Input id="bt-token" type="password" autoComplete="off" placeholder="API_TOKEN" value={token}
-              onChange={(e) => setToken(e.target.value)} className="font-mono" />
+          <div className="flex items-end md:col-span-2">
+            <ApiTokenField state={tokenState} onChange={setToken} />
           </div>
           <div className="flex flex-wrap items-center justify-between gap-4 md:col-span-2 xl:col-span-3">
             <label className={cn('flex items-center gap-2 text-sm', !list.can_fetch && 'text-muted-foreground')}>

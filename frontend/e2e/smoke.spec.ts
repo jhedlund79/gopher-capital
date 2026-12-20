@@ -20,13 +20,24 @@ test('scanner page draws the price chart', async ({ page }) => {
   await expect(page.locator('[data-testid=symbol-chart] canvas').first()).toBeVisible()
 })
 
-test('controls need a token and report API errors', async ({ page }) => {
+test('controls are authorized automatically and report API errors', async ({ page }) => {
+  await page.goto('/#/controls')
+  await expect(page.getByTestId('token-auto')).toBeVisible()
+  await expect(page.getByLabel('API token')).toHaveCount(0)
+  const pause = page.getByRole('button', { name: 'Pause entries' })
+  await expect(pause).toBeEnabled()
+  await pause.click()
+  await expect(page.getByText('invalid or missing API token')).toBeVisible()
+})
+
+test('falls back to a token box when automatic sign-in is unavailable', async ({ page }) => {
+  await page.unrouteAll()
+  await mockApi(page, { autoToken: false })
   await page.goto('/#/controls')
   const pause = page.getByRole('button', { name: 'Pause entries' })
   await expect(pause).toBeDisabled()
-  await page.getByLabel('API token').fill('wrong')
-  await pause.click()
-  await expect(page.getByText('invalid or missing API token')).toBeVisible()
+  await page.getByLabel('API token').fill('typed')
+  await expect(pause).toBeEnabled()
 })
 
 test('backtesting page shows runs, metrics, curve and trades', async ({ page }) => {
@@ -35,8 +46,20 @@ test('backtesting page shows runs, metrics, curve and trades', async ({ page }) 
   await expect(page.getByTestId('backtest-detail').getByTestId('equity-chart')).toBeVisible()
   await expect(page.getByText('Profit factor')).toBeVisible()
   const run = page.getByRole('button', { name: 'Run backtest' })
-  await expect(run).toBeDisabled()
-  await page.getByLabel('API token').fill('wrong')
+  await expect(page.getByTestId('token-auto')).toBeVisible()
   await run.click()
   await expect(page.getByText('invalid or missing API token')).toBeVisible()
+})
+
+test('theme toggle switches light and dark and is remembered', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto('/')
+  const html = page.locator('html')
+  await expect(html).toHaveClass(/dark/)
+  await page.getByRole('radio', { name: 'Light theme' }).click()
+  await expect(html).not.toHaveClass(/dark/)
+  await page.reload()
+  await expect(html).not.toHaveClass(/dark/)
+  await page.getByRole('radio', { name: 'Match system theme' }).click()
+  await expect(html).toHaveClass(/dark/)
 })

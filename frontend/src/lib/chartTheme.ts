@@ -1,8 +1,8 @@
 import { ColorType, TickMarkType, type ChartOptions, type DeepPartial, type Time } from 'lightweight-charts'
 
-/** Grayscale palette for charts (D-019), following the OS light/dark mode. */
+/** Grayscale palette for charts (D-019), following the selected light/dark theme. */
 export function grays() {
-  const dark = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches
+  const dark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
   return dark
     ? { bg: '#0a0a0a', text: '#a3a3a3', grid: '#262626', line: '#fafafa', up: '#d4d4d4', down: '#525252', muted: '#737373' }
     : { bg: '#ffffff', text: '#737373', grid: '#f5f5f5', line: '#171717', up: '#a3a3a3', down: '#171717', muted: '#a3a3a3' }

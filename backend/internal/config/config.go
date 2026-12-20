@@ -34,6 +34,8 @@ type Config struct {
 	// APIToken protects state-changing API calls. Empty means all
 	// state-changing calls are refused (fail closed).
 	APIToken string
+	// DashboardAutoToken lets the local dashboard fetch APIToken itself.
+	DashboardAutoToken bool
 
 	OllamaBaseURL   string
 	OllamaModel     string
@@ -180,17 +182,18 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	c := Config{
-		Env:             get("APP_ENV", "development"),
-		Host:            get("APP_HOST", "127.0.0.1"),
-		Port:            atoi("APP_PORT", "8080"),
-		LogLevel:        strings.ToLower(get("LOG_LEVEL", "info")),
-		DatabasePath:    get("DATABASE_PATH", "./data/microtrader.db"),
-		APIToken:        get("API_TOKEN", ""),
-		OllamaBaseURL:   get("OLLAMA_BASE_URL", "http://localhost:11434"),
-		OllamaModel:     get("OLLAMA_MODEL", ""),
-		OllamaNumCtx:    atoi("OLLAMA_NUM_CTX", "8192"),
-		AIMinConfidence: atof("AI_MIN_CONFIDENCE", "0.6"),
-		AITimeout:       atoi("AI_TIMEOUT_SECONDS", "90"),
+		Env:                get("APP_ENV", "development"),
+		Host:               get("APP_HOST", "127.0.0.1"),
+		Port:               atoi("APP_PORT", "8080"),
+		LogLevel:           strings.ToLower(get("LOG_LEVEL", "info")),
+		DatabasePath:       get("DATABASE_PATH", "./data/microtrader.db"),
+		APIToken:           get("API_TOKEN", ""),
+		DashboardAutoToken: atob("DASHBOARD_AUTO_TOKEN", "true"),
+		OllamaBaseURL:      get("OLLAMA_BASE_URL", "http://localhost:11434"),
+		OllamaModel:        get("OLLAMA_MODEL", ""),
+		OllamaNumCtx:       atoi("OLLAMA_NUM_CTX", "8192"),
+		AIMinConfidence:    atof("AI_MIN_CONFIDENCE", "0.6"),
+		AITimeout:          atoi("AI_TIMEOUT_SECONDS", "90"),
 		// Alpaca's own docs and SDKs name these APCA_API_KEY_ID and
 		// APCA_API_SECRET_KEY; both spellings are accepted.
 		AlpacaAPIKey:              get("ALPACA_API_KEY", get("APCA_API_KEY_ID", get("ALPACA_API_KEY_ID", ""))),

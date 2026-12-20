@@ -1,6 +1,7 @@
-import { KeyRound, OctagonX, Pause, Play, Power } from 'lucide-react'
+import { OctagonX, Pause, Play, Power } from 'lucide-react'
 import { useState } from 'react'
 
+import { ApiTokenField } from '@/components/ApiTokenField'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
@@ -14,17 +15,16 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { TOKEN_KEY } from '@/lib/token'
+import { rememberManualToken, tokenOf, useApiToken } from '@/lib/token'
 import { controlSimulation, type SimAction } from '@/services/api'
 import type { SimulationView } from '@/types/api'
 
 
 /** Start, pause, resume and emergency-stop the simulation. The API token is
- * kept only in this browser tab's sessionStorage. */
+ * provided by the local backend (see useApiToken). */
 export function SimControls({ view, onChange }: { view?: SimulationView; onChange?: () => void }) {
-  const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY) ?? '')
+  const [tokenState, setToken] = useApiToken()
+  const token = tokenOf(tokenState)
   const [busy, setBusy] = useState<SimAction | null>(null)
   const [error, setError] = useState('')
   const [done, setDone] = useState('')
@@ -37,7 +37,7 @@ export function SimControls({ view, onChange }: { view?: SimulationView; onChang
     setDone('')
     try {
       await controlSimulation(action, token)
-      sessionStorage.setItem(TOKEN_KEY, token)
+      rememberManualToken(tokenState)
       setDone(`${action.replace('-', ' ')}: done`)
       onChange?.()
     } catch (e) {
@@ -52,24 +52,11 @@ export function SimControls({ view, onChange }: { view?: SimulationView; onChang
       <CardHeader>
         <CardTitle>Simulation controls</CardTitle>
         <CardDescription>
-          Every control needs the API token from your <code className="font-mono">.env</code>. It stays in this tab only.
+          Changes here act on the running simulation. Emergency stop closes every position.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="space-y-2">
-          <Label htmlFor="api-token" className="flex items-center gap-2">
-            <KeyRound className="size-4" /> API token
-          </Label>
-          <Input
-            id="api-token"
-            type="password"
-            autoComplete="off"
-            placeholder="API_TOKEN"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-            className="max-w-sm font-mono"
-          />
-        </div>
+        <ApiTokenField state={tokenState} onChange={setToken} />
         {error && (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>

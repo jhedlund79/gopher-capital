@@ -101,6 +101,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Auditor:            a,
 		Logger:             log,
 		APIToken:           cfg.APIToken,
+		LocalToken:         cfg.DashboardAutoToken,
 		Version:            Version,
 		TradingMode:        cfg.TradingMode,
 		LiveTradingEnabled: cfg.LiveTradingEnabled,

@@ -1,2 +1,57 @@
-/** sessionStorage key for the API token (kept only in this browser tab). */
+import { useEffect, useState } from 'react'
+
+/** sessionStorage key for a token typed by hand (kept only in this tab). */
 export const TOKEN_KEY = 'microtrader.apiToken'
+
+export type TokenState =
+  | { kind: 'loading' }
+  | { kind: 'auto'; token: string } // provided by the local backend
+  | { kind: 'missing' } // API_TOKEN is empty in .env
+  | { kind: 'manual'; token: string; reason: string } // automatic sign-in unavailable: type it
+
+let cached: Promise<TokenState> | undefined
+
+async function fetchLocalToken(): Promise<TokenState> {
+  const manual = (reason: string): TokenState => ({ kind: 'manual', token: sessionStorage.getItem(TOKEN_KEY) ?? '', reason })
+  try {
+    const res = await fetch('/api/v1/auth/local-token', { headers: { 'X-MicroTrader-Dashboard': '1' } })
+    const body = (await res.json()) as { token?: string; configured?: boolean; error?: string }
+    if (!res.ok) return manual(body.error ?? `HTTP ${res.status}`)
+    return body.configured && body.token ? { kind: 'auto', token: body.token } : { kind: 'missing' }
+  } catch (e) {
+    return manual(e instanceof Error ? e.message : String(e))
+  }
+}
+
+/** The API token for state-changing calls. On this computer the backend
+ * provides it automatically, so nothing has to be typed. */
+export function useApiToken(): [TokenState, (token: string) => void] {
+  const [state, setState] = useState<TokenState>({ kind: 'loading' })
+  useEffect(() => {
+    let live = true
+    cached ??= fetchLocalToken()
+    void cached.then((s) => {
+      if (!s || s.kind === 'missing') cached = undefined // retry after .env is fixed
+      if (live) setState(s)
+    })
+    return () => {
+      live = false
+    }
+  }, [])
+  const setManual = (token: string) =>
+    setState((s) => (s.kind === 'manual' ? { ...s, token } : s))
+  return [state, setManual]
+}
+
+/** The token to send, or '' if none is available yet. */
+export const tokenOf = (s: TokenState) => (s.kind === 'auto' || s.kind === 'manual' ? s.token : '')
+
+/** Remembers a typed token for this tab once it has worked. */
+export function rememberManualToken(s: TokenState) {
+  if (s.kind === 'manual' && s.token) sessionStorage.setItem(TOKEN_KEY, s.token)
+}
+
+/** For tests. */
+export function resetTokenCache() {
+  cached = undefined
+}

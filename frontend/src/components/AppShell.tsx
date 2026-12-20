@@ -1,6 +1,7 @@
 import { Activity, Gauge } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 
+import { ThemeToggle } from '@/components/ThemeToggle'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import {
@@ -123,6 +124,7 @@ export function AppShell({ route, children }: { route: string; children: ReactNo
           <Separator orientation="vertical" className="hidden data-[orientation=vertical]:h-4 sm:block" />
           <Clock />
           <SessionBadge />
+          <ThemeToggle />
         </header>
         <div className="mx-auto w-full max-w-7xl flex-1 space-y-1 p-4 md:p-6">
           <p className="text-muted-foreground mb-5 text-sm">{current.description}</p>

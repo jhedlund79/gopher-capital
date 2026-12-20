@@ -48,13 +48,17 @@ const ai = { mode: 'gate', model: 'qwen3.8:27b', provider: 'ollama', min_confide
   installed_models: [{ name: 'qwen3.8:27b', digest: 'x', size: 19e9 }], prompt_version: 'candidate-review-v1' }
 
 /** Serves every /api/v1 call from fixtures so the UI can be tested offline. */
-export async function mockApi(page: Page) {
+export async function mockApi(page: Page, opts: { autoToken?: boolean } = {}) {
+  const autoToken = opts.autoToken ?? true
   await page.route('**/api/v1/**', async (route) => {
     const url = new URL(route.request().url())
     const p = url.pathname.replace('/api/v1', '')
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
     if (route.request().method() === 'POST') return json({ error: 'invalid or missing API token' }, 401)
     switch (true) {
+      case p === '/auth/local-token':
+        return autoToken ? json({ token: 'test-token', configured: true })
+          : json({ error: 'the API token is only provided to the dashboard on this computer' }, 403)
       case p === '/health': return json(health)
       case p === '/simulation': return json(simView)
       case p === '/trades': return json({ trades, fills })
