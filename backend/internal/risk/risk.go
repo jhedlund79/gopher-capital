@@ -84,6 +84,18 @@ type EntryRequest struct {
 	EstPrice    money.Cents // expected execution price incl. slippage
 	AIAllowed   bool
 	AIReason    string
+	// Gates are market-context rules evaluated by other packages (market
+	// regime, earnings/news). They can block an entry or shrink its size;
+	// they can never enlarge it.
+	Gates []Gate
+}
+
+// Gate is one market-context rule outcome. A failed blocking gate refuses
+// the entry; a gate with 0 < Scale < 1 shrinks the risk and position
+// budgets (the smallest scale wins). Scale 0 or >= 1 means no change.
+type Gate struct {
+	Check
+	Scale float64 `json:"scale,omitempty"`
 }
 
 // Check is one named rule outcome.
@@ -101,8 +113,10 @@ type Decision struct {
 	EstPrice    money.Cents  `json:"est_price_cents"`
 	EstCost     money.Cents  `json:"est_cost_cents"`
 	PlannedRisk money.Cents  `json:"planned_risk_cents"`
-	Reason      string       `json:"reason"`
-	Checks      []Check      `json:"checks"`
+	// SizeScale is the market-context size multiplier applied (1 = full size).
+	SizeScale float64 `json:"size_scale"`
+	Reason    string  `json:"reason"`
+	Checks    []Check `json:"checks"`
 }
 
 // CheckEntry evaluates every rule and sizes the position. Every check is
@@ -124,18 +138,34 @@ func (l Limits) CheckEntry(s State, r EntryRequest) Decision {
 	add("max_trades_per_day", s.TradesToday < l.MaxTradesPerDay, true, "%d entries today (max %d)", s.TradesToday, l.MaxTradesPerDay)
 	add("daily_loss", s.DayPnL > -l.DailyLossLimit, true, "day P&L %s (shutdown at -%s)", s.DayPnL, l.DailyLossLimit)
 	add("min_price", r.Ask >= l.MinPrice, true, "price %.2f (min %.2f)", r.Ask, l.MinPrice)
+	scale := 1.0
+	for _, g := range r.Gates {
+		d.Checks = append(d.Checks, g.Check)
+		if g.Scale > 0 && g.Scale < scale {
+			scale = g.Scale
+		}
+	}
+	d.SizeScale = scale
 
 	stop := money.Down(r.Stop)
 	perShare := r.EstPrice - stop
 	add("valid_stop", r.Stop > 0 && perShare > 0, true, "stop %.2f below entry %s", r.Stop, r.EstPrice)
 
 	if r.EstPrice > 0 && perShare > 0 {
-		byRisk := money.SharesFor(l.RiskPerTradeMax, perShare)
-		byPos := money.SharesFor(l.MaxPositionValue, r.EstPrice)
+		riskBudget, posBudget := l.RiskPerTradeMax, l.MaxPositionValue
+		if scale < 1 {
+			riskBudget = money.Cents(float64(riskBudget) * scale)
+			posBudget = money.Cents(float64(posBudget) * scale)
+		}
+		byRisk := money.SharesFor(riskBudget, perShare)
+		byPos := money.SharesFor(posBudget, r.EstPrice)
 		byExp := money.SharesFor(max(l.MaxExposure-s.Exposure, 0), r.EstPrice)
 		byCash := money.SharesFor(max(s.Cash-s.ReservedCash, 0), r.EstPrice)
 		qty := min(byRisk, byPos, byExp, byCash)
 		limiter := map[money.Shares]string{byCash: "buying power", byExp: "max exposure", byPos: "max position value", byRisk: "max risk per trade"}[qty]
+		if scale < 1 && (qty == byRisk || qty == byPos) {
+			limiter += fmt.Sprintf(" × %.0f%% market-context size", scale*100)
+		}
 		if !l.FractionalShares {
 			qty -= qty % money.ShareUnit
 		}
@@ -167,6 +197,9 @@ func (l Limits) CheckEntry(s State, r EntryRequest) Decision {
 		d.Qty, d.EstCost, d.PlannedRisk = 0, 0, 0
 	} else {
 		d.Reason = fmt.Sprintf("buy %s at ~%s, planned risk %s", d.Qty, d.EstPrice, d.PlannedRisk)
+		if scale < 1 {
+			d.Reason += fmt.Sprintf(" (size reduced to %.0f%% by market context)", scale*100)
+		}
 	}
 	return d
 }

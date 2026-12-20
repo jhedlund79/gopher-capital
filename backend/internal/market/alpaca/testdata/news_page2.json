@@ -1,0 +1,18 @@
+{
+  "news": [
+    {
+      "id": 41220010,
+      "headline": "Microsoft Announces New Data Center Investment",
+      "author": "John Roe",
+      "created_at": "2026-12-17T20:15:00Z",
+      "updated_at": "2026-12-17T20:16:00Z",
+      "summary": "Microsoft said it will invest in new capacity.",
+      "content": "",
+      "images": [],
+      "symbols": ["MSFT"],
+      "source": "benzinga",
+      "url": "https://www.benzinga.com/news/26/12/41220010/microsoft-data-center"
+    }
+  ],
+  "next_page_token": null
+}

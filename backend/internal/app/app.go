@@ -52,6 +52,7 @@ type App struct {
 	reports  *reports.Service
 	alerts   *alerts.Notifier
 	finalJob finalReportJob
+	mctx     *marketContext // market regime + news filters (regime.go)
 }
 
 // New opens the database (running migrations) and builds the HTTP server.
@@ -81,6 +82,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, err
 	}
 	if err := a.buildSettings(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := a.buildMarketContext(ctx); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -135,6 +140,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			},
 			Backup: a.Backup, Backups: func() ([]storage.BackupInfo, error) { return storage.ListBackups(a.cfg.BackupDir) },
 		},
+		MarketContext: a.mctx,
 	})
 	a.server = &http.Server{
 		Addr:              cfg.Addr(),
@@ -309,6 +315,7 @@ func (a *App) Run(ctx context.Context) error {
 	go a.simLoop(ctx)
 	go a.reportLoop(ctx)
 	go a.watchLoop(ctx)
+	go a.marketContextLoop(ctx)
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- a.server.Serve(ln) }()

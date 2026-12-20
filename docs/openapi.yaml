@@ -447,6 +447,89 @@ components:
         limits: { type: object, additionalProperties: true }
         execution: { type: object, additionalProperties: true }
         feed: { type: string }
+    RegimeConfig:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        symbols: { type: array, items: { type: string, enum: [SPY, QQQ] }, minItems: 1, maxItems: 2 }
+        fast_ema: { type: integer, minimum: 2 }
+        slow_ema: { type: integer, maximum: 200 }
+        risk_off_drawdown_pct: { type: number, description: "Intraday drop from max(previous close, day high) that is risk_off" }
+        caution_drawdown_pct: { type: number, description: "Smaller drop that downgrades risk_on to neutral" }
+        risk_off_action: { type: string, enum: [block, shrink] }
+        risk_off_size_pct: { type: integer, minimum: 10, maximum: 100 }
+        neutral_size_pct: { type: integer, minimum: 10, maximum: 100 }
+    RegimeReading:
+      type: object
+      properties:
+        symbol: { type: string }
+        level: { type: string, enum: [risk_on, neutral, risk_off, unknown] }
+        price: { type: number }
+        price_source: { type: string, enum: [intraday, previous_close] }
+        ema_fast: { type: number }
+        ema_slow: { type: number }
+        prev_close: { type: number }
+        day_high: { type: number }
+        drawdown_pct: { type: number }
+        daily_bars: { type: integer }
+        reasons: { type: array, items: { type: string } }
+    Regime:
+      type: object
+      description: Deterministic market regime (worst of the configured index ETFs). Unknown (not enough data) is treated as neutral.
+      properties:
+        level: { type: string, enum: [risk_on, neutral, risk_off, unknown] }
+        enabled: { type: boolean }
+        as_of: { type: string, format: date-time }
+        summary: { type: string }
+        effect: { type: string }
+        size_pct: { type: integer }
+        blocks_entries: { type: boolean }
+        readings: { type: array, items: { $ref: "#/components/schemas/RegimeReading" } }
+    NewsConfig:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        skip_earnings_day: { type: boolean }
+        refresh_minutes: { type: integer, minimum: 5, maximum: 240 }
+        lookback_hours: { type: integer, minimum: 12, maximum: 168 }
+        major_news_count: { type: integer, minimum: 2, maximum: 50 }
+        ai_headlines: { type: integer, minimum: 0, maximum: 10 }
+    NewsArticle:
+      type: object
+      properties:
+        id: { type: integer }
+        headline: { type: string }
+        summary: { type: string }
+        author: { type: string }
+        source: { type: string }
+        url: { type: string }
+        symbols: { type: array, items: { type: string } }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    SymbolNews:
+      type: object
+      properties:
+        symbol: { type: string }
+        flags:
+          type: object
+          description: Headline-based flags. Alpaca has no earnings calendar, so earnings are detected from headlines.
+          properties:
+            earnings_today: { type: boolean }
+            earnings_soon: { type: boolean }
+            major_news: { type: boolean }
+            count_24h: { type: integer }
+            reasons: { type: array, items: { type: string } }
+            latest_at: { type: string, format: date-time }
+        articles: { type: array, items: { $ref: "#/components/schemas/NewsArticle" } }
+        fetched_at: { type: string, format: date-time }
+        error: { type: string }
+    MarketContext:
+      type: object
+      properties:
+        regime: { $ref: "#/components/schemas/Regime" }
+        regime_config: { $ref: "#/components/schemas/RegimeConfig" }
+        news_config: { $ref: "#/components/schemas/NewsConfig" }
+        news_available: { type: boolean }
 paths:
   /health:
     get:
@@ -739,3 +822,67 @@ paths:
       responses:
         "200": { description: Result, content: { application/json: { schema: { $ref: "#/components/schemas/BacktestResult" } } } }
         "404": { description: Unknown run, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /market-context:
+    get:
+      summary: Current market regime (and its explanation) plus the regime and news filter settings
+      operationId: getMarketContext
+      responses:
+        "200": { description: Market context, content: { application/json: { schema: { $ref: "#/components/schemas/MarketContext" } } } }
+  /market-context/settings:
+    put:
+      summary: Update the regime and/or news filter settings (stored; survive restarts)
+      operationId: updateMarketContextSettings
+      security: [{ bearerToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                regime: { $ref: "#/components/schemas/RegimeConfig" }
+                news: { $ref: "#/components/schemas/NewsConfig" }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/MarketContext" } } } }
+        "400": { description: Invalid settings, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+  /news:
+    get:
+      summary: Cached headlines and earnings/major-news flags per symbol (default the symbol universe)
+      operationId: listNews
+      parameters:
+        - { name: symbols, in: query, schema: { type: string }, description: "Comma-separated, at most 50" }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 5 }, description: Articles per symbol }
+      responses:
+        "200":
+          description: News
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  symbols: { type: array, items: { $ref: "#/components/schemas/SymbolNews" } }
+                  available: { type: boolean }
+                  config: { $ref: "#/components/schemas/NewsConfig" }
+        "400": { description: Invalid symbol, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /news/{symbol}:
+    get:
+      summary: Cached headlines and flags for one symbol
+      operationId: getSymbolNews
+      parameters:
+        - { name: symbol, in: path, required: true, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        "200": { description: News, content: { application/json: { schema: { $ref: "#/components/schemas/SymbolNews" } } } }
+        "400": { description: Invalid symbol, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /news/refresh:
+    post:
+      summary: Fetch headlines now from the Alpaca News API (read-only GET upstream)
+      operationId: refreshNews
+      security: [{ bearerToken: [] }]
+      requestBody: { required: false, content: { application/json: { schema: { type: object, properties: { symbols: { type: array, items: { type: string } } } } } } }
+      responses:
+        "200": { description: Refresh report, content: { application/json: { schema: { type: object, properties: { requested: { type: array, items: { type: string } }, fetched: { type: integer }, errors: { type: array, items: { type: string } } } } } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: No news source (Alpaca keys not configured), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }

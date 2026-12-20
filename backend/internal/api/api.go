@@ -45,6 +45,8 @@ type Options struct {
 	// the per-area options.
 	Symbols  func() []string
 	Insights *InsightsOptions
+	// MarketContext serves the market regime and news (optional).
+	MarketContext MarketContext
 }
 
 // symbols returns the live universe, or static when no provider is set.
@@ -74,6 +76,7 @@ func NewHandler(o Options) http.Handler {
 	s.registerSimulation(mux)
 	s.registerBacktest(mux)
 	s.registerInsights(mux)
+	s.registerMarketContext(mux)
 	// Unknown /api/v1 routes return JSON 404s rather than the default text.
 	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")

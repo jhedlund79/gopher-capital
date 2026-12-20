@@ -42,7 +42,15 @@ type Config struct {
 	Execution         sim.Config
 	FallbackSpreadBps float64
 	Logger            *slog.Logger
+	// EntryFilter, if set, adds market-context gates (market regime,
+	// earnings/news) to every entry's risk check. It can block or shrink an
+	// entry, never enlarge it, and is never consulted for exits.
+	EntryFilter EntryFilter
 }
+
+// EntryFilter returns market-context gates for a proposed entry. It runs
+// with the engine locked and must not call back into the engine.
+type EntryFilter func(ctx context.Context, symbol string, now time.Time) []risk.Gate
 
 // Engine is the autonomous simulation loop. All public methods are safe
 // for concurrent use; they are serialized internally.
@@ -104,6 +112,13 @@ func (e *Engine) SetLimits(l risk.Limits) error {
 	defer e.mu.Unlock()
 	e.cfg.Limits = l
 	return nil
+}
+
+// SetEntryFilter replaces the market-context entry filter (nil = none).
+func (e *Engine) SetEntryFilter(f EntryFilter) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.cfg.EntryFilter = f
 }
 
 // ExecutionConfig returns the execution model settings (for display).
@@ -387,6 +402,9 @@ func (e *Engine) enter(ctx context.Context, sig strategy.Signal, aiAllowed bool,
 	if usable {
 		req.EstPrice = e.b.EstimateBuy(q)
 	}
+	if e.cfg.EntryFilter != nil {
+		req.Gates = e.cfg.EntryFilter(ctx, sig.Symbol, st.Now)
+	}
 	d := e.cfg.Limits.CheckEntry(st, req)
 	if !d.Allowed {
 		e.event(ctx, "entry_rejected", sig.Symbol, sig.UID, true, d.Reason, map[string]any{"checks": d.Checks})
@@ -408,7 +426,7 @@ func (e *Engine) enter(ctx context.Context, sig strategy.Signal, aiAllowed bool,
 	// Keep the passed checks too, so every trade's journal can show why the
 	// risk engine allowed it (non-blocking, informational).
 	e.event(ctx, "entry_accepted", sig.Symbol, sig.UID, false, d.Reason, map[string]any{"checks": d.Checks, "order_id": o.ID,
-		"planned_risk_cents": d.PlannedRisk, "est_cost_cents": d.EstCost})
+		"planned_risk_cents": d.PlannedRisk, "est_cost_cents": d.EstCost, "size_scale": d.SizeScale})
 	e.lastSnapshot = time.Time{} // snapshot after a fill
 	return SignalOutcome{Status: "order_submitted", Reason: d.Reason, Order: &o, Decision: &d}
 }

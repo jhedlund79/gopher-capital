@@ -53,6 +53,7 @@ func (a *App) backtestConfig() backtest.Config {
 			SellFeeBps: c.SimSellFeeBps, Fractional: c.SimFractionalShares},
 		StartingCapital: money.FromDollars(int64(c.SimulationStartingCapital)), EODExitMinutes: c.SimEODExitMinutes,
 		FallbackSpreadBps: c.SimFallbackSpreadBps, Logger: a.log.With("component", "backtest"),
+		Regime: a.regimeForBacktest(),
 	}
 }
 
@@ -75,7 +76,7 @@ func (a *App) prepareBacktest(ctx context.Context, req backtest.Request) error {
 			return fmt.Errorf("fetch %s bars: %s", r.Symbol, r.Error)
 		}
 	}
-	return nil
+	return a.prepareRegimeBacktest(ctx, from, to)
 }
 
 func (a *App) buildBacktest() {

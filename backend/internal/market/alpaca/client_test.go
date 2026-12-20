@@ -280,3 +280,43 @@ func TestScreenerEndpoints(t *testing.T) {
 		}
 	}
 }
+
+func TestNewsPaginatesWithGETOnly(t *testing.T) {
+	c, fake := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1beta1/news" {
+			http.NotFound(w, r)
+			return
+		}
+		q := r.URL.Query()
+		if q.Get("symbols") != "AAPL,MSFT" || q.Get("sort") != "desc" || q.Get("include_content") != "false" ||
+			(q.Get("limit") != "50" && q.Get("limit") != "2") || q.Get("start") != "2026-12-17T00:00:00Z" {
+			t.Errorf("bad query %s", r.URL.RawQuery)
+		}
+		if q.Get("page_token") == "" {
+			w.Write(fixture(t, "news_page1.json"))
+		} else {
+			w.Write(fixture(t, "news_page2.json"))
+		}
+	})
+	got, err := c.News(context.Background(), []string{"AAPL", "MSFT"}, time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[0].ID != 41230001 || got[0].URL == "" || got[1].URL != "" || len(got[1].Symbols) != 3 ||
+		got[2].Headline != "Microsoft Announces New Data Center Investment" || got[0].CreatedAt.Location() != time.UTC {
+		t.Fatalf("news = %+v", got)
+	}
+	if len(fake.requests) != 2 {
+		t.Fatalf("want 2 pages, got %d requests", len(fake.requests))
+	}
+	for _, r := range fake.requests {
+		if r.Method != http.MethodGet {
+			t.Errorf("non-GET request %s %s", r.Method, r.URL)
+		}
+	}
+	// limit stops pagination early.
+	fake.requests = nil
+	if got, err := c.News(context.Background(), []string{"AAPL", "MSFT"}, time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC), 2); err != nil || len(got) != 2 {
+		t.Fatalf("limited = %d %v", len(got), err)
+	}
+}
