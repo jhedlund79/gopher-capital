@@ -342,6 +342,17 @@ export interface BacktestMetrics {
   pnl_by_symbol_cents: Record<string, number>
   sessions: number
   halted_days: number
+  buy_hold_return_pct?: number
+  buy_hold_pnl_cents?: number
+}
+
+export interface SymbolDiag {
+  bars_in_range: number
+  scans: number
+  evaluated: number
+  entry_signals: number
+  skipped: Record<string, number>
+  failed_checks: Record<string, number>
 }
 
 export interface BacktestSummary {
@@ -392,4 +403,7 @@ export interface BacktestResult {
   warnings: string[]
   duration_ms: number
   fingerprint: string
+  diagnostics?: Record<string, SymbolDiag>
+  buy_hold?: Record<string, { first_open: number; last_close: number; return_pct: number }>
+  benchmark?: { time: string; equity_cents: number }[]
 }

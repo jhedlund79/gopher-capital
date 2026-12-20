@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -201,4 +202,37 @@ func TestRunStartingCapital(t *testing.T) {
 	if _, err := Run(ctx, src, scratch, testConfig(t), bad); err == nil {
 		t.Fatal("expected capital validation error")
 	}
+}
+
+func TestRunExplainsNoTradesAndBuyHold(t *testing.T) {
+	ctx := context.Background()
+	src := newFakeSource("AAA")
+	// Make the stock drift steadily down with flat volume: no entries.
+	for i := range src.bars["AAA"] {
+		b := &src.bars["AAA"][i]
+		p := 50 * (1 - float64(i)*0.00005)
+		b.Open, b.Close, b.High, b.Low, b.VWAP, b.Volume = p, p*0.99995, p*1.0003, p*0.9997, p, 10000
+	}
+	res, err := Run(ctx, src, scratch, testConfig(t), Request{Symbols: []string{"AAA", "ZZZ"}, From: "2026-11-16", To: "2026-12-11"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Metrics.Trades != 0 || res.Metrics.NetPnL != 0 {
+		t.Fatalf("expected no trades: %+v", res.Metrics)
+	}
+	d := res.Diagnostics["AAA"]
+	if d.BarsInRange == 0 || d.Scans == 0 || d.Evaluated == 0 || len(d.FailedChecks) == 0 {
+		t.Fatalf("diagnostics: %+v", d)
+	}
+	bh := res.BuyHold["AAA"]
+	if bh.ReturnPct >= 0 || res.Metrics.BuyHoldReturnPct >= 0 || len(res.Benchmark) != res.Metrics.Sessions {
+		t.Fatalf("buy and hold: %+v %v", bh, res.Metrics.BuyHoldReturnPct)
+	}
+	joined := strings.Join(res.Warnings, "\n")
+	for _, want := range []string{"No trades", "AAA: no bar met every entry rule", "ZZZ: no price bars"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("warnings missing %q:\n%s", want, joined)
+		}
+	}
+	t.Log(joined)
 }

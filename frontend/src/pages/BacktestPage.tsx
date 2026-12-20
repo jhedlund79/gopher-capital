@@ -211,6 +211,7 @@ function RunsTable({ runs, selected, onSelect }: { runs: BacktestSummary[]; sele
 }
 
 function CapitalSummary({ m }: { m: BacktestMetrics }) {
+  const bh = m.buy_hold_return_pct
   return (
     <Card className="py-5" data-testid="capital-summary">
       <CardContent className="grid items-center gap-6 px-6 sm:grid-cols-[1fr_auto_1fr_1fr]">
@@ -230,6 +231,13 @@ function CapitalSummary({ m }: { m: BacktestMetrics }) {
           </div>
           <div className="text-muted-foreground text-sm tabular-nums">{pct(m.return_pct)} after fees and slippage</div>
         </div>
+        {bh !== undefined && (
+          <p className="text-muted-foreground border-t pt-3 text-sm sm:col-span-4">
+            Buying and holding the same stocks (equal weight, no costs) would have {(m.buy_hold_pnl_cents ?? 0) >= 0 ? 'made' : 'lost'}{' '}
+            <span className="text-foreground font-medium tabular-nums">{usd(Math.abs(m.buy_hold_pnl_cents ?? 0))} ({pct(bh)})</span>.
+            {m.trades === 0 && ' The strategy made no trades, so the account stayed in cash.'}
+          </p>
+        )}
       </CardContent>
     </Card>
   )
@@ -282,6 +290,48 @@ function assumptionValue(k: string, v: string | number | boolean): string {
   return String(v)
 }
 
+function topReason(m: Record<string, number>): string {
+  const top = Object.entries(m).sort((a, b) => b[1] - a[1])[0]
+  return top ? `${human(top[0])} (${top[1]}×)` : '—'
+}
+
+function SymbolTable({ r }: { r: BacktestResult }) {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Symbol</TableHead>
+          <TableHead className="text-right">Stock move</TableHead>
+          <TableHead className="text-right">Strategy P&L</TableHead>
+          <TableHead className="text-right">Bars</TableHead>
+          <TableHead className="text-right">Usable bar closes</TableHead>
+          <TableHead className="text-right">Entry signals</TableHead>
+          <TableHead>Most common blocker</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {r.request.symbols.map((sym) => {
+          const d = r.diagnostics?.[sym]
+          const bh = r.buy_hold?.[sym]
+          const blocker = !d || d.bars_in_range === 0 ? 'No price data (download history)'
+            : d.evaluated === 0 ? `Data unusable: ${topReason(d.skipped)}` : topReason(d.failed_checks)
+          return (
+            <TableRow key={sym}>
+              <TableCell className="font-mono font-medium">{sym}</TableCell>
+              <TableCell className="text-right tabular-nums">{bh ? pct(bh.return_pct) : '—'}</TableCell>
+              <TableCell className="text-right"><Pnl cents={r.metrics.pnl_by_symbol_cents[sym] ?? 0} /></TableCell>
+              <TableCell className="text-right tabular-nums">{d?.bars_in_range.toLocaleString() ?? 0}</TableCell>
+              <TableCell className="text-right tabular-nums">{d ? `${d.evaluated.toLocaleString()} / ${d.scans.toLocaleString()}` : '—'}</TableCell>
+              <TableCell className="text-right tabular-nums">{d?.entry_signals ?? 0}</TableCell>
+              <TableCell className="text-muted-foreground text-xs">{blocker}</TableCell>
+            </TableRow>
+          )
+        })}
+      </TableBody>
+    </Table>
+  )
+}
+
 function RunDetail({ id }: { id: string }) {
   const load = useCallback((signal: AbortSignal) => getBacktest(id, signal), [id])
   const res = usePolling(load, 300_000)
@@ -323,14 +373,15 @@ function RunDetail({ id }: { id: string }) {
         <Card className="xl:col-span-2">
           <CardHeader>
             <CardTitle>Equity curve</CardTitle>
-            <CardDescription>Account value through the run; the dashed line is the starting capital.</CardDescription>
+            <CardDescription>Strategy account value (solid), buy and hold of the same stocks (dashed) and starting capital (dotted).</CardDescription>
           </CardHeader>
           <CardContent>
             {r.equity.length < 2 ? (
               <Empty>Not enough points to draw a curve.</Empty>
             ) : (
               <EquityCurve points={r.equity.map((p) => ({ time: p.time, cents: p.equity_cents }))} height={400}
-                baselineCents={m.starting_capital_cents} />
+                baselineCents={m.starting_capital_cents}
+                compare={r.benchmark?.map((p) => ({ time: p.time, cents: p.equity_cents }))} />
             )}
           </CardContent>
         </Card>
@@ -346,6 +397,17 @@ function RunDetail({ id }: { id: string }) {
           </CardContent>
         </Card>
       </div>
+      {r.diagnostics && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Per symbol</CardTitle>
+            <CardDescription>How each stock moved, what the strategy did with it, and the entry rule that most often said no.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <SymbolTable r={r} />
+          </CardContent>
+        </Card>
+      )}
       <Card>
         <CardHeader>
           <CardTitle>Trades</CardTitle>

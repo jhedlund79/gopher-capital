@@ -166,6 +166,8 @@ type Metrics struct {
 	BySymbol         map[string]money.Cents `json:"pnl_by_symbol_cents"`
 	Sessions         int                    `json:"sessions"`
 	HaltedDays       int                    `json:"halted_days"`
+	BuyHoldReturnPct float64                `json:"buy_hold_return_pct"` // equal-weight, no costs
+	BuyHoldPnL       money.Cents            `json:"buy_hold_pnl_cents"`
 }
 
 // Result is a complete, reproducible run record.
@@ -186,8 +188,14 @@ type Result struct {
 	Trades      []broker.Trade   `json:"trades"`
 	Equity      []EquityPoint    `json:"equity"`
 	Warnings    []string         `json:"warnings"`
-	DurationMs  int64            `json:"duration_ms"`
-	Fingerprint string           `json:"fingerprint"` // hash of inputs + data, for reproducibility checks
+	// Diagnostics explains what the scanner saw per symbol.
+	Diagnostics map[string]SymbolDiag `json:"diagnostics"`
+	// BuyHold is each stock's own move; Benchmark is an equal-weight
+	// buy-and-hold curve of the same symbols with the same capital.
+	BuyHold     map[string]BuyHold `json:"buy_hold"`
+	Benchmark   []EquityPoint      `json:"benchmark"`
+	DurationMs  int64              `json:"duration_ms"`
+	Fingerprint string             `json:"fingerprint"` // hash of inputs + data, for reproducibility checks
 }
 
 // Summary is the list view of a run.
@@ -294,7 +302,7 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 			fmt.Fprintf(h, "%s%d%.4f%.4f%.4f%.4f%d", sym, b.Start.Unix(), b.Open, b.High, b.Low, b.Close, b.Volume)
 		}
 		if inRange == 0 {
-			res.Warnings = append(res.Warnings, fmt.Sprintf("%s: no stored bars in range", sym))
+			res.Warnings = append(res.Warnings, fmt.Sprintf("%s: no price bars stored for this range; tick \"Download missing history\" (or FETCH=1)", sym))
 		}
 	}
 	res.Fingerprint = hex.EncodeToString(h.Sum(nil))[:16]
@@ -337,6 +345,7 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 		},
 	})
 
+	diag := diagnostics{}
 	for _, s := range sessions {
 		if err := ctx.Err(); err != nil {
 			return Result{}, err
@@ -344,7 +353,7 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 		m.Sessions++
 		for t := s.Open.Add(tfDur); !t.After(s.Close); t = t.Add(tfDur) {
 			rp.now = t.Add(time.Second)
-			sc.Run(ctx, req.Symbols)
+			diag.record(sc.Run(ctx, req.Symbols))
 			if err := eng.Tick(ctx); err != nil {
 				return Result{}, fmt.Errorf("tick %s: %w", rp.now, err)
 			}
@@ -391,8 +400,27 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 	if v.Account != nil {
 		m.Fees = v.Account.Fees
 	}
+	res.Diagnostics = diag.out()
+	for _, sym := range req.Symbols {
+		sd := res.Diagnostics[sym]
+		if sd.Skipped == nil {
+			sd.Skipped, sd.FailedChecks = map[string]int{}, map[string]int{}
+		}
+		for _, b := range rp.bars[sym] {
+			if !b.Start.Before(sessions[0].Open) {
+				sd.BarsInRange++
+			}
+		}
+		res.Diagnostics[sym] = sd
+	}
+	res.BuyHold, res.Benchmark = buyAndHold(rp.bars, req.Symbols, sessions, cfg.StartingCapital)
+	if n := len(res.Benchmark); n > 0 {
+		m.BuyHoldPnL = res.Benchmark[n-1].Equity - cfg.StartingCapital
+		m.BuyHoldReturnPct = round2(float64(m.BuyHoldPnL) / float64(cfg.StartingCapital) * 100)
+	}
 	if m.Trades == 0 {
-		res.Warnings = append(res.Warnings, "no trades: the strategy found no qualifying entries in this range")
+		res.Warnings = append(res.Warnings, "No trades: the strategy found no qualifying entries in this range, so the account stayed in cash.")
+		res.Warnings = append(res.Warnings, explainNoTrades(res.Diagnostics, req.Symbols)...)
 	}
 	res.DurationMs = time.Since(began).Milliseconds()
 	return res, nil
