@@ -128,3 +128,22 @@
     @apply bg-background text-foreground antialiased;
   }
 }
+
+/* Printing (Reports → Print / PDF): only the page content, on white. */
+@media print {
+  [data-slot='sidebar'],
+  [data-slot='sidebar-gap'],
+  [data-slot='sidebar-container'],
+  header {
+    display: none !important;
+  }
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  [data-slot='sidebar-inset'] {
+    margin: 0 !important;
+    box-shadow: none !important;
+  }
+}

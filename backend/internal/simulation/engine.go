@@ -405,6 +405,10 @@ func (e *Engine) enter(ctx context.Context, sig strategy.Signal, aiAllowed bool,
 		return SignalOutcome{Status: "order_rejected", Reason: o.RejectReason, Order: &o, Decision: &d}
 	}
 	e.log.Info("entry", "symbol", o.Symbol, "qty", o.Qty, "filled", o.FilledQty, "price", o.AvgFillPrice.String())
+	// Keep the passed checks too, so every trade's journal can show why the
+	// risk engine allowed it (non-blocking, informational).
+	e.event(ctx, "entry_accepted", sig.Symbol, sig.UID, false, d.Reason, map[string]any{"checks": d.Checks, "order_id": o.ID,
+		"planned_risk_cents": d.PlannedRisk, "est_cost_cents": d.EstCost})
 	e.lastSnapshot = time.Time{} // snapshot after a fill
 	return SignalOutcome{Status: "order_submitted", Reason: d.Reason, Order: &o, Decision: &d}
 }

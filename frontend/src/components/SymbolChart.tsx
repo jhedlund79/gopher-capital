@@ -60,8 +60,8 @@ function Chart({ bars, signals, fills }: { bars: Bar[]; signals: Signal[]; fills
   return <div ref={el} className="h-[360px] w-full" data-testid="symbol-chart" />
 }
 
-export function SymbolChart({ symbols, pollMs = 30_000 }: { symbols: string[]; pollMs?: number }) {
-  const [symbol, setSymbol] = useState(symbols[0] ?? 'SPY')
+export function SymbolChart({ symbols, initial, pollMs = 30_000 }: { symbols: string[]; initial?: string; pollMs?: number }) {
+  const [symbol, setSymbol] = useState(initial && symbols.includes(initial) ? initial : (symbols[0] ?? 'SPY'))
   const loadBars = useMemo(() => (s: AbortSignal) => getBars(symbol, s), [symbol])
   const loadSignals = useMemo(() => (s: AbortSignal) => getSymbolSignals(symbol, s), [symbol])
   const loadFills = useMemo(() => (s: AbortSignal) => getTrades(s, 500), [])

@@ -90,6 +90,9 @@ export interface Signal {
   target?: number
   status: string
   status_reason?: string
+  indicators?: Record<string, number>
+  reasons?: Check[]
+  params_hash?: string
 }
 
 export interface SymbolScan {
@@ -389,4 +392,226 @@ export interface BacktestResult {
   warnings: string[]
   duration_ms: number
   fingerprint: string
+}
+
+// --- Product features: performance, journal, activity, reports, settings ---
+
+export interface EquityPt {
+  time: string
+  equity_cents: number
+}
+
+export interface PerfDay {
+  date: string
+  start_equity_cents: number
+  end_equity_cents: number
+  pnl_cents: number
+  return_pct: number
+  trades: number
+  wins: number
+  losses: number
+  realized_pnl_cents: number
+  fees_cents: number
+  best_trade_cents: number
+  worst_trade_cents: number
+}
+
+export interface PerfGroup {
+  key: string
+  trades: number
+  wins: number
+  net_pnl_cents: number
+  win_rate: number
+}
+
+export interface PerfStats {
+  starting_capital_cents: number
+  current_equity_cents: number
+  net_pnl_cents: number
+  return_pct: number
+  realized_pnl_cents: number
+  unrealized_pnl_cents: number
+  trades: number
+  wins: number
+  losses: number
+  win_rate: number
+  avg_win_cents: number
+  avg_loss_cents: number
+  expectancy_cents: number
+  profit_factor: number
+  payoff_ratio: number
+  best_trade?: Trade
+  worst_trade?: Trade
+  max_drawdown_cents: number
+  max_drawdown_pct: number
+  current_drawdown_cents: number
+  fees_cents: number
+  slippage_cents: number
+  avg_hold_minutes: number
+  max_win_streak: number
+  max_loss_streak: number
+  trading_days: number
+  positive_days: number
+  negative_days: number
+  daily_sharpe: number
+  days: PerfDay[]
+  by_symbol: PerfGroup[]
+  by_exit_reason: PerfGroup[]
+  by_entry_hour: PerfGroup[]
+  equity: EquityPt[]
+  drawdown: EquityPt[]
+  generated_at: string
+}
+
+export interface PerformanceView {
+  session: SimSession
+  stats: PerfStats
+}
+
+export interface RiskEventFull extends RiskEvent {
+  signal_uid?: string
+  details?: { checks?: { name: string; passed: boolean; blocking: boolean; detail: string }[] } & Record<string, unknown>
+}
+
+export interface Journal {
+  trade: Trade & { entry_order_id: string; exit_order_id: string; opened_at: string; gross_pnl_cents: number }
+  entry_order?: Order & { stop_cents?: number; target_cents?: number }
+  exit_order?: Order
+  fills: Fill[]
+  signal?: Signal
+  analysis?: Analysis
+  risk_events: RiskEventFull[]
+  bars: Bar[]
+  hold_minutes: number
+  return_pct: number
+  r_multiple: number
+  notes: string[]
+}
+
+export interface ActivityItem {
+  id: string
+  time: string
+  category: string
+  action: string
+  symbol?: string
+  summary: string
+  severity: 'info' | 'warn' | 'critical'
+  ref?: string
+  details?: Record<string, unknown>
+}
+
+export interface DailySummary {
+  session_id: string
+  date: string
+  day: PerfDay
+  cumulative_pnl_cents: number
+  trades: Trade[]
+  signals: number
+  ai_vetoes: number
+  risk_rejections: number
+  halted: boolean
+  risk_events: RiskEvent[]
+  headline: string
+}
+
+export interface BaselineResult {
+  backtest_id: string
+  net_pnl_cents: number
+  return_pct: number
+  trades: number
+  win_rate: number
+  profit_factor: number
+  max_drawdown_cents: number
+  note: string
+}
+
+export interface FinalReport {
+  session: SimSession
+  generated_at: string
+  complete: boolean
+  stats: PerfStats
+  strategy: { strategies: string[] | null; entry_signals: number; exit_signals: number; executed: number; signal_outcomes: Record<string, number> }
+  ai: {
+    models: ModelStats[] | null
+    analyses: number
+    invalid: number
+    vetoes: number
+    approved: number
+    approved_trades: number
+    approved_trades_wins: number
+    approved_trades_pnl_cents: number
+  }
+  risk: { rejections: number; rejections_by_rule: Record<string, number>; halts: RiskEvent[]; halted_days: number }
+  data_quality: { feed: string; fills: number; fallback_priced_fills: number; notes: string[] }
+  baseline?: BaselineResult
+  baseline_error?: string
+  disclaimers: string[]
+}
+
+export interface RiskSettings {
+  max_open_positions: number
+  max_exposure_cents: number
+  max_position_value_cents: number
+  risk_per_trade_min_cents: number
+  risk_per_trade_max_cents: number
+  daily_loss_limit_cents: number
+  max_trades_per_day: number
+}
+
+export interface AIRuntime {
+  mode: 'off' | 'advisory' | 'gate'
+  model: string
+  min_confidence: number
+}
+
+export interface AlertSettings {
+  desktop: boolean
+  ntfy_server: string
+  ntfy_topic: string
+  events: string[] | null
+}
+
+export interface SettingsValues {
+  symbols: string[]
+  risk: RiskSettings
+  ai: AIRuntime
+  alerts: AlertSettings
+}
+
+export interface SettingsView {
+  values: SettingsValues
+  defaults: SettingsValues
+  overridden: Record<'symbols' | 'risk' | 'ai' | 'alerts', boolean>
+  bounds: { MaxExposure: number; MaxSymbols: number }
+  alert_events: string[]
+  live_trading_enabled: boolean
+  trading_mode: string
+}
+
+export interface AlertItem {
+  id: number
+  time: string
+  kind: string
+  title: string
+  body: string
+  priority: 'default' | 'high'
+  channels: string[]
+}
+
+export interface BackupInfo {
+  name: string
+  size_bytes: number
+  created_at: string
+}
+
+export interface StrategyInfo {
+  id: string
+  name: string
+  description: string
+  version: number
+  active: boolean
+  params: Record<string, number | boolean | string>
+  defaults: Record<string, number | boolean | string>
+  params_hash?: string
+  warmup_bars?: number
 }

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 
+import { productFixture } from './productMocks'
 import { backtestList, backtestResult, events, fills, orders, simView, trades } from '../src/test/fixtures'
 
 // Deterministic synthetic 5-minute bars for one session (no network).
@@ -55,6 +56,8 @@ export async function mockApi(page: Page, opts: { autoToken?: boolean } = {}) {
     const p = url.pathname.replace('/api/v1', '')
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
     if (route.request().method() === 'POST') return json({ error: 'invalid or missing API token' }, 401)
+    const product = productFixture(p, url)
+    if (product !== undefined) return json(product)
     switch (true) {
       case p === '/auth/local-token':
         return autoToken ? json({ token: 'test-token', configured: true })

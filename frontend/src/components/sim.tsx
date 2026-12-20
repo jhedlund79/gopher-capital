@@ -116,7 +116,7 @@ export function TradesTable({ items }: { items: Trade[] }) {
       </TableHeader>
       <TableBody>
         {items.map((t) => (
-          <TableRow key={t.id}>
+          <TableRow key={t.id} className="cursor-pointer" onClick={() => (window.location.hash = `/journal?trade=${t.id}`)} title="Open in the trade journal">
             <TableCell className="text-muted-foreground text-xs">{etShort(t.closed_at)}</TableCell>
             <TableCell className="font-mono font-medium">{t.symbol}</TableCell>
             <TableCell className="text-right tabular-nums">{t.qty}</TableCell>

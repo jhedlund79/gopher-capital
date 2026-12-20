@@ -127,7 +127,7 @@ func (s *server) performance(w http.ResponseWriter, r *http.Request) {
 }
 
 var activityCategories = map[string]bool{"system": true, "security": true, "simulation": true, "settings": true, "market": true,
-	"scanner": true, "backtest": true, "risk": true, "order": true, "signal": true, "ai": true, "alert": true, "report": true}
+	"scanner": true, "backtest": true, "strategy": true, "risk": true, "order": true, "signal": true, "ai": true, "alert": true, "report": true}
 
 func (s *server) activity(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()

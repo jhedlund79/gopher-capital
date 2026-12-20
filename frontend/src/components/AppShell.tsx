@@ -1,6 +1,9 @@
 import { Activity, Gauge } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 
+import { AlertsBell } from '@/components/AlertsBell'
+import { CommandPalette } from '@/components/CommandPalette'
+import { ModeBadge } from '@/components/ModeBadge'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
@@ -21,7 +24,7 @@ import {
 } from '@/components/ui/sidebar'
 import { usePolling } from '@/hooks/usePolling'
 import { exchangeTime } from '@/lib/format'
-import { routes } from '@/lib/routes'
+import { routeGroups, routes } from '@/lib/routes'
 import { getMarketStatus, getSimulation } from '@/services/api'
 
 const clockFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', second: '2-digit' })
@@ -63,7 +66,6 @@ function SessionBadge() {
 
 export function AppShell({ route, children }: { route: string; children: ReactNode }) {
   const current = routes.find((r) => r.path === route) ?? routes[0]
-  const groups = ['Trading', 'Research', 'System'] as const
   return (
     <SidebarProvider>
       <Sidebar collapsible="icon" variant="inset">
@@ -85,7 +87,7 @@ export function AppShell({ route, children }: { route: string; children: ReactNo
           </SidebarMenu>
         </SidebarHeader>
         <SidebarContent>
-          {groups.map((g) => (
+          {routeGroups.map((g) => (
             <SidebarGroup key={g}>
               <SidebarGroupLabel>{g}</SidebarGroupLabel>
               <SidebarGroupContent>
@@ -117,13 +119,18 @@ export function AppShell({ route, children }: { route: string; children: ReactNo
         <header className="bg-background/95 sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b px-4 backdrop-blur">
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
-          <div className="min-w-0 flex-1">
-            <h1 className="truncate text-sm font-semibold">{current.title}</h1>
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <h1 className="shrink-0 text-sm font-semibold whitespace-nowrap">{current.title}</h1>
+            <ModeBadge />
           </div>
+          <CommandPalette />
           <MarketBadge />
           <Separator orientation="vertical" className="hidden data-[orientation=vertical]:h-4 sm:block" />
-          <Clock />
+          <span className="hidden xl:inline">
+            <Clock />
+          </span>
           <SessionBadge />
+          <AlertsBell />
           <ThemeToggle />
         </header>
         <div className="mx-auto w-full max-w-7xl flex-1 space-y-1 p-4 md:p-6">

@@ -1,4 +1,15 @@
 import type {
+  ActivityItem,
+  AlertItem,
+  BackupInfo,
+  DailySummary,
+  FinalReport,
+  Journal,
+  PerformanceView,
+  SettingsValues,
+  SettingsView,
+  SimSession,
+  StrategyInfo,
   AIStatus,
   Analysis,
   BacktestJob,
@@ -115,3 +126,82 @@ export async function controlSimulation(action: SimAction, token: string, reason
 }
 
 export const getRiskEvents = (signal?: AbortSignal) => getJSON<{ events: RiskEvent[] }>('/risk/events?limit=8', signal)
+
+// --- Product features ---
+
+const q = (params: Record<string, string | number | undefined>) => {
+  const u = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') u.set(k, String(v))
+  const s = u.toString()
+  return s ? `?${s}` : ''
+}
+
+export const getSessions = (signal?: AbortSignal) => getJSON<{ sessions: SimSession[] }>('/sessions', signal)
+
+export const getPerformance = (session?: string, signal?: AbortSignal) =>
+  getJSON<PerformanceView>(`/performance${q({ session })}`, signal)
+
+export const getJournal = (tradeId: number, signal?: AbortSignal) => getJSON<Journal>(`/trades/${tradeId}/journal`, signal)
+
+export const getAllTrades = (signal?: AbortSignal) => getJSON<{ trades: Trade[]; fills: Fill[] }>('/trades?limit=1000', signal)
+
+export interface ActivityQuery {
+  category?: string
+  q?: string
+  symbol?: string
+  before?: string
+  limit?: number
+}
+
+export const getActivity = (f: ActivityQuery, signal?: AbortSignal) =>
+  getJSON<{ items: ActivityItem[] }>(`/activity${q({ ...f })}`, signal)
+
+export const getDailyReports = (session?: string, signal?: AbortSignal) =>
+  getJSON<{ session: SimSession; days: DailySummary[] }>(`/reports/daily${q({ session })}`, signal)
+
+export const getFinalReport = (session?: string, signal?: AbortSignal) =>
+  getJSON<{ stored: boolean; stored_at?: string; report: FinalReport }>(`/reports/final${q({ session })}`, signal)
+
+export const generateFinalReport = (session: string, token: string) =>
+  postJSON<{ status: string }>(`/reports/final${q({ session })}`, token, {})
+
+export const exportUrl = (what: 'trades.csv' | 'daily.csv' | 'activity.csv', session?: string) =>
+  `${BASE}/export/${what}${q({ session })}`
+
+export const getSettings = (signal?: AbortSignal) => getJSON<SettingsView>('/settings', signal)
+
+async function sendJSON<T>(method: 'PUT' | 'POST', path: string, token: string, body: unknown): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    let detail = ''
+    try {
+      detail = ((await res.json()) as { error?: string }).error ?? ''
+    } catch {
+      /* not JSON */
+    }
+    throw new Error(detail || `HTTP ${res.status}`)
+  }
+  return (await res.json()) as T
+}
+
+export const saveSettings = (patch: Partial<SettingsValues>, token: string) => sendJSON<SettingsView>('PUT', '/settings', token, patch)
+
+export const resetSettings = (sections: string[], token: string) =>
+  sendJSON<SettingsView>('POST', '/settings/reset', token, { sections })
+
+export const getStrategies = (signal?: AbortSignal) => getJSON<{ strategies: StrategyInfo[] }>('/strategies', signal)
+
+export const saveStrategyParams = (id: string, params: Record<string, unknown>, token: string) =>
+  sendJSON<unknown>('PUT', `/strategies/${encodeURIComponent(id)}/params`, token, params)
+
+export const getAlerts = (after = 0, signal?: AbortSignal) => getJSON<{ alerts: AlertItem[] }>(`/alerts${q({ after })}`, signal)
+
+export const sendTestAlert = (token: string) => postJSON<{ alerts: AlertItem[] }>('/alerts/test', token, {})
+
+export const getBackups = (signal?: AbortSignal) => getJSON<{ backups: BackupInfo[] }>('/backups', signal)
+
+export const runBackup = (token: string) => postJSON<{ backup: BackupInfo }>('/backups', token, {})

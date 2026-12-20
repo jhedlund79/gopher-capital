@@ -43,6 +43,6 @@ export const etShort = (iso: string) => shortFmt.format(new Date(iso))
 
 /** "end_of_day" → "End of day". */
 export function human(s: string): string {
-  const t = s.replace(/[_-]/g, ' ')
+  const t = s.replace(/[_-]/g, ' ').replace(/\b(ema|rsi|atr|vwap|ai|roc|eod|pnl|csv)\b/gi, (w) => w.toUpperCase())
   return t.charAt(0).toUpperCase() + t.slice(1)
 }

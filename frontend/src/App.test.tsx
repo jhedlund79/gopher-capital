@@ -23,6 +23,7 @@ function api(url: string) {
   if (url.includes('/market/status'))
     return { provider_configured: true, provider: 'alpaca', feed: 'iex', limitations: [], symbols: ['SPY', 'AAPL'], timeframe: '5Min',
       polling_enabled: true, market: { now: '2026-12-21T15:00:00Z', is_open: true, calendar_known: true, early_close: false } }
+  if (url.includes('/alerts')) return { alerts: [] }
   if (url.includes('/health')) return { status: 'ok', version: 'dev', time: '', database: 'ok', schema_version: 5, trading_mode: 'simulation', live_trading_enabled: false }
   return {}
 }

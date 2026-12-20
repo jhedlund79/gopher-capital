@@ -174,7 +174,12 @@ type ActivityFilter struct {
 // id, time, category, action, symbol, summary, severity, ref, details.
 const activitySQL = `
 SELECT 'audit:' || id AS id, occurred_at AS t, category AS category, action AS action, '' AS symbol,
-       action || CASE WHEN details NOT IN ('{}', '') THEN ' ' || details ELSE '' END AS summary,
+       CASE WHEN category = 'alert' THEN coalesce(json_extract(details, '$.title'), action) || ': ' || coalesce(json_extract(details, '$.body'), '')
+            WHEN category = 'settings' THEN 'Settings ' || action || coalesce(' (' || (SELECT group_concat(value, ', ') FROM json_each(details, '$.sections')) || ')', '')
+            WHEN category = 'security' THEN 'Refused ' || coalesce(json_extract(details, '$.method'), '') || ' ' ||
+                 coalesce(json_extract(details, '$.path'), '') || coalesce(' (' || json_extract(details, '$.reason') || ')', '')
+            ELSE upper(substr(action, 1, 1)) || replace(substr(action, 2), '_', ' ') ||
+                 coalesce(': ' || json_extract(details, '$.reason'), '') END AS summary,
        CASE WHEN category = 'security' THEN 'warn' ELSE 'info' END AS severity, subject AS ref, details AS details
   FROM audit_events
 UNION ALL
