@@ -1,8 +1,8 @@
 # NEXT_SESSION
 
-**Phase:** 3 — Strategy and Scanner (backend done: indicators, strategy, scanner, signals, API). Phases 1–2 complete; branch `claude/project-thread-u7m99b` pushed, no PR (Jason: push the working branch freely; ask before PRs/merges to main, real-money trading, or deleting data).
-**Next exact task:** 3.6 — dashboard Scanner card (GET /api/v1/scanner + /signals) and OpenAPI entries for strategies/signals/scanner; then mark Phase 3 done, push.
-**Then:** Phase 4 — Ollama AI provider interface, structured JSON validation, ai_analyses + model_configurations tables, AI review of ENTER_LONG signals (advisory only).
+**Phase:** 4 — Local AI (starting). Phases 1–3 complete. Phases 1–2 complete; branch `claude/project-thread-u7m99b` pushed, no PR (Jason: push the working branch freely; ask before PRs/merges to main, real-money trading, or deleting data).
+**Next exact task:** 4.1 — `backend/internal/ai`: Provider interface + Ollama client (POST /api/chat, stream=false, `format` = JSON schema) + strict Recommendation validation (fail safe). Fake-Ollama tests.
+**Then:** 4.2 migration 000004 (ai_analyses, model_configurations) → 4.3 prompt builder (versioned) from Evaluation/indicators, never credentials → 4.4 AI reviewer: for each new ENTER_LONG signal, store analysis, mark signal ai_reviewed (advisory only) → 4.5 API /ai/analyses, /ai/models, /ai/status + dashboard AI card → push.
 **Waiting on Jason:** run `make market-check` on his Mac (keys only there). Never ask for keys in chat.
 **Standing goals:** monochrome shadcn/ui UI (D-019). Long-term real-money autonomy (D-018) is NOT to be built; keep market client read-only, design a `Broker` interface in Phase 5.
 **Watch out for:**

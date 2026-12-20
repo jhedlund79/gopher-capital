@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MicroTrader AI API
-  version: 0.2.0
+  version: 0.3.0
   description: |
     Local-only API for the MicroTrader AI simulation. Binds to 127.0.0.1 by default.
     State-changing requests (POST, PUT, PATCH, DELETE) require `Authorization: Bearer <API_TOKEN>`;
@@ -130,6 +130,79 @@ components:
             next_close: { type: string, format: date-time }
             early_close: { type: boolean }
         last_sync: { $ref: "#/components/schemas/SyncReport" }
+    Check:
+      type: object
+      properties: { name: { type: string }, passed: { type: boolean }, detail: { type: string } }
+    Evaluation:
+      type: object
+      properties:
+        symbol: { type: string }
+        bar_start: { type: string, format: date-time }
+        price: { type: number }
+        action: { type: string, enum: [NONE, ENTER_LONG, EXIT_LONG] }
+        score: { type: number }
+        stop: { type: number }
+        target: { type: number }
+        indicators: { type: object, additionalProperties: { type: number } }
+        entry_checks: { type: array, items: { $ref: "#/components/schemas/Check" } }
+        exit_checks: { type: array, items: { $ref: "#/components/schemas/Check" } }
+        note: { type: string }
+    Signal:
+      type: object
+      properties:
+        id: { type: integer }
+        uid: { type: string }
+        strategy_id: { type: string }
+        strategy_version: { type: integer }
+        params_hash: { type: string }
+        symbol: { type: string }
+        timeframe: { type: string }
+        bar_start: { type: string, format: date-time }
+        generated_at: { type: string, format: date-time }
+        action: { type: string, enum: [ENTER_LONG, EXIT_LONG] }
+        score: { type: number }
+        price: { type: number }
+        stop: { type: number }
+        target: { type: number }
+        indicators: { type: object, additionalProperties: { type: number } }
+        reasons: { type: array, items: { $ref: "#/components/schemas/Check" } }
+        feed: { type: string }
+        status: { type: string, enum: [new, ai_reviewed, accepted, rejected, expired, executed] }
+        status_reason: { type: string }
+    ScanResult:
+      type: object
+      nullable: true
+      properties:
+        ran_at: { type: string, format: date-time }
+        live: { type: boolean }
+        session_date: { type: string, format: date }
+        strategy_id: { type: string }
+        params_hash: { type: string }
+        timeframe: { type: string }
+        error: { type: string }
+        symbols:
+          type: array
+          items:
+            type: object
+            properties:
+              symbol: { type: string }
+              evaluation: { $ref: "#/components/schemas/Evaluation" }
+              data_quality: { $ref: "#/components/schemas/SeriesReport" }
+              signal: { $ref: "#/components/schemas/Signal" }
+              new_signal: { type: boolean }
+              skipped: { type: string }
+    StrategyView:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        version: { type: integer }
+        active: { type: boolean }
+        params: { type: object, additionalProperties: true }
+        defaults: { type: object, additionalProperties: true }
+        params_hash: { type: string }
+        warmup_bars: { type: integer }
 paths:
   /health:
     get:
@@ -215,3 +288,45 @@ paths:
         "502": { description: Sync finished with provider errors, content: { application/json: { schema: { $ref: "#/components/schemas/SyncReport" } } } }
         "401": { description: Missing or invalid token }
         "503": { description: Alpaca keys not configured }
+  /strategies:
+    get:
+      summary: Active strategy with current and default parameters
+      operationId: listStrategies
+      responses:
+        "200": { description: Strategies, content: { application/json: { schema: { type: object, properties: { strategies: { type: array, items: { $ref: "#/components/schemas/StrategyView" } } } } } } }
+  /strategies/{id}/params:
+    put:
+      summary: Change strategy parameters (partial update, validated, audited)
+      operationId: updateStrategyParams
+      security: [{ bearerToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, example: momentum } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: true, example: { rsi_min: 55 } } } }
+      responses:
+        "200": { description: Updated strategy, content: { application/json: { schema: { $ref: "#/components/schemas/StrategyView" } } } }
+        "400": { description: Invalid parameters, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /signals:
+    get:
+      summary: Recorded signals, newest first
+      operationId: listSignals
+      parameters:
+        - { name: symbol, in: query, schema: { type: string } }
+        - { name: since, in: query, schema: { type: string, format: date-time } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 100 } }
+      responses:
+        "200": { description: Signals, content: { application/json: { schema: { type: object, properties: { signals: { type: array, items: { $ref: "#/components/schemas/Signal" } } } } } } }
+  /scanner:
+    get:
+      summary: Most recent scan result (null if none yet)
+      operationId: getLastScan
+      responses:
+        "200": { description: Last scan, content: { application/json: { schema: { type: object, properties: { scan: { $ref: "#/components/schemas/ScanResult" } } } } } }
+  /scanner/run:
+    post:
+      summary: Run the scanner now over the configured universe
+      operationId: runScanner
+      security: [{ bearerToken: [] }]
+      responses:
+        "200": { description: Scan result, content: { application/json: { schema: { type: object, properties: { scan: { $ref: "#/components/schemas/ScanResult" } } } } } }

@@ -1,0 +1,144 @@
+import { ArrowDownRight, ArrowUpRight, CircleAlert, Minus } from 'lucide-react'
+
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { usePolling } from '@/hooks/usePolling'
+import { ago, exchangeTime } from '@/lib/format'
+import { getLastScan, getSignals } from '@/services/api'
+import type { ScanResult, Signal, StrategyAction, SymbolScan } from '@/types/api'
+
+const num = (v: number | undefined, digits = 2) => (v === undefined ? '—' : v.toFixed(digits))
+const pct = (v: number | undefined) => (v === undefined ? '—' : `${(v * 100).toFixed(2)}%`)
+
+export function ActionBadge({ action }: { action: StrategyAction }) {
+  if (action === 'ENTER_LONG')
+    return (
+      <Badge>
+        <ArrowUpRight /> Enter long
+      </Badge>
+    )
+  if (action === 'EXIT_LONG')
+    return (
+      <Badge variant="outline">
+        <ArrowDownRight /> Exit
+      </Badge>
+    )
+  return (
+    <span className="text-muted-foreground inline-flex items-center gap-1 text-xs">
+      <Minus className="size-3" /> No setup
+    </span>
+  )
+}
+
+function failedChecks(s: SymbolScan): string {
+  const failed = s.evaluation?.entry_checks.filter((c) => !c.passed).map((c) => c.name.replaceAll('_', ' ')) ?? []
+  return failed.length ? `fails: ${failed.join(', ')}` : ''
+}
+
+function ScanTable({ scan }: { scan: ScanResult }) {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Symbol</TableHead>
+          <TableHead className="text-right">Price</TableHead>
+          <TableHead className="text-right">RSI</TableHead>
+          <TableHead className="text-right">Rel. vol</TableHead>
+          <TableHead className="text-right">Momentum</TableHead>
+          <TableHead className="text-right">vs VWAP</TableHead>
+          <TableHead>Setup</TableHead>
+          <TableHead>Why</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {scan.symbols.map((s) => {
+          const ind = s.evaluation?.indicators ?? {}
+          const vsVwap = ind.vwap ? ind.close / ind.vwap - 1 : undefined
+          return (
+            <TableRow key={s.symbol}>
+              <TableCell className="font-mono font-medium">{s.symbol}</TableCell>
+              <TableCell className="text-right tabular-nums">{num(ind.close)}</TableCell>
+              <TableCell className="text-right tabular-nums">{num(ind.rsi, 1)}</TableCell>
+              <TableCell className="text-right tabular-nums">{num(ind.relative_volume)}</TableCell>
+              <TableCell className="text-right tabular-nums">{pct(ind.momentum)}</TableCell>
+              <TableCell className="text-right tabular-nums">{pct(vsVwap)}</TableCell>
+              <TableCell>{s.evaluation ? <ActionBadge action={s.evaluation.action} /> : <span className="text-xs">Skipped</span>}</TableCell>
+              <TableCell className="text-muted-foreground max-w-72 truncate text-xs" title={s.skipped || failedChecks(s) || s.evaluation?.note}>
+                {s.skipped || s.evaluation?.note || failedChecks(s)}
+              </TableCell>
+            </TableRow>
+          )
+        })}
+      </TableBody>
+    </Table>
+  )
+}
+
+function SignalList({ signals }: { signals: Signal[] }) {
+  if (signals.length === 0) return <p className="text-muted-foreground text-sm">No signals recorded yet.</p>
+  return (
+    <ul className="divide-y text-sm">
+      {signals.map((s) => (
+        <li key={s.id} className="flex items-center justify-between gap-4 py-2">
+          <span className="flex items-center gap-3">
+            <span className="w-14 font-mono font-medium">{s.symbol}</span>
+            <ActionBadge action={s.action} />
+          </span>
+          <span className="tabular-nums">{s.price.toFixed(2)}</span>
+          <span className="text-muted-foreground text-xs">{exchangeTime(s.bar_start)}</span>
+          <Badge variant="secondary">{s.status}</Badge>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+export function ScannerPanel({ pollMs = 15_000 }: { pollMs?: number }) {
+  const scan = usePolling(getLastScan, pollMs)
+  const signals = usePolling(getSignals, pollMs)
+
+  return (
+    <Card className="md:col-span-2">
+      <CardHeader>
+        <CardTitle>Scanner</CardTitle>
+        <CardDescription>
+          Momentum strategy on stored bars
+          {scan.kind === 'ready' && scan.data.scan && ` · session ${scan.data.scan.session_date} · ran ${ago(scan.data.scan.ran_at)}`}
+        </CardDescription>
+        {scan.kind === 'ready' && scan.data.scan && (
+          <CardAction>
+            <Badge variant={scan.data.scan.live ? 'default' : 'outline'}>{scan.data.scan.live ? 'Live' : 'Informational'}</Badge>
+          </CardAction>
+        )}
+      </CardHeader>
+      <CardContent className="space-y-6">
+        {scan.kind === 'loading' && <Skeleton className="h-40 w-full" />}
+        {scan.kind === 'error' && (
+          <Alert variant="destructive">
+            <CircleAlert />
+            <AlertTitle>Scanner unavailable</AlertTitle>
+            <AlertDescription>{scan.message}</AlertDescription>
+          </Alert>
+        )}
+        {scan.kind === 'ready' && !scan.data.scan && (
+          <p className="text-muted-foreground text-sm">No scan yet. Scans run after each market-data sync while the market is open.</p>
+        )}
+        {scan.kind === 'ready' && scan.data.scan?.error && (
+          <Alert>
+            <CircleAlert />
+            <AlertTitle>Last scan could not run</AlertTitle>
+            <AlertDescription>{scan.data.scan.error}</AlertDescription>
+          </Alert>
+        )}
+        {scan.kind === 'ready' && scan.data.scan && scan.data.scan.symbols.length > 0 && <ScanTable scan={scan.data.scan} />}
+        <div className="space-y-2">
+          <h3 className="text-sm font-medium">Recent signals</h3>
+          {signals.kind === 'ready' ? <SignalList signals={signals.data.signals} /> : <Skeleton className="h-10 w-full" />}
+        </div>
+      </CardContent>
+    </Card>
+  )
+}

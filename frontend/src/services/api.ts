@@ -1,4 +1,4 @@
-import type { Health, MarketStatus } from '@/types/api'
+import type { Health, MarketStatus, ScanResult, Signal } from '@/types/api'
 
 const BASE = '/api/v1'
 
@@ -20,3 +20,8 @@ async function getJSON<T>(path: string, signal?: AbortSignal, okStatuses: number
 export const getHealth = (signal?: AbortSignal) => getJSON<Health>('/health', signal, [503])
 
 export const getMarketStatus = (signal?: AbortSignal) => getJSON<MarketStatus>('/market/status', signal)
+
+export const getLastScan = (signal?: AbortSignal) => getJSON<{ scan: ScanResult | null }>('/scanner', signal)
+
+export const getSignals = (signal?: AbortSignal) =>
+  getJSON<{ signals: Signal[] }>('/signals?limit=10', signal)

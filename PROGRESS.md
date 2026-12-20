@@ -3,7 +3,7 @@
 _Last updated: 2026-12-20_
 
 ## Current phase
-Phase 3 — Strategy and Scanner: **in progress**.
+Phase 3 — Strategy and Scanner: **complete** (2026-12-20). Next: Phase 4 (local AI).
 Phase 2 — Market Data: complete in code; pending Jason's `make market-check` run against the real Alpaca API.
 Phase 1 — Foundation: complete (pushed to GitHub branch `claude/project-thread-u7m99b`; no PR yet, per Jason).
 
@@ -40,8 +40,10 @@ Done:
 - 3.4 `internal/scanner`: loads stored bars (12 prior sessions), validates today's series, skips unusable/stale data, evaluates, records signals only while the market is open; keeps last result. Runs after every poller sync.
 - 3.5 API: GET /strategies, PUT /strategies/{id}/params (token, audited), GET /signals, GET /scanner, POST /scanner/run (token, audited). Covered by app end-to-end test.
 
+- 3.6 Dashboard Scanner card (per-symbol price/RSI/rel. volume/momentum/vs VWAP, setup badge, why-not reasons, recent signals) + OpenAPI v0.3.0. Vitest 8/8.
+
 ## In progress
-- 3.6 Dashboard Scanner card + OpenAPI for the new endpoints.
+Nothing — next is Phase 4.
 
 ## Remaining
 Phase 1: only Jason's confirmation of defaults D-001…D-005 and merging the branch into main when Jason is ready.
@@ -68,4 +70,4 @@ CLAUDE.md, PROJECT.md, ROADMAP.md, PROGRESS.md, DECISIONS.md, NEXT_SESSION.md, R
 - Docker Compose: both images build, backend container healthy, dashboard on 127.0.0.1:3000, `/api` proxied through nginx, token guard works.
 
 ## Exact next task
-3.6: frontend Scanner card (table of symbols: price, RSI, rel. volume, momentum, VWAP position, action/skip reason; Run scan button needs token → for now read-only display of GET /scanner + recent GET /signals) and OpenAPI entries for strategies/signals/scanner.
+Phase 4.1: `internal/ai`: Provider interface (Analyze(ctx, prompt) → raw text + model metadata), Ollama client (POST /api/chat with `format` JSON schema, stream=false, timeout), strict validation of the Recommendation JSON (symbol, action BUY/SELL/HOLD/NO_ACTION, confidence 0..1, reasoning, risk_flags, suggested_holding_period); fail safe on any error. Tests with a fake Ollama server.

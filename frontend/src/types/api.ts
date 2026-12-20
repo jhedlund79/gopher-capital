@@ -52,3 +52,61 @@ export interface MarketStatus {
   }
   last_sync?: SyncReport
 }
+
+export type StrategyAction = 'NONE' | 'ENTER_LONG' | 'EXIT_LONG'
+
+export interface Check {
+  name: string
+  passed: boolean
+  detail: string
+}
+
+export interface Evaluation {
+  symbol: string
+  bar_start?: string
+  price: number
+  action: StrategyAction
+  score: number
+  stop?: number
+  target?: number
+  indicators: Record<string, number>
+  entry_checks: Check[]
+  exit_checks: Check[]
+  note?: string
+}
+
+export interface Signal {
+  id: number
+  uid: string
+  strategy_id: string
+  symbol: string
+  timeframe: string
+  bar_start: string
+  generated_at: string
+  action: Exclude<StrategyAction, 'NONE'>
+  score: number
+  price: number
+  stop?: number
+  target?: number
+  status: string
+  status_reason?: string
+}
+
+export interface SymbolScan {
+  symbol: string
+  evaluation?: Evaluation
+  signal?: Signal
+  new_signal: boolean
+  skipped?: string
+}
+
+export interface ScanResult {
+  ran_at: string
+  live: boolean
+  session_date: string
+  strategy_id: string
+  params_hash: string
+  timeframe: string
+  symbols: SymbolScan[]
+  error?: string
+}

@@ -1,5 +1,6 @@
 import { HealthPanel } from '@/components/HealthPanel'
 import { MarketPanel } from '@/components/MarketPanel'
+import { ScannerPanel } from '@/components/ScannerPanel'
 import { Badge } from '@/components/ui/badge'
 
 export default function App() {
@@ -16,6 +17,7 @@ export default function App() {
       <main className="mx-auto grid max-w-6xl items-start gap-6 px-6 py-8 md:grid-cols-2">
         <HealthPanel />
         <MarketPanel />
+        <ScannerPanel />
       </main>
     </div>
   )
