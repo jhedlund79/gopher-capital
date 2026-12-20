@@ -220,11 +220,21 @@ export interface SimulationView {
   limits: {
     max_open_positions: number
     max_exposure_cents: number
+    max_position_value_cents: number
+    risk_per_trade_min_cents: number
     risk_per_trade_max_cents: number
     daily_loss_limit_cents: number
     max_trades_per_day: number
   }
-  execution: { slippage_bps: number; sell_fee_bps: number; partial_fills: boolean }
+  execution: {
+    slippage_bps: number
+    min_slippage_cents: number
+    commission_cents: number
+    sell_fee_bps: number
+    partial_fills: boolean
+    fallback_spread_bps: number
+    eod_exit_minutes: number
+  }
   feed: string
 }
 
@@ -247,4 +257,55 @@ export interface RiskEvent {
   symbol?: string
   blocking: boolean
   message: string
+}
+
+export interface Snapshot {
+  taken_at: string
+  cash_cents: number
+  positions_value_cents: number
+  equity_cents: number
+  realized_pnl_cents: number
+  unrealized_pnl_cents: number
+  open_positions: number
+}
+
+export interface Order {
+  id: string
+  client_order_id: string
+  symbol: string
+  side: 'buy' | 'sell'
+  type: 'market' | 'limit'
+  qty: number
+  filled_qty: number
+  avg_fill_price_cents: number
+  fees_cents: number
+  status: 'accepted' | 'partially_filled' | 'filled' | 'canceled' | 'rejected'
+  reject_reason?: string
+  intent: 'entry' | 'exit'
+  reason: string
+  signal_uid?: string
+  created_at: string
+}
+
+export interface Fill {
+  id: number
+  order_id: string
+  symbol: string
+  side: 'buy' | 'sell'
+  qty: number
+  price_cents: number
+  fee_cents: number
+  slippage_cents: number
+  price_source: string
+  filled_at: string
+}
+
+export interface Bar {
+  symbol: string
+  start: string
+  open: number
+  high: number
+  low: number
+  close: number
+  volume: number
 }

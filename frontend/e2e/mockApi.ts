@@ -1,0 +1,76 @@
+import type { Page } from '@playwright/test'
+
+import { events, fills, orders, simView, trades } from '../src/test/fixtures'
+
+// Deterministic synthetic 5-minute bars for one session (no network).
+function bars(symbol: string) {
+  const out = []
+  let price = symbol === 'AAPL' ? 100 : 400
+  const start = Date.parse('2026-12-21T14:30:00Z')
+  for (let i = 0; i < 60; i++) {
+    const drift = Math.sin(i / 6) * 0.35 + (i > 6 && i < 24 ? 0.12 : -0.02)
+    const open = price
+    const close = +(open + drift).toFixed(2)
+    const high = +(Math.max(open, close) + 0.15 + (i % 3) * 0.05).toFixed(2)
+    const low = +(Math.min(open, close) - 0.15 - (i % 4) * 0.04).toFixed(2)
+    out.push({ symbol, timeframe: '5Min', start: new Date(start + i * 300_000).toISOString(), open, high, low, close,
+      volume: 20_000 + ((i * 7919) % 30_000) })
+    price = close
+  }
+  return out
+}
+
+function snapshots() {
+  const out = []
+  let eq = 100000
+  const start = Date.parse('2026-12-21T14:35:00Z')
+  for (let i = 0; i < 400; i++) {
+    eq += Math.round(Math.sin(i / 17) * 40 + Math.cos(i / 5) * 15 + 3)
+    out.push({ taken_at: new Date(start + i * 1_800_000).toISOString(), cash_cents: eq, positions_value_cents: 0, equity_cents: eq,
+      realized_pnl_cents: eq - 100000, unrealized_pnl_cents: 0, open_positions: 0 })
+  }
+  return out
+}
+
+const market = {
+  provider_configured: true, provider: 'alpaca', feed: 'iex', symbols: ['SPY', 'QQQ', 'AAPL', 'MSFT', 'NVDA'], timeframe: '5Min',
+  polling_enabled: true, limitations: ['IEX feed: about 2-3% of consolidated volume; prices can differ from the SIP tape.'],
+  market: { now: '2026-12-21T17:00:00Z', is_open: true, calendar_known: true, early_close: false,
+    session: { date: '2026-12-21', open: '2026-12-21T14:30:00Z', close: '2026-12-21T21:00:00Z', early_close: false },
+    next_close: '2026-12-21T21:00:00Z', next_open: '2026-12-22T14:30:00Z' },
+  last_sync: { started_at: '2026-12-21T16:59:30Z', finished_at: '2026-12-21T16:59:31Z', calendar: 'ok', bars: [], ok: true },
+}
+
+const health = { status: 'ok', version: 'dev', time: '2026-12-21T17:00:00Z', database: 'ok', schema_version: 5,
+  trading_mode: 'simulation', live_trading_enabled: false }
+
+const ai = { mode: 'gate', model: 'qwen3.8:27b', provider: 'ollama', min_confidence: 0.6, reachable: true, model_installed: true,
+  installed_models: [{ name: 'qwen3.8:27b', digest: 'x', size: 19e9 }], prompt_version: 'candidate-review-v1' }
+
+/** Serves every /api/v1 call from fixtures so the UI can be tested offline. */
+export async function mockApi(page: Page) {
+  await page.route('**/api/v1/**', async (route) => {
+    const url = new URL(route.request().url())
+    const p = url.pathname.replace('/api/v1', '')
+    const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
+    if (route.request().method() === 'POST') return json({ error: 'invalid or missing API token' }, 401)
+    switch (true) {
+      case p === '/health': return json(health)
+      case p === '/simulation': return json(simView)
+      case p === '/trades': return json({ trades, fills })
+      case p === '/orders': return json({ orders })
+      case p === '/risk/events': return json({ events })
+      case p === '/portfolio': return json({ snapshots: snapshots(), day_pnl_cents: 190 })
+      case p === '/market/status': return json(market)
+      case p === '/market/bars': return json({ bars: bars(url.searchParams.get('symbol') ?? 'SPY') })
+      case p === '/signals': return json({ signals: [{ id: 1, uid: 'u', strategy_id: 'momentum', symbol: url.searchParams.get('symbol') ?? 'SPY',
+        timeframe: '5Min', bar_start: '2026-12-21T15:00:00Z', generated_at: '2026-12-21T15:05:00Z', action: 'ENTER_LONG', score: 0.7,
+        price: 100.2, status: 'order_submitted' }] })
+      case p === '/scanner': return json({ scan: null })
+      case p === '/ai/status': return json(ai)
+      case p === '/ai/analyses': return json({ analyses: [] })
+      case p === '/ai/models/stats': return json({ models: [] })
+      default: return json({ error: 'not found' }, 404)
+    }
+  })
+}

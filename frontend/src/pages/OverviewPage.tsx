@@ -1,0 +1,87 @@
+import { OctagonPause, ShieldAlert } from 'lucide-react'
+
+import { EquityChart } from '@/components/EquityChart'
+import { HealthPanel } from '@/components/HealthPanel'
+import { MarketPanel } from '@/components/MarketPanel'
+import { KpiStrip, PositionsTable, RiskEventsList, TradesTable } from '@/components/sim'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+import { usePolling } from '@/hooks/usePolling'
+import { exchangeTime } from '@/lib/format'
+import { getRiskEvents, getSimulation, getTrades } from '@/services/api'
+
+export function OverviewPage() {
+  const sim = usePolling(getSimulation, 10_000)
+  const trades = usePolling(getTrades, 10_000)
+  const events = usePolling(getRiskEvents, 10_000)
+  const v = sim.kind === 'ready' ? sim.data : undefined
+
+  return (
+    <div className="space-y-6">
+      {sim.kind === 'loading' && <Skeleton className="h-24 w-full" />}
+      {sim.kind === 'error' && (
+        <Alert variant="destructive">
+          <AlertTitle>Backend unavailable</AlertTitle>
+          <AlertDescription>{sim.message}</AlertDescription>
+        </Alert>
+      )}
+      {v && !v.session && (
+        <Alert>
+          <AlertTitle>No simulation yet</AlertTitle>
+          <AlertDescription>
+            Start one from Risk &amp; controls (or <code className="font-mono">make sim-start</code>). It runs for 30 calendar days with $1,000 of
+            virtual cash.
+          </AlertDescription>
+        </Alert>
+      )}
+      {v?.day?.halted && (
+        <Alert variant="destructive">
+          <ShieldAlert />
+          <AlertTitle>Trading halted for today</AlertTitle>
+          <AlertDescription>{v.day.halt_reason}</AlertDescription>
+        </Alert>
+      )}
+      {v?.session?.status === 'paused' && (
+        <Alert>
+          <OctagonPause />
+          <AlertTitle>Paused: no new entries</AlertTitle>
+          <AlertDescription>{v.session.notes || 'Open positions are still managed.'}</AlertDescription>
+        </Alert>
+      )}
+      {v?.session && <KpiStrip v={v} />}
+      <EquityChart />
+      {v?.session && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Open positions</CardTitle>
+            <CardDescription>
+              Marked at the bid. Every position is closed before the market closes. Session ends {exchangeTime(v.session.ends_at)}.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <PositionsTable items={v.valuation?.positions ?? []} />
+          </CardContent>
+        </Card>
+      )}
+      <div className="grid gap-6 xl:grid-cols-3">
+        <Card className="xl:col-span-2">
+          <CardHeader>
+            <CardTitle>Recent trades</CardTitle>
+          </CardHeader>
+          <CardContent>{trades.kind === 'ready' ? <TradesTable items={trades.data.trades} /> : <Skeleton className="h-20 w-full" />}</CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Risk events</CardTitle>
+          </CardHeader>
+          <CardContent>{events.kind === 'ready' ? <RiskEventsList items={events.data.events} /> : <Skeleton className="h-20 w-full" />}</CardContent>
+        </Card>
+      </div>
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <MarketPanel />
+        <HealthPanel />
+      </div>
+    </div>
+  )
+}

@@ -9,7 +9,7 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done. Full detail per pha
 | 3 | Strategy and Scanner | ✅ | 2 | Scanner generates repeatable, testable signals without AI |
 | 4 | Local AI (Ollama) | ✅ | 3 | Local model analyzes candidates; validated structured recommendations; no cloud inference |
 | 5 | Risk and Simulation Engine | ✅ | 3, 4 | Autonomous complete simulated cycle on $1,000; all risk limits enforced; restart-safe |
-| 6 | Dashboard | ⬜ | 5 | Monitor and control the simulation from the local dashboard |
+| 6 | Dashboard | ✅ | 5 | Monitor and control the simulation from the local dashboard |
 | 7 | Backtesting | ⬜ | 3, 5 | Reproducible historical results including execution assumptions |
 | 8 | 30-Day Autonomous Simulation | ⬜ | 5, 6 | 30 calendar days, auditable history, final report |
 | 9 | Paper-Trading Evaluation | ⬜ | 8 | Only after simulation review; live trading stays disabled |
@@ -70,3 +70,14 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done. Full detail per pha
 | 5.3 Autonomous engine (entries, exits, daily loss halt, snapshots, restart recovery) | ✅ |
 | 5.4 Config, app wiring, simulation API, `make sim-*` | ✅ |
 | 5.5 Dashboard simulation card | ✅ |
+
+## Phase 6 milestones
+
+| Milestone | Status |
+|---|---|
+| 6.1 Sidebar app shell and pages | ✅ |
+| 6.2 Overview KPIs + equity chart | ✅ |
+| 6.3 Positions / orders / trades / fills | ✅ |
+| 6.4 Candlestick chart with signals and fills | ✅ |
+| 6.5 Simulation controls | ✅ |
+| 6.6 Playwright smoke tests | ✅ |

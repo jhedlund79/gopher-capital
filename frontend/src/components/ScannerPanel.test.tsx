@@ -50,7 +50,7 @@ describe('ScannerPanel', () => {
     expect(screen.getByText('61.2')).toBeInTheDocument()
     expect(screen.getByText('fails: relative volume')).toBeInTheDocument()
     expect(screen.getByText('data quality: stale data')).toBeInTheDocument()
-    expect(await screen.findByText('new')).toBeInTheDocument()
+    expect(await screen.findByText('New')).toBeInTheDocument()
     expect(screen.getAllByText('Enter long').length).toBe(2)
   })
 

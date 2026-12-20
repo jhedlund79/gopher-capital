@@ -63,8 +63,17 @@ Done (tested, committed):
 - 5.5 Dashboard Simulation card (equity, P&L, halt/paused alerts, positions, recent trades, risk events). Vitest 11/11.
 - Decisions D-023..D-026.
 
+## Phase 6 progress
+Done:
+- 6.1 App shell: shadcn sidebar (collapsible), header with market open/closed + next open/close, live ET clock, session badge; hash routes: Overview, Positions & orders, Scanner & charts, Local AI, Risk & controls. Monochrome sidebar tokens.
+- 6.2 Overview: KPI strip (equity, total P&L, today, positions/exposure, entries), equity curve (Lightweight Charts, grayscale, ET axis), open positions, recent trades, risk events, market + system cards.
+- 6.3 Positions & orders page with tabbed tables (positions, orders, trades, fills) and counts.
+- 6.4 Scanner page: candlestick + volume chart per symbol with signal and fill markers; scanner card.
+- 6.5 Risk & controls: start / pause / resume / emergency stop (confirm dialog) / end session; API token kept in sessionStorage only; limits and execution model tables.
+- 6.6 Tests: Vitest 14/14 (App routing, trading components); Playwright smoke 3/3 against a mocked API (`pnpm e2e`); `SCREENS=dir pnpm e2e e2e/screens.spec.ts` captures screenshots. Screenshots in project files phase6/.
+
 ## In progress
-Nothing — next is Phase 6.
+Phase 6 polish items left: per-page empty states with real data on Jason's Mac. Next: Phase 7 (backtesting).
 
 ## Remaining
 Phase 1: only Jason's confirmation of defaults D-001…D-005 and merging the branch into main when Jason is ready.

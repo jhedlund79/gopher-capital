@@ -19,6 +19,7 @@ export function exchangeTime(iso?: string): string {
 export function ago(iso: string | undefined, now = Date.now()): string {
   if (!iso) return 'never'
   const s = Math.round((now - new Date(iso).getTime()) / 1000)
+  if (s < 5) return 'just now'
   if (s < 60) return `${s}s ago`
   if (s < 3600) return `${Math.round(s / 60)}m ago`
   if (s < 86400) return `${Math.round(s / 3600)}h ago`
@@ -31,4 +32,17 @@ export function usd(cents: number | undefined, signed = false): string {
   const s = (Math.abs(cents) / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
   if (cents < 0) return `−${s}`
   return signed && cents > 0 ? `+${s}` : s
+}
+
+const shortFmt = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+})
+
+/** Short exchange-time timestamp: "Dec 21, 10:35 AM". */
+export const etShort = (iso: string) => shortFmt.format(new Date(iso))
+
+/** "end_of_day" → "End of day". */
+export function human(s: string): string {
+  const t = s.replace(/[_-]/g, ' ')
+  return t.charAt(0).toUpperCase() + t.slice(1)
 }

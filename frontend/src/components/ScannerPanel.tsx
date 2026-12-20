@@ -6,7 +6,7 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { usePolling } from '@/hooks/usePolling'
-import { ago, exchangeTime } from '@/lib/format'
+import { ago, exchangeTime, human } from '@/lib/format'
 import { getLastScan, getSignals } from '@/services/api'
 import type { ScanResult, Signal, StrategyAction, SymbolScan } from '@/types/api'
 
@@ -89,7 +89,7 @@ function SignalList({ signals }: { signals: Signal[] }) {
           </span>
           <span className="tabular-nums">{s.price.toFixed(2)}</span>
           <span className="text-muted-foreground text-xs">{exchangeTime(s.bar_start)}</span>
-          <Badge variant="secondary">{s.status}</Badge>
+          <Badge variant="secondary" title={s.status_reason}>{human(s.status)}</Badge>
         </li>
       ))}
     </ul>
