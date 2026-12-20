@@ -4,6 +4,7 @@
 **Next exact task:** Phase 8 prep per ROADMAP.md (read the Phase 8 row first). The real run needs Jason's Mac (server kept running, Ollama up, market polling on). Ask him before starting the 30-day session.
 **Fractional shares (D-028):** qty is `money.Shares` (micro-shares). Always use money.ValueUp/ValueDown/SharesFor/Prorate for price × qty; never `Cents(qty) * price`.
 **AI Elements (D-030, done):** Local AI page shows each analysis as a Trace (prompt → reply → validation → reasoning → gate). Reuse `components/ai/AnalysisTrace.tsx` for any AI reasoning UI.
+**App icon (D-032, done):** components/AppLogo.tsx + scripts/gen-icons.py. Branch was fast-forwarded to the feature thread's head (42f1cf0) first.
 **Feeds (D-031, done):** backtests/history use ALPACA_HISTORY_FEED=sip (ends 16 min before now; IEX fallback with a note if refused). Live feed is ALPACA_DATA_FEED (iex|sip, restart to apply). Jason should run `make env-sync` then `make market-check` to confirm SIP history works on his keys.
 **Backtesting (done):** dashboard #/backtest or `make backtest FROM= TO= SYMBOLS= FETCH=1`. Results in table backtest_runs. AI not replayed (D-027). A 20-session, 2-symbol run takes ~4.5 s here (scanner re-evaluates history every bar; optimise if long runs feel slow).
 **Waiting on Jason:** nothing for Phases 6–7. Both real checks passed on his iMac 2026-12-20 (Alpaca market data; Ollama `qwen3.8:27b`, AI_MODE=gate). Phase 8 (30-day run) will need him to keep the server running on his Mac.

@@ -1,4 +1,6 @@
-import { Activity, Gauge } from 'lucide-react'
+import { Activity } from 'lucide-react'
+
+import { AppLogo } from '@/components/AppLogo'
 import { useEffect, useState, type ReactNode } from 'react'
 
 import { AlertsBell } from '@/components/AlertsBell'
@@ -81,7 +83,7 @@ export function AppShell({ route, children }: { route: string; children: ReactNo
               <SidebarMenuButton size="lg" asChild>
                 <a href="#/">
                   <div className="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
-                    <Gauge className="size-4" />
+                    <AppLogo className="size-5" />
                   </div>
                   <div className="grid flex-1 text-left text-sm leading-tight">
                     <span className="truncate font-semibold">MicroTrader AI</span>
