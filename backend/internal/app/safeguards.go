@@ -71,7 +71,8 @@ func (a *App) buildSafeguards(ctx context.Context) error {
 		},
 		Static: safeguards.Static{TradingMode: a.cfg.EffectiveTradingMode(), PaperBrokerActive: a.cfg.PaperBrokerActive(),
 			LiveTradingEnabled: a.cfg.LiveTradingEnabled, APITokenSet: a.cfg.APIToken != "",
-			Loopback: a.cfg.Host == "localhost" || (host != nil && host.IsLoopback()), BackupsEnabled: a.cfg.BackupDir != ""},
+			Loopback: a.cfg.Host == "localhost" || (host != nil && host.IsLoopback()), BackupsEnabled: a.cfg.BackupDir != "",
+			AccountType: a.cfg.AccountType, DataFeed: a.cfg.AlpacaDataFeed},
 		Now: a.market.Now,
 		Loss: safeguards.LossDeps{
 			Equity: a.engine.Equity,

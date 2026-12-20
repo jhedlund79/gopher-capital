@@ -1009,6 +1009,7 @@ components:
         source: { type: string, enum: [simulator, alpaca_paper] }
         type: { type: string, enum: [cash, margin] }
         multiplier: { type: number }
+        broker_type: { type: string, enum: [cash, margin], description: "The broker's own type when ACCOUNT_TYPE=cash makes the checks treat a margin account as cash (D-049)" }
         status: { type: string }
         cash_cents: { type: integer }
         buying_power_cents: { type: integer }

@@ -205,3 +205,8 @@ AI-designed strategies are declarative RuleSpec JSON over a fixed feature whitel
 - `internal/calibration` measures slippage in bps against the touch over the last 90 days of paper fills (all accounts). After 30 measured fills it recommends the 75th percentile rounded up, capped at 100 bps (larger values mean a stale quote, not slippage).
 - `SIM_SLIPPAGE_AUTO` (default true): backtests and the autopilot use `max(SIM_SLIPPAGE_BPS, recommended)`. Calibration only ever makes the model more pessimistic. The live simulation engine keeps `SIM_SLIPPAGE_BPS`; raise it by hand if the report says so.
 - `GET /api/v1/calibration` shows the report; the self-check adds a `fill_calibration` check that fails when real fills are worse than configured.
+
+## D-049 Account type and live data feed — 2026-12-20
+- `ACCOUNT_TYPE` (cash | margin, default **cash**) declares the account the app plans to trade in. FINRA Regulatory Notice 26-10 replaced the PDT rule with an intraday margin standard, so a cash account is no longer about avoiding day-trade counts; it is about no borrowing, no margin calls and settled-cash-only buys (T+1, no good-faith or free-riding violations), which suits a ~$1,000 account.
+- With cash, a margin Alpaca paper account is traded as cash: buying power is capped at non-marginable funds and settlement is enforced. The account snapshot shows `broker_type` when this happens.
+- Readiness checklist adds `account_type` and `data_feed`. IEX stays fine for paper; the checklist marks it not met for real money and asks for `ALPACA_DATA_FEED=sip` (paid plan). Nothing switches automatically.

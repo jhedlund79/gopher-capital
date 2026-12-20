@@ -140,6 +140,11 @@ type Static struct {
 	APITokenSet        bool
 	Loopback           bool
 	BackupsEnabled     bool
+	// AccountType is the account type the app plans to trade in
+	// (ACCOUNT_TYPE: cash | margin, D-049).
+	AccountType string
+	// DataFeed is the live market-data feed (ALPACA_DATA_FEED: iex | sip).
+	DataFeed string
 }
 
 // Deps wires the manager.
@@ -510,8 +515,11 @@ func (m *Manager) Run(ctx context.Context, every time.Duration) {
 type AccountSnapshot struct {
 	Source string `json:"source"` // simulator | alpaca_paper
 	// Type is cash (no margin: multiplier 1) or margin.
-	Type                     string      `json:"type"`
-	Multiplier               float64     `json:"multiplier"`
+	Type       string  `json:"type"`
+	Multiplier float64 `json:"multiplier"`
+	// BrokerType is the broker account's own type when ACCOUNT_TYPE=cash
+	// makes the checks treat a margin account as cash (D-049).
+	BrokerType               string      `json:"broker_type,omitempty"`
 	Status                   string      `json:"status,omitempty"`
 	Cash                     money.Cents `json:"cash_cents"`
 	BuyingPower              money.Cents `json:"buying_power_cents"`
@@ -645,6 +653,12 @@ func (m *Manager) Account(ctx context.Context, accountID string) (AccountSnapsho
 	}
 	s.UnsettledProceeds = uns
 	s.SettledCash = max(s.Cash-uns, 0)
+	if m.d.Static.AccountType == "cash" && s.Type != "cash" {
+		// Trade a margin account as if it were cash: buying power is
+		// capped at non-marginable funds and settlement is enforced, so
+		// the paper run matches the planned live cash account.
+		s.BrokerType, s.Type = s.Type, "cash"
+	}
 	return s, nil
 }
 

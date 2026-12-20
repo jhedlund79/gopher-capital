@@ -102,6 +102,26 @@ func (m *Manager) Readiness(ctx context.Context) (Readiness, error) {
 				map[bool]string{true: "; " + acct.BlockedReason, false: ""}[acct.Blocked]))
 	}
 	info("day_trading", "Day-trading rules", pdtNote)
+	switch st.AccountType {
+	case "cash":
+		d := "ACCOUNT_TYPE=cash: no borrowing and no intraday margin calls; buys use settled cash only (T+1), so there are no good-faith or free-riding violations."
+		if acct.BrokerType != "" {
+			d += fmt.Sprintf(" The paper account is %s; it is traded as cash.", acct.BrokerType)
+		}
+		add("account_type", "Account type chosen (cash recommended for a small account)", true, d)
+	case "margin":
+		add("account_type", "Account type chosen (cash recommended for a small account)", true,
+			"ACCOUNT_TYPE=margin: the broker's buying power applies, including FINRA's intraday margin standard. Leverage is never used by the strategy, but losses beyond cash are possible on a margin account.")
+	default:
+		add("account_type", "Account type chosen (cash recommended for a small account)", false, "Set ACCOUNT_TYPE to cash or margin.")
+	}
+	if st.DataFeed == "sip" {
+		add("data_feed", "Live prices from the consolidated feed (SIP)", true,
+			"ALPACA_DATA_FEED=sip: quotes and trades from every exchange (needs Alpaca's paid market-data plan).")
+	} else {
+		add("data_feed", "Live prices from the consolidated feed (SIP)", false,
+			"ALPACA_DATA_FEED=iex: one exchange's quotes (a few percent of volume), so spreads look wider and quotes go stale more often than the price real orders get. Fine for paper; switch to sip (paid plan) before real money.")
+	}
 	cfg := m.Config()
 	add("order_limits", "Max order notional, price collar and stale-quote guard set", cfg.Validate() == nil,
 		fmt.Sprintf("Max order %s, collar %.0f bps, quotes older than %ds rejected.", cfg.MaxOrderNotionalCents, cfg.PriceCollarBps, cfg.MaxQuoteAgeSeconds))

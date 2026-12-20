@@ -332,3 +332,32 @@ func TestReconcileAcceptsProtectiveStops(t *testing.T) {
 		t.Fatalf("problems = %v", s.Problems)
 	}
 }
+
+func TestCashAccountTypeTradesMarginAccountAsCash(t *testing.T) {
+	ctx := context.Background()
+	r := &fakeRemote{acct: alpacapaper.Account{Status: "ACTIVE", Cash: 100000, BuyingPower: 400000, NonMarginableBuyingPower: 15000, Multiplier: 4, Equity: 100000}}
+	f := newFixture(t, r)
+	if bad := failed(f.m.Guard(ctx, goodReq())); len(bad) != 0 { // margin: $4,000 buying power
+		t.Fatalf("margin %v", bad)
+	}
+	f.m.d.Static.AccountType = "cash"
+	f.m.acct = nil
+	a, err := f.m.Account(ctx, "acct1")
+	if err != nil || a.Type != "cash" || a.BrokerType != "margin" {
+		t.Fatalf("snapshot %+v %v", a, err)
+	}
+	if bad := failed(f.m.Guard(ctx, goodReq())); len(bad) != 1 || bad[0] != "buying_power" { // capped at $150 non-marginable
+		t.Fatalf("cash %v", bad)
+	}
+	rd, err := f.m.Readiness(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, it := range rd.Items {
+		got[it.ID] = it.Status
+	}
+	if got["account_type"] != "met" || got["data_feed"] != "not_met" {
+		t.Fatalf("readiness %v", got)
+	}
+}

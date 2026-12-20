@@ -47,6 +47,9 @@ type Config struct {
 	AlpacaAPIKey    string
 	AlpacaSecretKey string
 	AlpacaDataFeed  string
+	// AccountType is the brokerage account type the app plans to trade
+	// in: cash (default) or margin (D-049).
+	AccountType string
 	// AlpacaHistoryFeed is the feed for history downloads and backtests.
 	AlpacaHistoryFeed string
 	AlpacaDataURL     string
@@ -249,6 +252,7 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		AlpacaAPIKey:              get("ALPACA_API_KEY", get("APCA_API_KEY_ID", get("ALPACA_API_KEY_ID", ""))),
 		AlpacaSecretKey:           get("ALPACA_SECRET_KEY", get("APCA_API_SECRET_KEY", get("ALPACA_API_SECRET_KEY", get("ALPACA_SECRET", "")))),
 		AlpacaDataFeed:            get("ALPACA_DATA_FEED", "iex"),
+		AccountType:               strings.ToLower(get("ACCOUNT_TYPE", "cash")),
 		AlpacaHistoryFeed:         get("ALPACA_HISTORY_FEED", "sip"),
 		AlpacaDataURL:             strings.TrimRight(get("ALPACA_DATA_URL", "https://data.alpaca.markets"), "/"),
 		AlpacaTradingURL:          strings.TrimRight(get("ALPACA_TRADING_URL", "https://paper-api.alpaca.markets"), "/"),
@@ -346,6 +350,9 @@ func (c Config) validate() []error {
 	}
 	if c.SimulationDurationDays <= 0 {
 		errs = append(errs, errors.New("SIMULATION_DURATION_DAYS must be positive"))
+	}
+	if c.AccountType != "cash" && c.AccountType != "margin" {
+		errs = append(errs, fmt.Errorf("ACCOUNT_TYPE must be cash or margin, got %q", c.AccountType))
 	}
 	switch c.AlpacaDataFeed {
 	case "iex", "sip":
