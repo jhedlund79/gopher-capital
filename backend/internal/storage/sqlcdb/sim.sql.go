@@ -99,7 +99,7 @@ func (q *Queries) AllFills(ctx context.Context, accountID string) ([]Fill, error
 
 const countEntriesSince = `-- name: CountEntriesSince :one
 SELECT COUNT(*) FROM orders
-WHERE account_id = ? AND intent = 'entry' AND created_at >= CAST(?2 AS TEXT)
+WHERE account_id = CAST(?1 AS TEXT) AND intent = 'entry' AND created_at >= CAST(?2 AS TEXT)
   AND (filled_qty > 0 OR status IN ('accepted', 'partially_filled'))
 `
 
@@ -876,7 +876,7 @@ func (q *Queries) ListSimSessions(ctx context.Context, limit int64) ([]Simulatio
 
 const listSnapshots = `-- name: ListSnapshots :many
 SELECT id, account_id, taken_at, cash_cents, positions_value_cents, equity_cents, realized_pnl_cents, unrealized_pnl_cents, open_positions FROM portfolio_snapshots
-WHERE account_id = ? AND taken_at >= CAST(?2 AS TEXT)
+WHERE account_id = CAST(?1 AS TEXT) AND taken_at >= CAST(?2 AS TEXT)
 ORDER BY taken_at
 LIMIT ?3
 `
@@ -1063,8 +1063,9 @@ func (q *Queries) UpdateOrder(ctx context.Context, arg UpdateOrderParams) error 
 
 const updateSimSessionStatus = `-- name: UpdateSimSessionStatus :exec
 UPDATE simulation_sessions
-SET status = ?, ended_at = CAST(?4 AS TEXT), notes = ?, updated_at = CAST(?5 AS TEXT)
-WHERE id = ?
+SET status = CAST(?1 AS TEXT), ended_at = CAST(?2 AS TEXT),
+    notes = CAST(?3 AS TEXT), updated_at = CAST(?4 AS TEXT)
+WHERE id = CAST(?5 AS TEXT)
 `
 
 type UpdateSimSessionStatusParams struct {

@@ -18,8 +18,9 @@ SELECT * FROM simulation_sessions ORDER BY created_at DESC LIMIT ?;
 
 -- name: UpdateSimSessionStatus :exec
 UPDATE simulation_sessions
-SET status = ?, ended_at = CAST(sqlc.arg(ended_at) AS TEXT), notes = ?, updated_at = CAST(sqlc.arg(updated_at) AS TEXT)
-WHERE id = ?;
+SET status = CAST(sqlc.arg(status) AS TEXT), ended_at = CAST(sqlc.arg(ended_at) AS TEXT),
+    notes = CAST(sqlc.arg(notes) AS TEXT), updated_at = CAST(sqlc.arg(updated_at) AS TEXT)
+WHERE id = CAST(sqlc.arg(id) AS TEXT);
 
 -- name: InsertAccount :exec
 INSERT INTO accounts (id, session_id, broker, starting_cash_cents, cash_cents, realized_pnl_cents, fees_cents,
@@ -64,7 +65,7 @@ LIMIT sqlc.arg(max_rows);
 
 -- name: CountEntriesSince :one
 SELECT COUNT(*) FROM orders
-WHERE account_id = ? AND intent = 'entry' AND created_at >= CAST(sqlc.arg(since) AS TEXT)
+WHERE account_id = CAST(sqlc.arg(account_id) AS TEXT) AND intent = 'entry' AND created_at >= CAST(sqlc.arg(since) AS TEXT)
   AND (filled_qty > 0 OR status IN ('accepted', 'partially_filled'));
 
 -- name: InsertFill :one
@@ -116,7 +117,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListSnapshots :many
 SELECT * FROM portfolio_snapshots
-WHERE account_id = ? AND taken_at >= CAST(sqlc.arg(since) AS TEXT)
+WHERE account_id = CAST(sqlc.arg(account_id) AS TEXT) AND taken_at >= CAST(sqlc.arg(since) AS TEXT)
 ORDER BY taken_at
 LIMIT sqlc.arg(max_rows);
 

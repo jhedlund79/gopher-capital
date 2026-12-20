@@ -58,7 +58,7 @@ Done (tested, committed):
 - 5.2 `internal/risk`: limits, sizing, named entry checks (min risk target is informational). Tests pass.
 
 ## In progress
-5.3 `internal/simulation` Engine (not yet written): see NEXT_SESSION.md.
+5.3 done: `internal/simulation` Engine + Pricer (entries via risk + AI verdict, stop/target/EOD/overnight/daily-loss exits, snapshots, restart reconcile, session controls). Tests pass. Next: 5.4 config + app wiring + API (see NEXT_SESSION.md).
 
 ## Remaining
 Phase 1: only Jason's confirmation of defaults D-001…D-005 and merging the branch into main when Jason is ready.
