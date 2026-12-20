@@ -47,15 +47,17 @@ func TestOverrides(t *testing.T) {
 
 func TestRejectsUnsafeOrInvalid(t *testing.T) {
 	cases := map[string]map[string]string{
-		"live trading":  {"LIVE_TRADING_ENABLED": "true"},
-		"non-sim mode":  {"TRADING_MODE": "live"},
-		"bad port":      {"APP_PORT": "abc"},
-		"port range":    {"APP_PORT": "70000"},
-		"bad bool":      {"LIVE_TRADING_ENABLED": "maybe"},
-		"bad env":       {"APP_ENV": "staging"},
-		"bad feed":      {"ALPACA_DATA_FEED": "foo"},
-		"zero capital":  {"SIMULATION_STARTING_CAPITAL": "0"},
-		"bad log level": {"LOG_LEVEL": "loud"},
+		"live trading":         {"LIVE_TRADING_ENABLED": "true"},
+		"non-sim mode":         {"TRADING_MODE": "live"},
+		"bad port":             {"APP_PORT": "abc"},
+		"port range":           {"APP_PORT": "70000"},
+		"bad bool":             {"LIVE_TRADING_ENABLED": "maybe"},
+		"bad env":              {"APP_ENV": "staging"},
+		"bad feed":             {"ALPACA_DATA_FEED": "foo"},
+		"zero capital":         {"SIMULATION_STARTING_CAPITAL": "0"},
+		"bad log level":        {"LOG_LEVEL": "loud"},
+		"paper no keys":        {"TRADING_MODE": "paper", "PAPER_BROKER_ENABLED": "true", "ALPACA_API_KEY": "", "ALPACA_SECRET_KEY": "", "APCA_API_KEY_ID": "", "APCA_API_SECRET_KEY": "", "ALPACA_API_KEY_ID": "", "ALPACA_API_SECRET_KEY": "", "ALPACA_SECRET": ""},
+		"live mode with paper": {"TRADING_MODE": "live", "PAPER_BROKER_ENABLED": "true", "ALPACA_API_KEY": "k", "ALPACA_SECRET_KEY": "s"},
 	}
 	for name, env := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -160,5 +162,29 @@ func TestLoadEnvFileAliasesAndEmptyEnv(t *testing.T) {
 	}
 	if EnvFileUsed == "" || len(EnvKeysFound) != 3 {
 		t.Fatalf("diagnostics %q %v", EnvFileUsed, EnvKeysFound)
+	}
+}
+
+func TestPaperBrokerSelection(t *testing.T) {
+	cases := []struct {
+		env    map[string]string
+		active bool
+	}{
+		{map[string]string{}, false},
+		{map[string]string{"TRADING_MODE": "paper"}, false},
+		{map[string]string{"PAPER_BROKER_ENABLED": "true"}, false},
+		{map[string]string{"TRADING_MODE": "paper", "PAPER_BROKER_ENABLED": "true", "ALPACA_API_KEY": "k", "ALPACA_SECRET_KEY": "s"}, true},
+	}
+	for _, tc := range cases {
+		c, err := FromLookup(lookupFrom(tc.env))
+		if err != nil {
+			t.Fatalf("%v: %v", tc.env, err)
+		}
+		if c.PaperBrokerActive() != tc.active || c.LiveTradingEnabled {
+			t.Errorf("%v: active=%v", tc.env, c.PaperBrokerActive())
+		}
+		if want := map[bool]string{true: "paper", false: "simulation"}[tc.active]; c.EffectiveTradingMode() != want {
+			t.Errorf("%v: mode %s", tc.env, c.EffectiveTradingMode())
+		}
 	}
 }

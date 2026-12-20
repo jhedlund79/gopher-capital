@@ -57,7 +57,10 @@ type Config struct {
 	MarketSyncEnabled  bool // background polling of Alpaca while the market is open
 	MarketSyncInterval int  // seconds between polls
 
-	TradingMode               string
+	TradingMode string // simulation | paper
+	// PaperBrokerEnabled routes orders to the Alpaca PAPER account (never
+	// live) when TradingMode is also "paper". Off by default.
+	PaperBrokerEnabled        bool
 	SimulationStartingCapital int
 	SimulationDurationDays    int
 	LiveTradingEnabled        bool
@@ -234,6 +237,7 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		SimulationStartingCapital: atoi("SIMULATION_STARTING_CAPITAL", "1000"),
 		SimulationDurationDays:    atoi("SIMULATION_DURATION_DAYS", "30"),
 		LiveTradingEnabled:        atob("LIVE_TRADING_ENABLED", "false"),
+		PaperBrokerEnabled:        atob("PAPER_BROKER_ENABLED", "false"),
 		RiskMaxOpenPositions:      atoi("RISK_MAX_OPEN_POSITIONS", "2"),
 		RiskMaxExposure:           atof("RISK_MAX_EXPOSURE", "500"),
 		RiskMaxPositionValue:      atof("RISK_MAX_POSITION_VALUE", "250"),
@@ -292,8 +296,15 @@ func (c Config) validate() []error {
 	}
 	// Hard safety rules: only simulation exists, and live trading can never be
 	// switched on by configuration in the initial phases.
-	if c.TradingMode != "simulation" {
-		errs = append(errs, fmt.Errorf("TRADING_MODE must be simulation, got %q", c.TradingMode))
+	switch c.TradingMode {
+	case "simulation":
+	case "paper":
+		// Paper routes orders to Alpaca's paper host only (virtual money).
+		if c.PaperBrokerEnabled && !c.AlpacaConfigured() {
+			errs = append(errs, errors.New("TRADING_MODE=paper with PAPER_BROKER_ENABLED=true needs ALPACA_API_KEY and ALPACA_SECRET_KEY (paper keys)"))
+		}
+	default:
+		errs = append(errs, fmt.Errorf("TRADING_MODE must be simulation or paper, got %q", c.TradingMode))
 	}
 	if c.LiveTradingEnabled {
 		errs = append(errs, errors.New("LIVE_TRADING_ENABLED=true is not allowed; live trading is not implemented"))
@@ -376,6 +387,21 @@ func (c Config) validate() []error {
 		errs = append(errs, errors.New("MARKET_SYNC_INTERVAL_SECONDS must be at least 15"))
 	}
 	return errs
+}
+
+// PaperBrokerActive reports whether orders go to the Alpaca paper
+// account: only with TRADING_MODE=paper AND PAPER_BROKER_ENABLED=true.
+func (c Config) PaperBrokerActive() bool {
+	return c.TradingMode == "paper" && c.PaperBrokerEnabled && !c.LiveTradingEnabled
+}
+
+// EffectiveTradingMode is what the dashboard shows: "paper" only when the
+// paper broker is active, otherwise "simulation".
+func (c Config) EffectiveTradingMode() string {
+	if c.PaperBrokerActive() {
+		return "paper"
+	}
+	return "simulation"
 }
 
 // AlpacaConfigured reports whether Alpaca credentials are present.
