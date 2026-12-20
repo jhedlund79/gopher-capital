@@ -79,12 +79,17 @@ type App struct {
 
 // New opens the database (running migrations) and builds the HTTP server.
 func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error) {
-	db, err := storage.Open(ctx, cfg.DatabasePath)
+	db, up, err := storage.OpenSafely(ctx, cfg.DatabasePath, cfg.BackupDir)
 	if err != nil {
 		return nil, err
 	}
 	v, _, _ := db.SchemaVersion(ctx)
 	log.Info("database ready", "path", cfg.DatabasePath, "schema_version", v)
+	if up.Backup != "" {
+		log.Warn("database upgraded", "from", up.From, "to", up.To, "backup", up.Backup)
+		_ = db.RecordAudit(ctx, storage.AuditEvent{Category: "system", Action: "schema_upgrade",
+			Details: fmt.Sprintf(`{"from":%d,"to":%d,"backup":%q}`, up.From, up.To, up.Backup)})
+	}
 
 	a := &App{cfg: cfg, log: log, db: db}
 	a.buildLive()

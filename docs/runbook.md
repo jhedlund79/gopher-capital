@@ -37,3 +37,10 @@ The app cannot help while it is down. Use Alpaca directly:
 - `flatten <secret>`: block new entries, cancel working orders and close every position at market.
 - There is no remote release or resume, on purpose. Release on the dashboard or with `make kill-switch-release`.
 - Commands sent while the app was down are ignored when it comes back (only new messages count).
+
+## Upgrading the code
+
+1. `git pull` (or check out the new branch), then `make upgrade`. It refuses while the market is open and positions are open (`FORCE=1` overrides), runs the backend tests, builds into `bin/server.new`, backs up the database through the server, keeps the old binary as `bin/server.prev`, and restarts the launchd agent.
+2. At startup the server copies the database to `BACKUP_DIR/premigrate-v<from>-to-v<to>-<time>.db` before applying any schema migration (the last 5 are kept). It refuses to start on a database written by a newer build, or one left half-migrated, and names the copy to restore.
+3. If the new version misbehaves: `make rollback` puts back `bin/server.prev`. If the upgrade changed the schema, the old binary refuses the newer database; restore the pre-migration copy with `make restore-db FILE=data/backups/premigrate-...db` (asks to confirm; keeps the current database aside).
+4. If the server crash-loops after an upgrade, launchd retries every 30 seconds and the heartbeat goes silent, so the outside check alerts you.

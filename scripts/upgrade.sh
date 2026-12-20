@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Safely install new code on the Mac that runs MicroTrader AI unattended.
+#
+# Usage: scripts/upgrade.sh upgrade|rollback
+#
+# upgrade:
+#   1. Refuses while the market is open and positions are open (FORCE=1 overrides).
+#   2. Runs the backend tests, then builds the new server to bin/server.new and
+#      the dashboard; nothing running is touched if either fails.
+#   3. Takes a backup through the running server (POST /api/v1/backups).
+#   4. Keeps the current binary as bin/server.prev, installs the new one and
+#      restarts the launchd agent (or tells you to restart `make dev`).
+#   5. Waits for /api/v1/health; the server itself copies the database to
+#      BACKUP_DIR/premigrate-*.db before applying any schema migration.
+# rollback:
+#   Restores bin/server.prev and restarts. If the upgrade migrated the
+#   schema, the old binary refuses the newer database; restore the
+#   pre-migration copy with `make restore-db FILE=...` (printed below).
+#
+# Works with macOS bash 3.2.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+val() {
+  local v="${!1:-}"
+  if [[ -z "$v" && -f .env ]]; then v="$(grep -E "^$1=" .env | tail -1 | cut -d= -f2- || true)"; fi
+  printf '%s' "$v"
+}
+host="$(val APP_HOST)"; host="${host:-127.0.0.1}"
+port="$(val APP_PORT)"; port="${port:-8080}"
+api="http://$host:$port/api/v1"
+label="com.microtrader.server"
+domain="gui/$(id -u)"
+
+running() { curl -fsS -m 3 "$api/health" >/dev/null 2>&1; }
+agent_loaded() { [[ "$(uname -s)" == Darwin ]] && launchctl print "$domain/$label" >/dev/null 2>&1; }
+
+restart() {
+  if agent_loaded; then
+    launchctl kickstart -k "$domain/$label"
+  else
+    echo "The launchd agent is not installed: restart the server yourself (make dev or make run-backend)."
+    return 0
+  fi
+  for _ in $(seq 1 60); do
+    if running; then
+      echo "server is up: $(curl -fsS "$api/health")"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "error: the server did not come back within 60 s. See ~/Library/Logs/MicroTrader/server.err.log; 'make rollback' restores the previous binary." >&2
+  return 1
+}
+
+upgrade() {
+  if running && [[ "${FORCE:-}" != 1 ]]; then
+    status="$(curl -fsS -m 5 "$api/simulation" || true)"
+    positions="$(curl -fsS -m 5 "$api/positions" || true)"
+    if printf '%s' "$status" | grep -q '"market_open":true' && printf '%s' "$positions" | grep -q '"symbol"'; then
+      echo "refusing: the market is open and positions are open. Upgrade after the close, or FORCE=1 (positions are unmanaged while the server restarts)." >&2
+      exit 1
+    fi
+  fi
+  echo "Running backend tests..."
+  (cd backend && go vet ./... && go test ./...)
+  echo "Building..."
+  (cd backend && go build -o bin/server.new ./cmd/server)
+  if [[ -d frontend/node_modules ]]; then
+    (cd frontend && pnpm build)
+  else
+    echo "note: frontend/node_modules missing; dashboard not rebuilt (run make setup)"
+  fi
+  if running; then
+    token="$(val API_TOKEN)"
+    if [[ -n "$token" ]]; then
+      echo "Backing up the database..."
+      curl -fsS -X POST -H "Authorization: Bearer $token" "$api/backups" >/dev/null || echo "warning: backup through the API failed; the server still copies the database before any migration" >&2
+    fi
+  fi
+  [[ -x backend/bin/server ]] && cp -p backend/bin/server backend/bin/server.prev
+  mv backend/bin/server.new backend/bin/server
+  echo "Installed. Previous binary kept as backend/bin/server.prev."
+  restart
+}
+
+rollback() {
+  [[ -x backend/bin/server.prev ]] || { echo "no backend/bin/server.prev to roll back to" >&2; exit 1; }
+  cp -p backend/bin/server backend/bin/server.failed 2>/dev/null || true
+  cp -p backend/bin/server.prev backend/bin/server
+  echo "Restored the previous binary (the failed one is backend/bin/server.failed)."
+  dir="$(val BACKUP_DIR)"; dir="${dir:-./data/backups}"
+  latest="$(ls -1 "$dir"/premigrate-*.db 2>/dev/null | sort | tail -1 || true)"
+  if [[ -n "$latest" ]]; then
+    echo "If the server now refuses a newer database schema, restore the copy taken before the upgrade:"
+    echo "  make restore-db FILE=$latest"
+  fi
+  restart
+}
+
+case "${1:-}" in
+upgrade) upgrade ;;
+rollback) rollback ;;
+*) echo "usage: $0 upgrade|rollback" >&2; exit 2 ;;
+esac
