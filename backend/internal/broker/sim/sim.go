@@ -79,7 +79,7 @@ type Config struct {
 	// MaxFallbackAge bounds how old a bar-based fallback price may be
 	// (default 15m). The engine only uses fallbacks for exits.
 	MaxFallbackAge time.Duration
-	Now         func() time.Time
+	Now            func() time.Time
 	// IsOpen reports whether the market is in a regular session.
 	IsOpen func(ctx context.Context) (bool, error)
 	NewID  func() string
@@ -301,10 +301,14 @@ func (b *Broker) buyPrice(p Price, o broker.Order) money.Cents {
 }
 
 // EstimateBuy is the price a market buy would execute at now.
-func (b *Broker) EstimateBuy(p Price) money.Cents { return b.buyPrice(p, broker.Order{Type: broker.Market}) }
+func (b *Broker) EstimateBuy(p Price) money.Cents {
+	return b.buyPrice(p, broker.Order{Type: broker.Market})
+}
 
 // EstimateSell is the price a market sell would execute at now.
-func (b *Broker) EstimateSell(p Price) money.Cents { return b.sellPrice(p, broker.Order{Type: broker.Market}) }
+func (b *Broker) EstimateSell(p Price) money.Cents {
+	return b.sellPrice(p, broker.Order{Type: broker.Market})
+}
 
 // sellBase is the price a sell executes from before slippage: the bid,
 // capped by WorstPrice (a stop that was hit between polls).
