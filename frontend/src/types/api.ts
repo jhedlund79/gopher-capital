@@ -321,6 +321,7 @@ export interface BacktestRequest {
   to: string
   starting_capital_cents?: number
   scale_limits?: boolean
+  profile?: string // conservative | balanced | aggressive; omitted = current settings
 }
 
 export interface BacktestMetrics {
@@ -348,6 +349,8 @@ export interface BacktestMetrics {
   halted_days: number
   buy_hold_return_pct?: number
   buy_hold_pnl_cents?: number
+  /** Only on runs that replayed stored local-AI reviews as a gate. */
+  ai_gate?: { reviewed: number; vetoed: number; missing: number }
 }
 
 export interface SymbolDiag {
@@ -368,13 +371,19 @@ export interface BacktestSummary {
   to: string
   symbols: string[]
   params_hash: string
+  profile?: string
   metrics: BacktestMetrics
 }
 
 export interface BacktestJob {
   id: string
-  status: 'preparing' | 'running' | 'done' | 'failed'
+  kind?: 'run' | 'compare'
+  status: 'preparing' | 'running' | 'done' | 'failed' | 'cancelled'
   request: BacktestRequest
+  compare?: CompareRequest
+  step?: string
+  steps_done?: number
+  steps_total?: number
   started_at: string
   finished_at?: string
   sessions_done: number
@@ -389,6 +398,102 @@ export interface BacktestList {
   default_symbols: string[]
   can_fetch: boolean
   default_capital_cents: number
+  comparisons?: ComparisonSummary[]
+  profiles?: { id: string; name: string; summary: string }[]
+}
+
+// --- Comparisons (risk profiles side by side, walk-forward, AI gate) ---
+
+export interface CompareRequest extends BacktestRequest {
+  variants: string[] // current | conservative | balanced | aggressive
+  oos_pct?: number // 0 = no split; 10..50
+  ai_compare?: boolean
+}
+
+export interface ComparisonSegment {
+  run_id: string
+  from: string
+  to: string
+  params_hash: string
+  metrics: BacktestMetrics
+  equity: { time: string; equity_cents: number }[]
+}
+
+export interface ComparisonRow {
+  variant: string
+  label: string
+  full?: ComparisonSegment
+  in_sample?: ComparisonSegment
+  out_of_sample?: ComparisonSegment
+}
+
+export interface Comparison {
+  id: string
+  name: string
+  created_at: string
+  request: CompareRequest
+  rows: ComparisonRow[]
+  split?: {
+    oos_pct: number
+    in_from: string
+    in_to: string
+    out_from: string
+    out_to: string
+    in_sessions: number
+    out_sessions: number
+    selected?: string
+    rule: string
+  }
+  ai?: {
+    available: boolean
+    reason: string
+    stored_reviews: number
+    without_ai?: ComparisonSegment
+    with_ai?: ComparisonSegment
+  }
+  warnings: string[]
+  duration_ms: number
+}
+
+export interface ComparisonSummary {
+  id: string
+  name: string
+  created_at: string
+  from: string
+  to: string
+  symbols: string[]
+  variants: string[]
+  oos_pct: number
+  ai_compare: boolean
+  best?: string
+}
+
+// --- Risk-appetite profiles ---
+
+export interface ProfileChange {
+  section: 'risk' | 'strategy'
+  key: string
+  from: number | boolean
+  to: number | boolean
+  money?: boolean
+}
+
+export interface RiskProfile {
+  id: string
+  name: string
+  summary: string
+  highlights: string[]
+  risk: RiskSettings
+  params: Record<string, number | boolean>
+  param_changes: Record<string, number | boolean>
+  preview: ProfileChange[]
+  available: boolean
+  unavailable_reason?: string
+}
+
+export interface ProfilesView {
+  profiles: RiskProfile[]
+  match: { profile: string; risk: string; params: string }
 }
 
 export interface BacktestResult {

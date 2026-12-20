@@ -2,6 +2,7 @@ import { BellRing, Database, Download, Loader2, Lock, Plus, RotateCcw, Save, X }
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 
 import { ApiTokenField } from '@/components/ApiTokenField'
+import { RiskProfilesCard } from '@/components/RiskProfiles'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -220,7 +221,7 @@ function AICard({ view, token, onSaved }: { view: SettingsView; token: TokenStat
   )
 }
 
-function StrategyCard({ token }: { token: TokenState }) {
+function StrategyCard({ token, onSaved }: { token: TokenState; onSaved?: () => void }) {
   const res = usePolling(getStrategies, 120_000)
   const st: StrategyInfo | undefined = res.kind === 'ready' ? res.data.strategies[0] : undefined
   const [form, setForm] = useState<Record<string, string | boolean>>({})
@@ -241,6 +242,7 @@ function StrategyCard({ token }: { token: TokenState }) {
     try {
       await saveStrategyParams(st.id, body, tokenOf(token))
       setMsg('Saved. New signals use these parameters.')
+      onSaved?.()
     } catch (e) {
       setMsg(e instanceof Error ? e.message : String(e))
     } finally {
@@ -395,21 +397,34 @@ export function SettingsPage() {
   const [view, setView] = useState<SettingsView | null>(null)
   const [error, setError] = useState('')
   const [token, setToken] = useApiToken()
+  // Bumped when a risk profile is applied (reload risk + strategy cards) or
+  // when risk/strategy values are saved by hand (re-detect the profile).
+  const [profileRev, setProfileRev] = useState(0)
+  const [strategyRev, setStrategyRev] = useState(0)
   useEffect(() => {
     getSettings().then(setView, (e: unknown) => setError(e instanceof Error ? e.message : String(e)))
   }, [])
+  const onProfileApplied = () => {
+    getSettings().then(setView, () => undefined)
+    setStrategyRev((x) => x + 1)
+  }
+  const onSaved = (v: SettingsView) => {
+    setView(v)
+    setProfileRev((x) => x + 1)
+  }
   if (error) return <Alert variant="destructive"><AlertTitle>Settings unavailable</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>
   if (!view) return <Skeleton className="h-96 w-full" />
   return (
     <div className="space-y-6">
       {token.kind !== 'auto' && <ApiTokenField state={token} onChange={setToken} />}
       <SymbolsCard view={view} token={token} onSaved={setView} />
-      <RiskCard view={view} token={token} onSaved={setView} />
+      <RiskProfilesCard token={token} version={profileRev} onApplied={onProfileApplied} />
+      <RiskCard view={view} token={token} onSaved={onSaved} />
       <div className="grid items-start gap-6 xl:grid-cols-2">
         <AICard view={view} token={token} onSaved={setView} />
         <BackupsCard token={token} />
       </div>
-      <StrategyCard token={token} />
+      <StrategyCard key={strategyRev} token={token} onSaved={() => setProfileRev((x) => x + 1)} />
       <AlertsCard view={view} token={token} onSaved={setView} />
       <Card>
         <CardHeader>
