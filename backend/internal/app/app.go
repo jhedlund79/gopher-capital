@@ -109,7 +109,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		AI:                 &api.AIOptions{Analyzer: a.analyzer, BaseURL: cfg.OllamaBaseURL},
 		Simulation:         &api.SimulationOptions{Engine: a.engine},
 		Backtest: &api.BacktestOptions{Manager: a.backtests, DefaultSymbols: cfg.MarketSymbols,
-			CanFetch: cfg.AlpacaConfigured()},
+			CanFetch: cfg.AlpacaConfigured(), DefaultCapitalCents: int64(money.FromDollars(int64(cfg.SimulationStartingCapital)))},
 		Strategy: &api.StrategyOptions{
 			Strategies: a.strats, Signals: db.Strategies(), Scanner: a.scanner, Symbols: cfg.MarketSymbols,
 		},

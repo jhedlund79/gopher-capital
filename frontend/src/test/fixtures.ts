@@ -105,10 +105,11 @@ export function backtestResult() {
 
 export function backtestList() {
   const r = backtestResult()
-  const older = { ...r.metrics, net_pnl_cents: -412, return_pct: -0.41, trades: 9, win_rate: 0.33, max_drawdown_cents: 903 }
+  const older = { ...r.metrics, net_pnl_cents: -412, final_equity_cents: 99588, return_pct: -0.41, trades: 9, win_rate: 0.33, max_drawdown_cents: 903 }
   return {
     current: null,
     can_fetch: true,
+    default_capital_cents: 100000,
     default_symbols: ['SPY', 'QQQ', 'IWM', 'AAPL', 'MSFT', 'NVDA', 'AMZN', 'META', 'GOOGL', 'AMD', 'TSLA'],
     runs: [
       { id: r.id, name: r.name, created_at: r.created_at, from: r.request.from, to: r.request.to, symbols: r.request.symbols,

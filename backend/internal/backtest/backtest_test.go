@@ -163,3 +163,42 @@ func TestReplayHidesIncompleteBars(t *testing.T) {
 		t.Fatalf("stale quote should not be usable")
 	}
 }
+
+func TestRunStartingCapital(t *testing.T) {
+	ctx := context.Background()
+	src := newFakeSource("AAA", "BBB")
+	base := Request{Symbols: []string{"AAA", "BBB"}, From: "2026-11-16", To: "2026-12-11"}
+	plain, err := Run(ctx, src, scratch, testConfig(t), base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixed := base
+	fixed.StartingCapitalCents = 1_000_000 // $10,000, same dollar limits
+	a, err := Run(ctx, src, scratch, testConfig(t), fixed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Metrics.StartingCapital != 1_000_000 || a.Metrics.FinalEquity != 1_000_000+a.Metrics.NetPnL {
+		t.Fatalf("capital not applied: %+v", a.Metrics)
+	}
+	if a.Metrics.NetPnL != plain.Metrics.NetPnL {
+		t.Fatalf("unscaled limits should trade the same: %d vs %d", a.Metrics.NetPnL, plain.Metrics.NetPnL)
+	}
+	scaled := fixed
+	scaled.ScaleLimits = true
+	b, err := Run(ctx, src, scratch, testConfig(t), scaled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Limits.MaxExposure != 10*risk.DefaultLimits().MaxExposure || b.Limits.MaxOpenPositions != risk.DefaultLimits().MaxOpenPositions {
+		t.Fatalf("limits not scaled: %+v", b.Limits)
+	}
+	if b.Metrics.NetPnL <= a.Metrics.NetPnL || b.Fingerprint == a.Fingerprint {
+		t.Fatalf("scaled run should trade larger: %d vs %d", b.Metrics.NetPnL, a.Metrics.NetPnL)
+	}
+	bad := base
+	bad.StartingCapitalCents = 50
+	if _, err := Run(ctx, src, scratch, testConfig(t), bad); err == nil {
+		t.Fatal("expected capital validation error")
+	}
+}

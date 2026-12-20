@@ -1,4 +1,4 @@
-import { Download, FlaskConical, Play } from 'lucide-react'
+import { ArrowRight, Download, FlaskConical, Play } from 'lucide-react'
 import { useCallback, useState, type FormEvent } from 'react'
 
 import { ApiTokenField } from '@/components/ApiTokenField'
@@ -39,6 +39,11 @@ function NewRun({ list, onStarted }: { list: BacktestList; onStarted: (job: Back
   const [to, setTo] = useState(initTo)
   const [name, setName] = useState('')
   const [fetchHistory, setFetchHistory] = useState(list.can_fetch)
+  const [capital, setCapital] = useState(String((list.default_capital_cents || 100000) / 100))
+  const [scale, setScale] = useState(true)
+  const capitalCents = Math.round(Number(capital.replace(/[$,\s]/g, '')) * 100)
+  const capitalOK = Number.isFinite(capitalCents) && capitalCents >= 10_000 && capitalCents <= 1_000_000_000
+  const custom = capitalOK && capitalCents !== list.default_capital_cents
   const [tokenState, setToken] = useApiToken()
   const token = tokenOf(tokenState)
   const [busy, setBusy] = useState(false)
@@ -51,7 +56,8 @@ function NewRun({ list, onStarted }: { list: BacktestList; onStarted: (job: Back
     setError('')
     try {
       const syms = symbols.split(/[\s,]+/).map((s) => s.trim().toUpperCase()).filter(Boolean)
-      const job = await startBacktest({ name: name.trim(), symbols: syms, from, to, fetch: fetchHistory }, token)
+      const job = await startBacktest({ name: name.trim(), symbols: syms, from, to, fetch: fetchHistory,
+        starting_capital_cents: capitalCents, scale_limits: custom && scale }, token)
       rememberManualToken(tokenState)
       onStarted(job)
     } catch (err) {
@@ -87,7 +93,27 @@ function NewRun({ list, onStarted }: { list: BacktestList; onStarted: (job: Back
             <Label htmlFor="bt-name">Name (optional)</Label>
             <Input id="bt-name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} placeholder="e.g. November, default params" />
           </div>
-          <div className="flex items-end md:col-span-2">
+          <div className="space-y-2">
+            <Label htmlFor="bt-capital">Starting capital ($)</Label>
+            <Input id="bt-capital" inputMode="decimal" value={capital} onChange={(e) => setCapital(e.target.value)}
+              aria-invalid={!capitalOK} className="tabular-nums" />
+            {!capitalOK && <p className="text-xs font-medium">Enter between $100 and $10,000,000.</p>}
+          </div>
+          <div className="flex items-end pb-2">
+            <label className={cn('flex items-start gap-2 text-sm', !custom && 'text-muted-foreground')}>
+              <input type="checkbox" className="accent-foreground mt-0.5 size-4" checked={scale} disabled={!custom}
+                onChange={(e) => setScale(e.target.checked)} />
+              <span>
+                Scale risk limits with capital
+                <span className="text-muted-foreground block text-xs">
+                  {custom
+                    ? `Position size, exposure and loss limits × ${(capitalCents / list.default_capital_cents).toFixed(2)}`
+                    : `Limits are set for ${usd(list.default_capital_cents)}`}
+                </span>
+              </span>
+            </label>
+          </div>
+          <div className="flex items-end md:col-span-2 xl:col-span-3">
             <ApiTokenField state={tokenState} onChange={setToken} />
           </div>
           <div className="flex flex-wrap items-center justify-between gap-4 md:col-span-2 xl:col-span-3">
@@ -98,7 +124,7 @@ function NewRun({ list, onStarted }: { list: BacktestList; onStarted: (job: Back
               Download missing history from Alpaca first
               {!list.can_fetch && <span className="text-xs">(needs Alpaca keys in .env)</span>}
             </label>
-            <Button type="submit" disabled={busy || running || !token}>
+            <Button type="submit" disabled={busy || running || !token || !capitalOK}>
               <Play /> {running ? 'A backtest is running' : busy ? 'Starting…' : 'Run backtest'}
             </Button>
           </div>
@@ -152,7 +178,7 @@ function RunsTable({ runs, selected, onSelect }: { runs: BacktestSummary[]; sele
         <TableRow>
           <TableHead>Run</TableHead>
           <TableHead>Range</TableHead>
-          <TableHead className="text-right">Symbols</TableHead>
+          <TableHead className="text-right">Start → End</TableHead>
           <TableHead className="text-right">Trades</TableHead>
           <TableHead className="text-right">Win rate</TableHead>
           <TableHead className="text-right">Max DD</TableHead>
@@ -168,7 +194,9 @@ function RunsTable({ runs, selected, onSelect }: { runs: BacktestSummary[]; sele
               <div className="text-muted-foreground text-xs">{etShort(r.created_at)}</div>
             </TableCell>
             <TableCell className="text-xs tabular-nums">{r.from} → {r.to}</TableCell>
-            <TableCell className="text-right tabular-nums">{r.symbols.length}</TableCell>
+            <TableCell className="text-right text-xs tabular-nums">
+              {usd(r.metrics.starting_capital_cents)} → <span className="font-medium">{usd(r.metrics.final_equity_cents)}</span>
+            </TableCell>
             <TableCell className="text-right tabular-nums">{r.metrics.trades}</TableCell>
             <TableCell className="text-right tabular-nums">{r.metrics.trades ? `${Math.round(r.metrics.win_rate * 100)}%` : '—'}</TableCell>
             <TableCell className="text-right tabular-nums">{usd(r.metrics.max_drawdown_cents)}</TableCell>
@@ -182,10 +210,35 @@ function RunsTable({ runs, selected, onSelect }: { runs: BacktestSummary[]; sele
   )
 }
 
+function CapitalSummary({ m }: { m: BacktestMetrics }) {
+  return (
+    <Card className="py-5" data-testid="capital-summary">
+      <CardContent className="grid items-center gap-6 px-6 sm:grid-cols-[1fr_auto_1fr_1fr]">
+        <div>
+          <div className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Starting capital</div>
+          <div className="text-2xl font-semibold tracking-tight tabular-nums">{usd(m.starting_capital_cents)}</div>
+        </div>
+        <ArrowRight className="text-muted-foreground hidden size-5 sm:block" aria-hidden />
+        <div>
+          <div className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Ending capital</div>
+          <div className="text-3xl font-semibold tracking-tight tabular-nums">{usd(m.final_equity_cents)}</div>
+        </div>
+        <div className="sm:text-right">
+          <div className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{m.net_pnl_cents >= 0 ? 'You would have made' : 'You would have lost'}</div>
+          <div className="text-2xl font-semibold tracking-tight">
+            <Pnl cents={m.net_pnl_cents} />
+          </div>
+          <div className="text-muted-foreground text-sm tabular-nums">{pct(m.return_pct)} after fees and slippage</div>
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
 function MetricsStrip({ m }: { m: BacktestMetrics }) {
   return (
     <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-      <Kpi label="Net P&L" value={<Pnl cents={m.net_pnl_cents} />} sub={`${pct(m.return_pct)} · final ${usd(m.final_equity_cents)}`} />
+      <Kpi label="Return" value={pct(m.return_pct)} sub={`Net ${usd(m.net_pnl_cents, true)} · fees ${usd(m.fees_cents)}`} />
       <Kpi label="Win rate" value={m.trades ? `${Math.round(m.win_rate * 100)}%` : '—'} sub={`${m.wins} wins · ${m.losses} losses`} />
       <Kpi label="Profit factor" value={m.losses ? m.profit_factor.toFixed(2) : m.wins ? '∞' : '—'} sub={`Expectancy ${usd(m.expectancy_cents, true)} / trade`} />
       <Kpi label="Max drawdown" value={usd(m.max_drawdown_cents)} sub={`${m.max_drawdown_pct.toFixed(2)}% from peak`} />
@@ -243,6 +296,7 @@ function RunDetail({ id }: { id: string }) {
           <h2 className="text-lg font-semibold tracking-tight">{r.name || r.id}</h2>
           <p className="text-muted-foreground text-sm">
             {r.request.from} → {r.request.to} · {m.sessions} sessions · {r.timeframe} {r.feed.toUpperCase()} bars ·{' '}
+            {r.assumptions.limits_scaled ? 'risk limits scaled to capital · ' : ''}
             <span className="font-mono">{r.request.symbols.join(' ')}</span>
           </p>
         </div>
@@ -263,6 +317,7 @@ function RunDetail({ id }: { id: string }) {
           </AlertDescription>
         </Alert>
       )}
+      <CapitalSummary m={m} />
       <MetricsStrip m={m} />
       <div className="grid gap-6 xl:grid-cols-3">
         <Card className="xl:col-span-2">

@@ -315,6 +315,8 @@ export interface BacktestRequest {
   symbols: string[]
   from: string // YYYY-MM-DD (exchange date)
   to: string
+  starting_capital_cents?: number
+  scale_limits?: boolean
 }
 
 export interface BacktestMetrics {
@@ -370,6 +372,7 @@ export interface BacktestList {
   runs: BacktestSummary[]
   default_symbols: string[]
   can_fetch: boolean
+  default_capital_cents: number
 }
 
 export interface BacktestResult {
