@@ -3,7 +3,8 @@
 _Last updated: 2026-12-20_
 
 ## Current phase
-Phase 2 — Market Data: **complete in code** (2026-12-20); pending Jason's `make market-check` run against the real Alpaca API. Next: Phase 3.
+Phase 3 — Strategy and Scanner: **in progress**.
+Phase 2 — Market Data: complete in code; pending Jason's `make market-check` run against the real Alpaca API.
 Phase 1 — Foundation: complete (pushed to GitHub branch `claude/project-thread-u7m99b`; no PR yet, per Jason).
 
 ## Completed
@@ -31,8 +32,16 @@ Done:
 
 - 2.8 Frontend on shadcn/ui (new-york style, neutral base, fully grayscale theme incl. destructive/chart colours, light/dark from OS): Card, Badge, Button, Alert, Separator, Skeleton, Table, Tabs added via the shadcn CLI; `@/` path alias; `usePolling` hook; System card + Market data card (open/closed, next open/close in ET, feed, universe, last sync, IEX limitations). Vitest 6/6.
 
+## Phase 3 progress
+Done:
+- 3.1 `internal/indicators`: EMA (SMA-seeded), RSI (Wilder), TrueRange/ATR (Wilder), session VWAP (bar VWAP-weighted), ROC, RelativeVolume (same time-of-day vs prior N sessions). Table tests.
+- 3.2 Migration 000003 (strategies, strategy_parameters, signals with deterministic unique signal_uid) + sqlc queries; `storage.StrategyStore`.
+- 3.3 `internal/strategy`: Strategy interface, explainable Evaluation (named entry/exit checks), Momentum v1 (long-only; entry = all checks, exit = any check; ATR stop/target; 0–1 score), params JSON overlay + validation + hash, `Manager` (registers defaults, persists param updates, survives restart), `Signal` with idempotent UID.
+- 3.4 `internal/scanner`: loads stored bars (12 prior sessions), validates today's series, skips unusable/stale data, evaluates, records signals only while the market is open; keeps last result. Runs after every poller sync.
+- 3.5 API: GET /strategies, PUT /strategies/{id}/params (token, audited), GET /signals, GET /scanner, POST /scanner/run (token, audited). Covered by app end-to-end test.
+
 ## In progress
-Nothing — next is Phase 3.
+- 3.6 Dashboard Scanner card + OpenAPI for the new endpoints.
 
 ## Remaining
 Phase 1: only Jason's confirmation of defaults D-001…D-005 and merging the branch into main when Jason is ready.
@@ -59,4 +68,4 @@ CLAUDE.md, PROJECT.md, ROADMAP.md, PROGRESS.md, DECISIONS.md, NEXT_SESSION.md, R
 - Docker Compose: both images build, backend container healthy, dashboard on 127.0.0.1:3000, `/api` proxied through nginx, token guard works.
 
 ## Exact next task
-Phase 3.1: `internal/indicators` — pure functions over []market.Bar: EMA, RSI(14, Wilder), session VWAP, ATR(14, Wilder), relative volume (vs same time-of-day average over N sessions), price momentum (rate of change). Table-driven tests with hand-checked values.
+3.6: frontend Scanner card (table of symbols: price, RSI, rel. volume, momentum, VWAP position, action/skip reason; Run scan button needs token → for now read-only display of GET /scanner + recent GET /signals) and OpenAPI entries for strategies/signals/scanner.

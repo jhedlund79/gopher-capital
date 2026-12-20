@@ -120,6 +120,37 @@ func TestMarketEndToEnd(t *testing.T) {
 		t.Errorf("bad symbol: %d", code)
 	}
 
+	// Scanner and strategies.
+	code, sc := do(http.MethodPost, "/api/v1/scanner/run", "", true)
+	scan, _ := sc["scan"].(map[string]any)
+	if code != http.StatusOK || scan["live"] != true || scan["error"] != nil || len(scan["symbols"].([]any)) != 2 {
+		t.Fatalf("scan: %d %v", code, sc)
+	}
+	first := scan["symbols"].([]any)[0].(map[string]any)
+	if first["evaluation"] == nil {
+		t.Errorf("no evaluation: %v", first)
+	}
+	if code, last := do(http.MethodGet, "/api/v1/scanner", "", false); code != http.StatusOK || last["scan"] == nil {
+		t.Errorf("last scan: %d %v", code, last)
+	}
+	code, strats := do(http.MethodGet, "/api/v1/strategies", "", false)
+	if code != http.StatusOK || len(strats["strategies"].([]any)) != 1 {
+		t.Fatalf("strategies: %d %v", code, strats)
+	}
+	if code, _ := do(http.MethodPut, "/api/v1/strategies/momentum/params", `{"rsi_min":55}`, false); code != http.StatusUnauthorized {
+		t.Errorf("param update without token: %d", code)
+	}
+	code, upd := do(http.MethodPut, "/api/v1/strategies/momentum/params", `{"rsi_min":55}`, true)
+	if code != http.StatusOK || upd["params"].(map[string]any)["rsi_min"] != float64(55) {
+		t.Errorf("param update: %d %v", code, upd)
+	}
+	if code, _ := do(http.MethodPut, "/api/v1/strategies/momentum/params", `{"ema_fast":99}`, true); code != http.StatusBadRequest {
+		t.Errorf("invalid params accepted: %d", code)
+	}
+	if code, sigs := do(http.MethodGet, "/api/v1/signals?limit=5", "", false); code != http.StatusOK || sigs["signals"] == nil {
+		t.Errorf("signals: %d %v", code, sigs)
+	}
+
 	var n int
 	a.db.QueryRow(`SELECT count(*) FROM audit_events WHERE category='market' AND action='sync'`).Scan(&n)
 	if n != 1 {

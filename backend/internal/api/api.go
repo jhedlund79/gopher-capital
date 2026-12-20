@@ -34,6 +34,7 @@ type Options struct {
 	LiveTradingEnabled bool
 	Now                func() time.Time
 	Market             *MarketOptions
+	Strategy           *StrategyOptions
 }
 
 // NewHandler returns the root HTTP handler.
@@ -49,6 +50,7 @@ func NewHandler(o Options) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/health", s.health)
 	s.registerMarket(mux)
+	s.registerStrategy(mux)
 	// Unknown /api/v1 routes return JSON 404s rather than the default text.
 	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")

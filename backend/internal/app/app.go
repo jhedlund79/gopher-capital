@@ -15,7 +15,9 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market/alpaca"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/scanner"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
 )
 
 // Version is set at build time with -ldflags "-X .../app.Version=...".
@@ -23,12 +25,14 @@ var Version = "dev"
 
 // App is the running application.
 type App struct {
-	cfg    config.Config
-	log    *slog.Logger
-	db     *storage.DB
-	server *http.Server
-	market *market.Service
-	poller *market.Poller // nil unless MARKET_SYNC_ENABLED and Alpaca keys are set
+	cfg     config.Config
+	log     *slog.Logger
+	db      *storage.DB
+	server  *http.Server
+	market  *market.Service
+	strats  *strategy.Manager
+	scanner *scanner.Scanner
+	poller  *market.Poller // nil unless MARKET_SYNC_ENABLED and Alpaca keys are set
 }
 
 // New opens the database (running migrations) and builds the HTTP server.
@@ -44,6 +48,17 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	if err := a.buildMarket(); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if a.strats, err = strategy.NewManager(ctx, db.Strategies()); err != nil {
+		db.Close()
+		return nil, err
+	}
+	a.scanner = scanner.New(a.market, db.Strategies(), a.strats.Current, scanner.Config{
+		Timeframe: market.Timeframe(cfg.MarketTimeframe), Logger: log.With("component", "scanner"),
+	})
+	if a.poller != nil {
+		// Scan right after every market sync so signals use the freshest bars.
+		a.poller.SetOnSync(func(ctx context.Context, _ market.SyncReport) { a.scanner.Run(ctx, cfg.MarketSymbols) })
 	}
 	marketOpts := &api.MarketOptions{
 		Service:        a.market,
@@ -63,6 +78,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		TradingMode:        cfg.TradingMode,
 		LiveTradingEnabled: cfg.LiveTradingEnabled,
 		Market:             marketOpts,
+		Strategy: &api.StrategyOptions{
+			Strategies: a.strats, Signals: db.Strategies(), Scanner: a.scanner, Symbols: cfg.MarketSymbols,
+		},
 	})
 	a.server = &http.Server{
 		Addr:              cfg.Addr(),

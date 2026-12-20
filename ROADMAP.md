@@ -39,3 +39,14 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done. Full detail per pha
 | 2.6 Market API endpoints + background poller | ✅ |
 | 2.7 `make market-check` real-API verification command | ✅ |
 | 2.8 Dashboard: shadcn/ui monochrome theme + market status panel | ✅ |
+
+## Phase 3 milestones
+
+| Milestone | Status |
+|---|---|
+| 3.1 Indicators | ✅ |
+| 3.2 Strategy/signal tables | ✅ |
+| 3.3 Momentum strategy + params manager | ✅ |
+| 3.4 Scanner | ✅ |
+| 3.5 Strategy/signal/scanner API | ✅ |
+| 3.6 Dashboard scanner card + OpenAPI | 🟨 |

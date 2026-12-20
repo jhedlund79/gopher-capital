@@ -76,6 +76,29 @@ type MarketQuote struct {
 	FetchedAt   string
 }
 
+type Signal struct {
+	ID              int64
+	SignalUid       string
+	StrategyID      string
+	StrategyVersion int64
+	ParamsHash      string
+	Symbol          string
+	Timeframe       string
+	BarStart        string
+	GeneratedAt     string
+	Action          string
+	Score           float64
+	Price           float64
+	StopPrice       sql.NullFloat64
+	TargetPrice     sql.NullFloat64
+	Indicators      string
+	Reasons         string
+	Feed            string
+	Status          string
+	StatusReason    string
+	UpdatedAt       string
+}
+
 type SimulationSession struct {
 	ID                   string
 	Name                 string
@@ -89,6 +112,23 @@ type SimulationSession struct {
 	Notes                string
 	CreatedAt            string
 	UpdatedAt            string
+}
+
+type Strategy struct {
+	ID          string
+	Name        string
+	Description string
+	Version     int64
+	Enabled     int64
+	CreatedAt   string
+	UpdatedAt   string
+}
+
+type StrategyParameter struct {
+	StrategyID string
+	Key        string
+	Value      string
+	UpdatedAt  string
 }
 
 type Symbol struct {

@@ -69,3 +69,12 @@ Architecture decision log. Newest last. Entries marked **[DEFAULT — confirm wi
 ## D-019 UI: monochromatic design with shadcn/ui — 2026-12-20 (Jason)
 - The dashboard uses shadcn/ui components with a monochrome (neutral grayscale) theme. Status is shown with text, icons and weight rather than color hues. Colour is reserved for nothing except, if ever needed, a single destructive/alert treatment.
 - This moves shadcn/ui forward from Phase 6 to now (supersedes that part of D-010). Lightweight Charts still arrives in Phase 6, styled in grayscale.
+
+## D-020 Momentum strategy shape — 2026-12-20
+- Long-only (short selling is disabled by the plan). Entry requires *all* checks (trend EMA9>EMA21, close>EMA9, close>VWAP, RSI in (50,70), 6-bar ROC ≥0.2%, relative volume ≥1.5, ATR>0, price ≥$5, not in first 15 / last 30 minutes). Exit on *any* of: close<EMA9, close<VWAP, EMA9<EMA21, RSI≥80, ≤10 min to close. Stop = 1.5×ATR, target = 3×ATR. All values are experimental defaults stored in `strategy_parameters`.
+- Every evaluation lists each named check with pass/fail and numbers, so any signal can be explained.
+- Relative volume compares the same time of day across the previous 10 sessions (removes the intraday volume smile).
+
+## D-021 Signals are idempotent and recorded only while the market is open — 2026-12-20
+- `signal_uid` = strategy|version|params_hash|symbol|timeframe|bar|action, UNIQUE in SQLite, so re-scans and restarts never duplicate a signal. Scans while closed are informational only (shown in the dashboard, not stored).
+- Scans skip a symbol when today's data is stale or has invalid bars (protection against stale/invalid data).

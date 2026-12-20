@@ -99,8 +99,9 @@ type Poller struct {
 	req      SyncRequest
 	interval time.Duration
 
-	mu   sync.Mutex
-	last *SyncReport
+	mu     sync.Mutex
+	last   *SyncReport
+	onSync func(ctx context.Context, r SyncReport)
 }
 
 // NewPoller builds a poller for the given universe.
@@ -115,10 +116,13 @@ func (p *Poller) Last() *SyncReport {
 	return p.last
 }
 
-func (p *Poller) record(r SyncReport) {
+func (p *Poller) record(ctx context.Context, r SyncReport) {
 	p.mu.Lock()
 	p.last = &r
 	p.mu.Unlock()
+	if p.onSync != nil {
+		p.onSync(ctx, r)
+	}
 }
 
 // Run backfills once, then polls every interval while the session is open
@@ -128,7 +132,7 @@ func (p *Poller) Run(ctx context.Context) {
 	log := p.svc.cfg.Logger
 	first := p.req
 	first.Assets = true
-	p.record(p.svc.Sync(ctx, first))
+	p.record(ctx, p.svc.Sync(ctx, first))
 	log.Info("market backfill finished", "ok", p.Last().OK)
 
 	d, _ := p.req.Timeframe.Duration()
@@ -153,9 +157,23 @@ func (p *Poller) Run(ctx context.Context) {
 			}
 		}
 		r := p.svc.Sync(ctx, p.req)
-		p.record(r)
+		p.record(ctx, r)
 		if !r.OK {
 			log.Warn("market poll had errors", "calendar", r.Calendar, "quote_error", r.QuoteError)
 		}
 	}
 }
+
+// StoredBars returns stored bars for symbol in [from, to).
+func (s *Service) StoredBars(ctx context.Context, symbol string, tf Timeframe, from, to time.Time) ([]Bar, error) {
+	return s.s.Bars(ctx, symbol, tf, s.cfg.Feed, from, to)
+}
+
+// Now returns the service clock's current time.
+func (s *Service) Now() time.Time { return s.cfg.Now() }
+
+// ValidationConfig returns the series validation settings.
+func (s *Service) ValidationConfig() ValidationConfig { return s.cfg.Validation }
+
+// SetOnSync registers a callback run after every poller sync (e.g. the scanner).
+func (p *Poller) SetOnSync(fn func(ctx context.Context, r SyncReport)) { p.onSync = fn }
