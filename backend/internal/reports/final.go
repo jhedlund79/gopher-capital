@@ -39,6 +39,8 @@ type StrategySection struct {
 	ExitSignals   int            `json:"exit_signals"`
 	Executed      int            `json:"executed"`
 	SignalOutcome map[string]int `json:"signal_outcomes"` // status → count
+	// ByStrategy is each strategy's signals and closed-trade P&L.
+	ByStrategy []StrategyResult `json:"by_strategy"`
 }
 
 // AISection summarises the local model's work.
@@ -118,6 +120,13 @@ func (s *Service) FinalReport(ctx context.Context, sessionID string, withBaselin
 		}
 	}
 	sort.Strings(f.Strategy.Strategies)
+	inRange := make([]strategy.Signal, 0, len(sigByUID))
+	for _, sg := range sigs {
+		if !sg.GeneratedAt.After(end) {
+			inRange = append(inRange, sg)
+		}
+	}
+	f.Strategy.ByStrategy = strategyResults(inRange, st.ByStrategy)
 
 	ans, err := s.d.AnalysesSince(ctx, sess.StartedAt)
 	if err != nil {

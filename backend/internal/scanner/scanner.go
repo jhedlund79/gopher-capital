@@ -1,4 +1,4 @@
-// Package scanner runs the active strategy over the symbol universe using
+// Package scanner runs the enabled strategies over the symbol universe using
 // stored market data and records the resulting signals.
 package scanner
 
@@ -27,9 +27,10 @@ type SignalStore interface {
 	SaveSignal(ctx context.Context, s strategy.Signal) (bool, error)
 }
 
-// SymbolScan is the outcome for one symbol.
+// SymbolScan is the outcome for one symbol and one strategy.
 type SymbolScan struct {
 	Symbol      string               `json:"symbol"`
+	StrategyID  string               `json:"strategy_id"`
 	Evaluation  *strategy.Evaluation `json:"evaluation,omitempty"`
 	DataQuality *market.SeriesReport `json:"data_quality,omitempty"`
 	Signal      *strategy.Signal     `json:"signal,omitempty"`
@@ -42,11 +43,18 @@ type Result struct {
 	RanAt       time.Time        `json:"ran_at"`
 	Live        bool             `json:"live"` // market open: signals are recorded
 	SessionDate string           `json:"session_date"`
-	StrategyID  string           `json:"strategy_id"`
+	StrategyID  string           `json:"strategy_id"` // first strategy (kept for older clients)
 	ParamsHash  string           `json:"params_hash"`
+	Strategies  []StrategyRef    `json:"strategies"` // every strategy evaluated, in order
 	Timeframe   market.Timeframe `json:"timeframe"`
 	Symbols     []SymbolScan     `json:"symbols"`
 	Error       string           `json:"error,omitempty"`
+}
+
+// StrategyRef identifies one strategy evaluated by a scan.
+type StrategyRef struct {
+	ID         string `json:"id"`
+	ParamsHash string `json:"params_hash"`
 }
 
 // Config configures a Scanner.
@@ -60,26 +68,27 @@ type Config struct {
 	OnNewSignal func(ctx context.Context, sig strategy.Signal, ev strategy.Evaluation, today []market.Bar, sess market.Session)
 }
 
-// Scanner evaluates the strategy across symbols.
+// Scanner evaluates the enabled strategies across symbols.
 type Scanner struct {
-	m        Market
-	store    SignalStore
-	strategy func() strategy.Strategy // current strategy (params may change at runtime)
-	cfg      Config
+	m          Market
+	store      SignalStore
+	strategies func() []strategy.Strategy // enabled strategies (params and selection may change at runtime)
+	cfg        Config
 
 	mu   sync.Mutex
 	last *Result
 }
 
-// New builds a Scanner.
-func New(m Market, store SignalStore, current func() strategy.Strategy, cfg Config) *Scanner {
+// New builds a Scanner. enabled returns the strategies to evaluate, in a
+// fixed order; each symbol's bars are loaded once and evaluated by each.
+func New(m Market, store SignalStore, enabled func() []strategy.Strategy, cfg Config) *Scanner {
 	if cfg.HistorySessions == 0 {
 		cfg.HistorySessions = 12
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
-	return &Scanner{m: m, store: store, strategy: current, cfg: cfg}
+	return &Scanner{m: m, store: store, strategies: enabled, cfg: cfg}
 }
 
 // Last returns the most recent scan.
@@ -92,9 +101,15 @@ func (s *Scanner) Last() *Result {
 // Run scans the symbols. Signals are recorded only while the market is open;
 // otherwise the scan is informational (evaluating the latest session).
 func (s *Scanner) Run(ctx context.Context, symbols []string) Result {
-	st := s.strategy()
+	sts := s.strategies()
 	now := s.m.Now()
-	res := Result{RanAt: now.UTC(), StrategyID: st.ID(), ParamsHash: st.ParamsHash(), Timeframe: s.cfg.Timeframe, Symbols: []SymbolScan{}}
+	res := Result{RanAt: now.UTC(), Timeframe: s.cfg.Timeframe, Symbols: []SymbolScan{}, Strategies: []StrategyRef{}}
+	for _, st := range sts {
+		res.Strategies = append(res.Strategies, StrategyRef{ID: st.ID(), ParamsHash: st.ParamsHash()})
+	}
+	if len(sts) > 0 {
+		res.StrategyID, res.ParamsHash = sts[0].ID(), sts[0].ParamsHash()
+	}
 	defer func() {
 		s.mu.Lock()
 		r := res
@@ -119,7 +134,7 @@ func (s *Scanner) Run(ctx context.Context, symbols []string) Result {
 	from := historyStart(cal, sess, s.cfg.HistorySessions)
 
 	for _, sym := range symbols {
-		res.Symbols = append(res.Symbols, s.scanOne(ctx, st, sym, sess, from, now, live))
+		res.Symbols = append(res.Symbols, s.scanSymbol(ctx, sts, sym, sess, from, now, live)...)
 	}
 	return res
 }
@@ -140,12 +155,19 @@ func historyStart(cal *market.Calendar, sess market.Session, n int) time.Time {
 	return sess.Open.AddDate(0, 0, -2*n)
 }
 
-func (s *Scanner) scanOne(ctx context.Context, st strategy.Strategy, sym string, sess market.Session, from, now time.Time, live bool) SymbolScan {
-	out := SymbolScan{Symbol: sym}
+// scanSymbol loads and validates one symbol's bars once, then evaluates
+// every strategy on them (one SymbolScan per strategy).
+func (s *Scanner) scanSymbol(ctx context.Context, sts []strategy.Strategy, sym string, sess market.Session, from, now time.Time, live bool) []SymbolScan {
+	outs := make([]SymbolScan, 0, len(sts))
+	skipAll := func(reason string, rep *market.SeriesReport) []SymbolScan {
+		for _, st := range sts {
+			outs = append(outs, SymbolScan{Symbol: sym, StrategyID: st.ID(), Skipped: reason, DataQuality: rep})
+		}
+		return outs
+	}
 	bars, err := s.m.StoredBars(ctx, sym, s.cfg.Timeframe, from, sess.Close)
 	if err != nil {
-		out.Skipped = "load bars: " + err.Error()
-		return out
+		return skipAll("load bars: "+err.Error(), nil)
 	}
 	complete := bars[:0:0]
 	var today []market.Bar
@@ -160,14 +182,20 @@ func (s *Scanner) scanOne(ctx context.Context, st strategy.Strategy, sym string,
 	}
 	rep, err := market.ValidateSeries(sym, s.cfg.Timeframe, sess, today, now, s.m.ValidationConfig())
 	if err != nil {
-		out.Skipped = err.Error()
-		return out
+		return skipAll(err.Error(), nil)
 	}
-	out.DataQuality = &rep
 	if !rep.Usable {
-		out.Skipped = "data quality: " + firstProblem(rep)
-		return out
+		return skipAll("data quality: "+firstProblem(rep), &rep)
 	}
+	for _, st := range sts {
+		outs = append(outs, s.evaluate(ctx, st, sym, complete, today, sess, &rep, now, live))
+	}
+	return outs
+}
+
+func (s *Scanner) evaluate(ctx context.Context, st strategy.Strategy, sym string, complete, today []market.Bar, sess market.Session,
+	rep *market.SeriesReport, now time.Time, live bool) SymbolScan {
+	out := SymbolScan{Symbol: sym, StrategyID: st.ID(), DataQuality: rep}
 	ev := st.Evaluate(strategy.Input{Symbol: sym, Bars: complete, Session: sess, Now: now})
 	out.Evaluation = &ev
 	if !live || ev.Action == strategy.ActionNone {
@@ -185,7 +213,7 @@ func (s *Scanner) scanOne(ctx context.Context, st strategy.Strategy, sym string,
 	}
 	out.Signal, out.NewSignal = &sig, inserted
 	if inserted {
-		s.cfg.Logger.Info("signal", "symbol", sym, "action", sig.Action, "price", sig.Price, "score", sig.Score)
+		s.cfg.Logger.Info("signal", "strategy", sig.StrategyID, "symbol", sym, "action", sig.Action, "price", sig.Price, "score", sig.Score)
 		if s.cfg.OnNewSignal != nil {
 			s.cfg.OnNewSignal(ctx, sig, ev, today, sess)
 		}

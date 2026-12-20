@@ -84,6 +84,11 @@ func (m *Manager) Start(req Request, fetch bool) (Job, error) {
 	if err := req.Validate(); err != nil {
 		return Job{}, err
 	}
+	if len(req.Strategies) > 0 && m.cfg.Config != nil {
+		if _, err := selectStrategies(m.cfg.Config(), req.Strategies); err != nil {
+			return Job{}, err
+		}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.job != nil && (m.job.Status == "running" || m.job.Status == "preparing") {

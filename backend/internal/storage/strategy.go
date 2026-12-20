@@ -167,3 +167,25 @@ func signalFromRow(r sqlcdb.Signal) (strategy.Signal, error) {
 func (s *StrategyStore) UpdateSignalStatusByUID(ctx context.Context, uid, status, reason string) error {
 	return s.q.UpdateSignalStatusByUID(ctx, sqlcdb.UpdateSignalStatusByUIDParams{Status: status, StatusReason: reason, SignalUid: uid})
 }
+
+// Enabled returns the stored enabled flag of every registered strategy.
+func (s *StrategyStore) Enabled(ctx context.Context) (map[string]bool, error) {
+	list, err := s.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(list))
+	for _, st := range list {
+		out[st.ID] = st.Enabled
+	}
+	return out, nil
+}
+
+// SetEnabled turns a registered strategy on or off.
+func (s *StrategyStore) SetEnabled(ctx context.Context, id string, on bool) error {
+	var v int64
+	if on {
+		v = 1
+	}
+	return s.q.SetStrategyEnabled(ctx, sqlcdb.SetStrategyEnabledParams{Enabled: v, ID: id})
+}

@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -35,9 +36,64 @@ func TestStrategyManagerPersistsParams(t *testing.T) {
 		t.Error("hash unchanged")
 	}
 	list, _ := db.Strategies().List(ctx)
-	if len(list) != 1 || list[0].ID != "momentum" || !list[0].Enabled {
+	if len(list) != 2 || list[0].ID != "momentum" || !list[0].Enabled || list[1].ID != "orb" || list[1].Enabled {
 		t.Errorf("%+v", list)
 	}
+}
+
+func TestStrategyManagerEnablePersists(t *testing.T) {
+	ctx := context.Background()
+	db := openTemp(t)
+	mgr, err := strategy.NewManager(ctx, db.Strategies())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(mgr.Enabled()); got != "momentum" {
+		t.Fatalf("default enabled %q", got)
+	}
+	if _, err := mgr.SetEnabled(ctx, strategy.MomentumID, false); !errors.Is(err, strategy.ErrLastEnabled) {
+		t.Fatalf("disabling the last strategy: %v", err)
+	}
+	if _, err := mgr.SetEnabled(ctx, strategy.ORBID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.SetEnabled(ctx, strategy.MomentumID, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.SetEnabled(ctx, "nope", true); err == nil {
+		t.Fatal("unknown strategy enabled")
+	}
+	if _, err := mgr.UpdateParams(ctx, strategy.ORBID, map[string]json.RawMessage{"range_minutes": json.RawMessage(`30`)}); err != nil {
+		t.Fatal(err)
+	}
+	mgr2, err := strategy.NewManager(ctx, db.Strategies())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(mgr2.Enabled()); got != "orb" {
+		t.Errorf("enabled after restart %q", got)
+	}
+	if p := mgr2.Current().Params().(strategy.ORBParams); p.RangeMinutes != 30 {
+		t.Errorf("orb params after restart %+v", p)
+	}
+	sel, err := mgr2.Select([]string{"orb", "momentum"})
+	if err != nil || ids(sel) != "momentum,orb" {
+		t.Errorf("select %q %v", ids(sel), err)
+	}
+	if _, err := mgr2.Select([]string{"x"}); err == nil {
+		t.Error("unknown strategy selected")
+	}
+}
+
+func ids(sts []strategy.Strategy) string {
+	out := ""
+	for i, s := range sts {
+		if i > 0 {
+			out += ","
+		}
+		out += s.ID()
+	}
+	return out
 }
 
 func TestSignalsIdempotentAndListed(t *testing.T) {

@@ -361,6 +361,12 @@ func (e *Engine) HandleSignal(ctx context.Context, sig strategy.Signal, aiAllowe
 		}
 		for _, p := range ps {
 			if p.Symbol == sig.Symbol {
+				// A strategy only exits positions it opened: with several
+				// strategies enabled, one's exit rule must not close another's
+				// trade (stops, targets and end-of-day still apply to all).
+				if owner := e.positionStrategy(ctx, p); owner != "" && sig.StrategyID != "" && owner != sig.StrategyID {
+					return SignalOutcome{Status: "ignored", Reason: "position in " + sig.Symbol + " was opened by strategy " + owner}
+				}
 				o, err := e.exit(ctx, p, "strategy_exit", 0)
 				if err != nil {
 					return SignalOutcome{Status: "error", Reason: err.Error()}
@@ -374,6 +380,21 @@ func (e *Engine) HandleSignal(ctx context.Context, sig strategy.Signal, aiAllowe
 		return SignalOutcome{Status: "ignored", Reason: "no position in " + sig.Symbol}
 	}
 	return SignalOutcome{Status: "ignored", Reason: "not a trade signal"}
+}
+
+// positionStrategy returns the ID of the strategy whose signal opened p
+// ("" if unknown).
+func (e *Engine) positionStrategy(ctx context.Context, p broker.Position) string {
+	orders, err := e.b.Orders(ctx, broker.OrderFilter{Symbol: p.Symbol})
+	if err != nil {
+		return ""
+	}
+	for _, o := range orders {
+		if o.ID == p.EntryOrderID {
+			return strategy.IDFromSignalUID(o.SignalUID)
+		}
+	}
+	return ""
 }
 
 func (e *Engine) enter(ctx context.Context, sig strategy.Signal, aiAllowed bool, aiReason string) SignalOutcome {

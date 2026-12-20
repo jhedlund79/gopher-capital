@@ -75,7 +75,7 @@ func newScanner(t *testing.T, f *fakeMarket, st *fakeStore) *Scanner {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(f, st, func() strategy.Strategy { return m }, Config{Timeframe: "5Min"})
+	return New(f, st, func() []strategy.Strategy { return []strategy.Strategy{m} }, Config{Timeframe: "5Min"})
 }
 
 func TestLiveScanRecordsSignalOnce(t *testing.T) {
@@ -113,5 +113,25 @@ func TestStaleDataIsSkipped(t *testing.T) {
 	r := newScanner(t, f, st).Run(context.Background(), []string{"TEST"})
 	if s := r.Symbols[0]; s.Skipped == "" || s.Signal != nil {
 		t.Errorf("stale data not skipped: %+v", s)
+	}
+}
+
+func TestScanEvaluatesEachEnabledStrategy(t *testing.T) {
+	f, st := setup(), &fakeStore{uids: map[string]bool{}}
+	m, _ := strategy.NewMomentum(strategy.DefaultMomentumParams())
+	o, _ := strategy.NewORB(strategy.DefaultORBParams())
+	sc := New(f, st, func() []strategy.Strategy { return []strategy.Strategy{m, o} }, Config{Timeframe: "5Min"})
+	r := sc.Run(context.Background(), []string{"TEST"})
+	if len(r.Symbols) != 2 || len(r.Strategies) != 2 || r.StrategyID != strategy.MomentumID {
+		t.Fatalf("%+v", r)
+	}
+	for i, id := range []string{strategy.MomentumID, strategy.ORBID} {
+		s := r.Symbols[i]
+		if s.StrategyID != id || s.Symbol != "TEST" || s.Evaluation == nil {
+			t.Fatalf("row %d: %+v", i, s)
+		}
+		if s.Signal != nil && s.Signal.StrategyID != id {
+			t.Errorf("signal tagged %q on %s row", s.Signal.StrategyID, id)
+		}
 	}
 }

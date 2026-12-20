@@ -81,7 +81,7 @@ func (s *server) backtestStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.audit(r, "backtest", "start", map[string]any{"id": job.ID, "from": req.From, "to": req.To, "symbols": req.Symbols, "fetch": body.Fetch})
+	s.audit(r, "backtest", "start", map[string]any{"id": job.ID, "from": req.From, "to": req.To, "symbols": req.Symbols, "strategies": req.Strategies, "fetch": body.Fetch})
 	writeJSON(w, http.StatusAccepted, job)
 }
 

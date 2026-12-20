@@ -134,8 +134,20 @@ func TestMarketEndToEnd(t *testing.T) {
 		t.Errorf("last scan: %d %v", code, last)
 	}
 	code, strats := do(http.MethodGet, "/api/v1/strategies", "", false)
-	if code != http.StatusOK || len(strats["strategies"].([]any)) != 1 {
+	if code != http.StatusOK || len(strats["strategies"].([]any)) != 2 {
 		t.Fatalf("strategies: %d %v", code, strats)
+	}
+	if code, _ := do(http.MethodPut, "/api/v1/strategies/orb/enabled", `{"enabled":true}`, false); code != http.StatusUnauthorized {
+		t.Errorf("enable without token: %d", code)
+	}
+	if code, _ := do(http.MethodPut, "/api/v1/strategies/momentum/enabled", `{"enabled":false}`, true); code != http.StatusConflict {
+		t.Errorf("disabling the only enabled strategy: %d", code)
+	}
+	if code, en := do(http.MethodPut, "/api/v1/strategies/orb/enabled", `{"enabled":true}`, true); code != http.StatusOK || en["enabled"] != true {
+		t.Errorf("enable orb: %d %v", code, en)
+	}
+	if code, _ := do(http.MethodPut, "/api/v1/strategies/orb/enabled", `{}`, true); code != http.StatusBadRequest {
+		t.Errorf("enable without body: %d", code)
 	}
 	if code, _ := do(http.MethodPut, "/api/v1/strategies/momentum/params", `{"rsi_min":55}`, false); code != http.StatusUnauthorized {
 		t.Errorf("param update without token: %d", code)

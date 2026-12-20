@@ -412,7 +412,7 @@ func (s *SimStore) Trades(ctx context.Context, accountID string, limit int) ([]b
 			GrossPnL: money.Cents(r.GrossPnlCents), Fees: money.Cents(r.FeesCents), NetPnL: money.Cents(r.NetPnlCents),
 			ExitReason: r.ExitReason, OpenedAt: mustTS(r.OpenedAt), ClosedAt: mustTS(r.ClosedAt)})
 	}
-	return out, nil
+	return s.attachStrategies(ctx, accountID, out)
 }
 
 func fillFromRow(r sqlcdb.Fill) broker.Fill {

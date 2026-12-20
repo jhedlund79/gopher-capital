@@ -33,7 +33,10 @@ func CandidatePrompt(ev strategy.Evaluation, recent []market.Bar, sess market.Se
 		b.WriteString(" (IEX exchange only; volume understates the whole market)")
 	}
 	b.WriteString("\n\nIndicators:\n")
-	for _, k := range []string{"close", "ema_fast", "ema_slow", "vwap", "rsi", "atr", "momentum", "relative_volume"} {
+	// Momentum and opening-range-breakout indicators; a strategy's prompt
+	// only lists the ones it computed (momentum prompts are unchanged).
+	for _, k := range []string{"close", "ema_fast", "ema_slow", "vwap", "rsi", "atr", "momentum", "relative_volume",
+		"range_high", "range_low", "range_pct", "breakout_level", "volume_ratio"} {
 		if v, ok := ev.Indicators[k]; ok {
 			fmt.Fprintf(&b, "- %s: %.4f\n", k, v)
 		}
