@@ -75,7 +75,7 @@ Phases 2–9: see ROADMAP.md.
 - Real Alpaca (`make market-check`) and real Ollama (`make ai-check`) not yet run; both need Jason's Mac.
 
 ## Decisions made
-DECISIONS.md D-001 … D-026. D-024 (risk-per-trade floor) needs Jason's confirmation. D-001 to D-005 are defaults awaiting Jason's confirmation.
+DECISIONS.md D-001 … D-026. D-024 confirmed by Jason ($3 is a target only). D-001 to D-005 are defaults awaiting Jason's confirmation.
 
 ## Files created or modified
 CLAUDE.md, PROJECT.md, ROADMAP.md, PROGRESS.md, DECISIONS.md, NEXT_SESSION.md, README.md, Makefile, docker-compose.yml, .gitignore, .env.example, docs/openapi.yaml, backend/** , frontend/** , scripts/.gitkeep

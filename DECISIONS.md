@@ -90,7 +90,7 @@ Architecture decision log. Newest last. Entries marked **[DEFAULT — confirm wi
 - Cash, cost basis, fills, fees, P&L, limits and snapshots are `money.Cents` (int64) and INTEGER columns. Market data prices stay float64 (D-014) and are converted at the boundary with an explicit direction: buys round **up**, sells round **down** (worst case for the trader). Whole shares only in v1 (no fractional shares).
 
 ## D-024 Risk per trade: $5 is a hard cap, $3 is an informational target — 2026-12-20
-- The plan says "planned risk per trade $3–$5". With a $250 max position (= $500 exposure / 2 positions) and 1.5×ATR stops on 5-minute bars, planned risk is usually well under $3 (e.g. 2 shares × $0.30). Enforcing $3 as a floor would block almost every trade, so the sizer targets the $5 cap and records "below $3 target" as a non-blocking check on every entry. **Needs Jason's confirmation**; change `RISK_PER_TRADE_MIN` semantics if he prefers a hard floor.
+- The plan says "planned risk per trade $3–$5". With a $250 max position (= $500 exposure / 2 positions) and 1.5×ATR stops on 5-minute bars, planned risk is usually well under $3 (e.g. 2 shares × $0.30). Enforcing $3 as a floor would block almost every trade, so the sizer targets the $5 cap and records "below $3 target" as a non-blocking check on every entry. **Confirmed by Jason 2026-12-20: keep $3 as a target only.**
 - Position size = min(by $5 risk, by $250 position value, by remaining $500 exposure, by available cash).
 
 ## D-025 Simulated execution model — 2026-12-20
