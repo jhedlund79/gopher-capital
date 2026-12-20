@@ -185,3 +185,30 @@ func TestModesOffAndAdvisoryNeverBlock(t *testing.T) {
 		t.Errorf("%+v", an)
 	}
 }
+
+func TestRuntimeShadowModels(t *testing.T) {
+	base := Runtime{Mode: ModeAdvisory, Model: "big", MinConfidence: 0.6}
+	ok := base
+	ok.ShadowModels = []string{"qwen3:8b", "llama3.2:3b", "big"}
+	if err := ok.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range [][]string{{"a", "b", "c", "d"}, {"x", "x"}, {"bad name"}, {"-x"}} {
+		r := base
+		r.ShadowModels = bad
+		if r.Validate() == nil {
+			t.Errorf("accepted %v", bad)
+		}
+	}
+	a := NewAnalyzer(nil, nil, Config{Mode: ModeOff})
+	if err := a.SetRuntime(ok); err != nil {
+		t.Fatal(err)
+	}
+	// The primary model is never also run as its own shadow.
+	if got := a.ShadowModels(); len(got) != 2 || got[0] != "qwen3:8b" || got[1] != "llama3.2:3b" {
+		t.Fatalf("shadows %v", got)
+	}
+	if rt := a.GetRuntime(); len(rt.ShadowModels) != 3 {
+		t.Fatalf("runtime %+v", rt)
+	}
+}

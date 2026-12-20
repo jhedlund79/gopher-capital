@@ -264,6 +264,83 @@ components:
         sells: { type: integer }
         holds: { type: integer }
         no_actions: { type: integer }
+    LeaderboardOutcome:
+      type: object
+      properties:
+        known: { type: boolean }
+        win: { type: boolean }
+        return_pct: { type: number }
+        source: { type: string, enum: [trade, replay, pending], description: "trade = realized simulated trade; replay = would-be trade replayed over stored bars (stop, target, end-of-day close; no costs)" }
+        exit: { type: string, enum: [stop, target, close] }
+    LeaderboardModel:
+      type: object
+      properties:
+        rank: { type: integer }
+        model: { type: string }
+        role: { type: string, enum: [primary, shadow, primary+shadow] }
+        active: { type: boolean, description: Currently configured as the primary or a shadow model }
+        verdicts: { type: integer }
+        invalid: { type: integer }
+        invalid_rate: { type: number }
+        approvals: { type: integer, description: Valid BUY at or above the gate threshold }
+        buys: { type: integer }
+        holds: { type: integer }
+        sells: { type: integer }
+        no_actions: { type: integer }
+        avg_latency_ms: { type: number }
+        p95_latency_ms: { type: integer }
+        agreement_n: { type: integer }
+        agreement_pct: { type: [number, "null"], description: Share of signals where this shadow model's approve/veto matched the primary model's }
+        resolved: { type: integer }
+        correct: { type: integer }
+        accuracy_pct: { type: [number, "null"], description: Approved winners plus vetoed losers over resolved signals }
+        approved_wins: { type: integer }
+        approved_losses: { type: integer }
+        vetoed_wins: { type: integer }
+        vetoed_losses: { type: integer }
+        precision_pct: { type: [number, "null"] }
+        avg_approved_return_pct: { type: [number, "null"] }
+        lift_pct: { type: [number, "null"], description: Accuracy minus the strategy-only win rate on the same signals }
+        last_verdict_at: { type: string, format: date-time }
+    Leaderboard:
+      type: object
+      properties:
+        generated_at: { type: string, format: date-time }
+        since: { type: string, format: date-time }
+        min_confidence: { type: number }
+        primary_model: { type: string }
+        shadow_models: { type: array, items: { type: string } }
+        signals: { type: integer }
+        resolved: { type: integer }
+        baseline:
+          type: object
+          properties:
+            resolved: { type: integer }
+            wins: { type: integer }
+            win_rate_pct: { type: [number, "null"] }
+            avg_return_pct: { type: [number, "null"] }
+        models: { type: array, items: { $ref: "#/components/schemas/LeaderboardModel" } }
+        recent:
+          type: array
+          items:
+            type: object
+            properties:
+              uid: { type: string }
+              symbol: { type: string }
+              at: { type: string, format: date-time }
+              outcome: { $ref: "#/components/schemas/LeaderboardOutcome" }
+              verdicts:
+                type: object
+                additionalProperties:
+                  type: object
+                  properties:
+                    action: { type: string }
+                    confidence: { type: number }
+                    valid: { type: boolean }
+                    approves: { type: boolean }
+                    latency_ms: { type: integer }
+                    shadow: { type: boolean }
+                    error: { type: string }
     SimSession:
       type: object
       properties:
@@ -596,6 +673,32 @@ paths:
       operationId: getModelStats
       responses:
         "200": { description: Stats, content: { application/json: { schema: { type: object, properties: { models: { type: array, items: { $ref: "#/components/schemas/ModelStats" } } } } } } }
+  /ai/leaderboard:
+    get:
+      summary: AI model leaderboard (primary and shadow models scored against realized or replayed outcomes)
+      description: |
+        Shadow models are configured in settings (`ai.shadow_models`, at most 3 installed Ollama models, default none).
+        They review the same entry signals after the decision is made, asynchronously, and never affect it.
+      operationId: getAILeaderboard
+      parameters:
+        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 365, default: 30 } }
+      responses:
+        "200": { description: Leaderboard, content: { application/json: { schema: { $ref: "#/components/schemas/Leaderboard" } } } }
+        "400": { description: Invalid days, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /events/stream:
+    get:
+      summary: Live events (server-sent events)
+      description: |
+        A `text/event-stream` that tells the dashboard what changed so it can refresh the regular endpoints at once
+        (polling stays as the fallback). Read-only; payloads carry identifiers and headline numbers, never
+        credentials or settings values. Starts with `retry: 3000` and a `hello` event; sends a `heartbeat` event
+        every 15 s; sends `resync` when this client missed events (slow reader). Event types: `market.sync`,
+        `signal`, `fill`, `trade.closed`, `risk`, `session`, `alert`, `settings.changed`, `ai.shadow`. Each data
+        field is JSON `{"time": "...", "data": {...}}`. At most 16 concurrent streams.
+      operationId: streamEvents
+      responses:
+        "200": { description: Event stream, content: { text/event-stream: { schema: { type: string } } } }
+        "503": { description: Too many streams (Retry-After set), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /simulation:
     get:
       summary: Current (or most recent) simulation session, account, valuation and risk state

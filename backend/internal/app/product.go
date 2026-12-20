@@ -45,6 +45,7 @@ func (a *App) buildSettings(ctx context.Context) error {
 		if err := a.applySettings(old, cur); err != nil {
 			a.log.Error("apply settings", "err", err)
 		}
+		a.publishSettings(old, cur)
 	})
 	return nil
 }

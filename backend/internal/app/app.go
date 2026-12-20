@@ -17,6 +17,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/backtest"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/events"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market/alpaca"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
@@ -52,6 +53,10 @@ type App struct {
 	reports  *reports.Service
 	alerts   *alerts.Notifier
 	finalJob finalReportJob
+
+	bus      *events.Bus   // live dashboard events (live.go)
+	liveKick chan struct{} // wakes livePump
+	shadow   *shadowRunner // shadow model reviews for the AI leaderboard (shadow.go)
 }
 
 // New opens the database (running migrations) and builds the HTTP server.
@@ -64,6 +69,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	log.Info("database ready", "path", cfg.DatabasePath, "schema_version", v)
 
 	a := &App{cfg: cfg, log: log, db: db}
+	a.buildLive()
 	if err := a.buildMarket(); err != nil {
 		db.Close()
 		return nil, err
@@ -94,11 +100,13 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	if a.poller != nil {
 		// Scan right after every market sync so signals use the freshest
 		// bars, then let the simulation manage positions on the same data.
-		a.poller.SetOnSync(func(ctx context.Context, _ market.SyncReport) {
+		a.poller.SetOnSync(func(ctx context.Context, rep market.SyncReport) {
+			a.publishSync(rep)
 			a.scanner.Run(ctx, a.symbols())
 			if err := a.engine.Tick(ctx); err != nil {
 				a.log.Error("simulation tick", "err", err)
 			}
+			a.kickLive()
 		})
 	}
 	marketOpts := &api.MarketOptions{
@@ -135,6 +143,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			},
 			Backup: a.Backup, Backups: func() ([]storage.BackupInfo, error) { return storage.ListBackups(a.cfg.BackupDir) },
 		},
+		Events:      &api.EventsOptions{Bus: a.bus},
+		Leaderboard: &api.LeaderboardOptions{Board: a.Leaderboard},
 	})
 	a.server = &http.Server{
 		Addr:              cfg.Addr(),
@@ -194,6 +204,8 @@ func (a *App) buildAI() error {
 		MinConfidence: a.cfg.AIMinConfidence, NumCtx: a.cfg.OllamaNumCtx, Logger: a.log.With("component", "ai"),
 	})
 	a.log.Info("AI configured", "mode", a.cfg.AIMode, "model", a.cfg.OllamaModel)
+	a.shadow = newShadowRunner(provider, a.db.Shadow(), ai.Config{BaseURL: a.cfg.OllamaBaseURL, NumCtx: a.cfg.OllamaNumCtx},
+		time.Duration(a.cfg.AITimeout)*time.Second, a.analyzer.ShadowModels, a.bus, a.log.With("component", "ai_shadow"))
 	return nil
 }
 
@@ -222,13 +234,13 @@ func (a *App) buildEngine(ctx context.Context) error {
 // size an order. The simulation engine then applies the risk rules.
 func (a *App) onSignal(ctx context.Context, sig strategy.Signal, ev strategy.Evaluation, today []market.Bar, sess market.Session) {
 	allowed, reason := true, ""
+	recent := today
+	if len(recent) > 12 {
+		recent = recent[len(recent)-12:]
+	}
 	if sig.Action == strategy.ActionEnterLong {
 		var an *ai.Analysis
 		if a.analyzer.Enabled() {
-			recent := today
-			if len(recent) > 12 {
-				recent = recent[len(recent)-12:]
-			}
 			res, err := a.analyzer.Analyze(ctx, sig.UID, ev, recent, sess, a.market.Feed())
 			if err != nil {
 				a.log.Error("AI review failed", "signal", sig.UID, "err", err)
@@ -247,6 +259,12 @@ func (a *App) onSignal(ctx context.Context, sig strategy.Signal, ev strategy.Eva
 	if err := a.db.Strategies().UpdateSignalStatusByUID(ctx, sig.UID, status, out.Reason); err != nil {
 		a.log.Error("update signal status", "err", err)
 	}
+	a.publishSignal(sig, status, out.Reason)
+	if sig.Action == strategy.ActionEnterLong {
+		// Shadow models review the same signal only after the decision
+		// was made, asynchronously; they can never change it.
+		a.shadow.Submit(shadowJob{uid: sig.UID, ev: ev, recent: recent, sess: sess, feed: a.market.Feed()})
+	}
 }
 
 // simLoop ticks the simulation every minute so session end, recovery and
@@ -262,6 +280,7 @@ func (a *App) simLoop(ctx context.Context) {
 			if err := a.engine.Tick(ctx); err != nil {
 				a.log.Error("simulation tick", "err", err)
 			}
+			a.kickLive()
 		}
 	}
 }
@@ -309,6 +328,8 @@ func (a *App) Run(ctx context.Context) error {
 	go a.simLoop(ctx)
 	go a.reportLoop(ctx)
 	go a.watchLoop(ctx)
+	go a.livePump(ctx)
+	go a.shadow.Run(ctx)
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- a.server.Serve(ln) }()
@@ -325,6 +346,7 @@ func (a *App) Run(ctx context.Context) error {
 	}
 
 	a.log.Info("shutting down")
+	a.bus.Close() // ends live event streams so Shutdown does not wait on them
 	a.btCancel()
 	a.backtests.Wait()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
