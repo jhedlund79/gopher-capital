@@ -7,7 +7,10 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { usePolling } from '@/hooks/usePolling'
 import { ago, exchangeTime, human } from '@/lib/format'
+import { NewsFlagBadges } from '@/components/NewsPanel'
 import { getLastScan, getSignals } from '@/services/api'
+import { getNews } from '@/services/marketContext'
+import type { NewsFlags } from '@/types/marketContext'
 import type { ScanResult, Signal, StrategyAction, SymbolScan } from '@/types/api'
 
 const num = (v: number | undefined, digits = 2) => (v === undefined ? '—' : v.toFixed(digits))
@@ -38,7 +41,7 @@ function failedChecks(s: SymbolScan): string {
   return failed.length ? `fails: ${failed.join(', ')}` : ''
 }
 
-function ScanTable({ scan, picks }: { scan: ScanResult; picks?: string[] }) {
+function ScanTable({ scan, picks, flags }: { scan: ScanResult; picks?: string[]; flags?: Record<string, NewsFlags> }) {
   return (
     <Table>
       <TableHeader>
@@ -65,6 +68,7 @@ function ScanTable({ scan, picks }: { scan: ScanResult; picks?: string[] }) {
                   {picks?.includes(s.symbol) && (
                     <Badge variant="outline" className="px-1.5 py-0 font-sans text-[10px] font-normal" title="Added by today's screener">screener</Badge>
                   )}
+                  <NewsFlagBadges flags={flags?.[s.symbol]} />
                 </span>
               </TableCell>
               <TableCell className="text-right tabular-nums">{num(ind.close)}</TableCell>
@@ -107,6 +111,8 @@ function SignalList({ signals }: { signals: Signal[] }) {
 export function ScannerPanel({ pollMs = 15_000, picks }: { pollMs?: number; picks?: string[] }) {
   const scan = usePolling(getLastScan, pollMs)
   const signals = usePolling(getSignals, pollMs)
+  const news = usePolling(getNews, 60_000)
+  const flags = news.kind === 'ready' ? Object.fromEntries(news.data.symbols.map((n) => [n.symbol, n.flags])) : undefined
 
   return (
     <Card className="md:col-span-2">
@@ -141,7 +147,7 @@ export function ScannerPanel({ pollMs = 15_000, picks }: { pollMs?: number; pick
             <AlertDescription>{scan.data.scan.error}</AlertDescription>
           </Alert>
         )}
-        {scan.kind === 'ready' && scan.data.scan && scan.data.scan.symbols.length > 0 && <ScanTable scan={scan.data.scan} picks={picks} />}
+        {scan.kind === 'ready' && scan.data.scan && scan.data.scan.symbols.length > 0 && <ScanTable scan={scan.data.scan} picks={picks} flags={flags} />}
         <div className="space-y-2">
           <h3 className="text-sm font-medium">Recent signals</h3>
           {signals.kind === 'ready' ? <SignalList signals={signals.data.signals} /> : <Skeleton className="h-10 w-full" />}

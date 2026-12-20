@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -80,6 +81,7 @@ type Config struct {
 type Analyzer struct {
 	p     Provider
 	store Store
+	mctx  ContextFunc // optional market context (regime, headlines)
 
 	mu  sync.RWMutex
 	cfg Config
@@ -149,6 +151,10 @@ func NewAnalyzer(p Provider, store Store, cfg Config) *Analyzer {
 	return &Analyzer{p: p, store: store, cfg: cfg}
 }
 
+// SetContext sets the market-context supplier used in prompts. It must be
+// called before analyses start (not synchronized).
+func (a *Analyzer) SetContext(fn ContextFunc) { a.mctx = fn }
+
 // Mode returns the configured mode.
 func (a *Analyzer) Mode() Mode { return a.conf().Mode }
 
@@ -197,6 +203,11 @@ func (a *Analyzer) AnalyzeWith(ctx context.Context, model, signalUID string, ev 
 	an := Analysis{
 		SignalUID: signalUID, Symbol: ev.Symbol, Model: cfg.Model, PromptVersion: PromptVersion,
 		SystemPrompt: SystemPrompt, Prompt: CandidatePrompt(ev, recent, sess, feed, now), CreatedAt: now.UTC(),
+	}
+	if a.mctx != nil {
+		if extra := ContextPrompt(a.mctx(ctx, ev.Symbol, now)); extra != "" {
+			an.Prompt = strings.Replace(an.Prompt, "\n\nReturn JSON with symbol", extra+"\n\nReturn JSON with symbol", 1)
+		}
 	}
 	if a.p != nil {
 		an.Provider = a.p.Name()

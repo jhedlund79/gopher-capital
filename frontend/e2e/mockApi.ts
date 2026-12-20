@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 
 import { presetFixture } from './presetMocks'
+import { marketContextFixture } from './marketContextMocks'
 import { productFixture } from './productMocks'
 import { backtestList, backtestResult, events, fills, orders, simView, trades } from '../src/test/fixtures'
 
@@ -59,6 +60,8 @@ export async function mockApi(page: Page, opts: { autoToken?: boolean } = {}) {
     if (route.request().method() === 'POST') return json({ error: 'invalid or missing API token' }, 401)
     const preset = presetFixture(p)
     if (preset !== undefined) return json(preset)
+    const mctx = marketContextFixture(p)
+    if (mctx !== undefined) return json(mctx)
     const product = productFixture(p, url)
     if (product !== undefined) return json(product)
     switch (true) {

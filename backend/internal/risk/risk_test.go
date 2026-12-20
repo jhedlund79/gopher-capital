@@ -117,3 +117,32 @@ func TestFractionalSizing(t *testing.T) {
 		t.Fatalf("tiny order allowed: %s", d.Reason)
 	}
 }
+
+func TestGatesBlockAndShrink(t *testing.T) {
+	l := DefaultLimits()
+	r := okReq()
+	r.Gates = []Gate{{Check: Check{Name: "market_regime", Passed: false, Blocking: true, Detail: "SPY risk-off"}}}
+	d := l.CheckEntry(okState(), r)
+	if d.Allowed || !strings.HasPrefix(d.Reason, "market_regime: SPY risk-off") {
+		t.Fatalf("blocking gate: %+v", d)
+	}
+
+	full := l.CheckEntry(okState(), okReq())
+	r = okReq()
+	r.Gates = []Gate{
+		{Check: Check{Name: "market_regime", Passed: true, Blocking: true, Detail: "neutral"}, Scale: 0.5},
+		{Check: Check{Name: "major_news", Passed: false, Blocking: false, Detail: "5 headlines"}},
+	}
+	half := l.CheckEntry(okState(), r)
+	if !half.Allowed || half.SizeScale != 0.5 || half.Qty >= full.Qty || half.Qty == 0 {
+		t.Fatalf("shrink: full %s half %+v", full.Qty, half)
+	}
+	if half.EstCost > l.MaxPositionValue/2 || !strings.Contains(half.Reason, "size reduced to 50%") {
+		t.Fatalf("shrink cost %s reason %q", half.EstCost, half.Reason)
+	}
+	// A scale above 1 never enlarges a position.
+	r.Gates = []Gate{{Check: Check{Name: "x", Passed: true}, Scale: 3}}
+	if d := l.CheckEntry(okState(), r); d.Qty != full.Qty || d.SizeScale != 1 {
+		t.Fatalf("scale>1: %+v", d)
+	}
+}

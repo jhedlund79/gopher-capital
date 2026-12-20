@@ -1,3 +1,4 @@
+import { NewsPanel } from '@/components/NewsPanel'
 import { ScannerPanel } from '@/components/ScannerPanel'
 import { SymbolChart } from '@/components/SymbolChart'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -13,6 +14,7 @@ export function ScannerPage() {
     <div className="flex flex-col gap-6">
       {m.kind === 'ready' ? <SymbolChart key={symbol} symbols={m.data.symbols} initial={symbol} /> : <Skeleton className="h-96 w-full" />}
       <ScannerPanel picks={scr.kind === 'ready' ? scr.data.universe.picks : undefined} />
+      <NewsPanel initial={symbol} />
     </div>
   )
 }

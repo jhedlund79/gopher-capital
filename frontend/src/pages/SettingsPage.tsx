@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { ApiTokenField } from '@/components/ApiTokenField'
 import { ScreenerCard } from '@/components/ScreenerCard'
 import { RiskProfilesCard } from '@/components/RiskProfiles'
+import { MarketFiltersCard } from '@/components/MarketFiltersCard'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -422,6 +423,7 @@ export function SettingsPage() {
       <ScreenerCard view={view} token={token} onSaved={setView} />
       <RiskProfilesCard token={token} version={profileRev} onApplied={onProfileApplied} />
       <RiskCard view={view} token={token} onSaved={onSaved} />
+      <MarketFiltersCard token={token} />
       <div className="grid items-start gap-6 xl:grid-cols-2">
         <AICard view={view} token={token} onSaved={setView} />
         <BackupsCard token={token} />

@@ -175,6 +175,30 @@ type ModelConfiguration struct {
 	LastUsed  string
 }
 
+type NewsArticle struct {
+	ID        int64
+	Headline  string
+	Summary   string
+	Author    string
+	Source    string
+	Url       string
+	CreatedAt string
+	UpdatedAt string
+	FetchedAt string
+}
+
+type NewsArticleSymbol struct {
+	ArticleID int64
+	Symbol    string
+}
+
+type NewsFetch struct {
+	Symbol    string
+	FetchedAt string
+	Ok        int64
+	Error     string
+}
+
 type Order struct {
 	ID                string
 	ClientOrderID     string

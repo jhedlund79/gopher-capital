@@ -317,3 +317,28 @@ func TestSessionEndAndControls(t *testing.T) {
 	_ = money.Cents(0)
 	_ = broker.Buy
 }
+
+func TestEntryFilterBlocksEntriesNotExits(t *testing.T) {
+	ctx := context.Background()
+	block := false
+	ev := newEnv(t, "", func(c *simulation.Config) {
+		c.EntryFilter = func(_ context.Context, sym string, _ time.Time) []risk.Gate {
+			return []risk.Gate{{Check: risk.Check{Name: "market_regime", Passed: !block, Blocking: true, Detail: "SPY risk-off: new entries blocked"}}}
+		}
+	})
+	mustStart(t, ev)
+	ev.m.quote("AAPL", 99.98, 100.00)
+	if out := ev.e.HandleSignal(ctx, signal("u1", "AAPL", strategy.ActionEnterLong, ev.m.Now(), 99, 103), true, "ok"); out.Status != "order_submitted" {
+		t.Fatalf("entry: %+v", out)
+	}
+	block = true
+	ev.m.quote("MSFT", 99.98, 100.00)
+	out := ev.e.HandleSignal(ctx, signal("u2", "MSFT", strategy.ActionEnterLong, ev.m.Now(), 99, 103), true, "ok")
+	if out.Status != "rejected_risk" || out.Reason != "market_regime: SPY risk-off: new entries blocked" {
+		t.Fatalf("blocked entry: %+v", out)
+	}
+	// Exits are never filtered.
+	if out := ev.e.HandleSignal(ctx, signal("u3", "AAPL", strategy.ActionExitLong, ev.m.Now(), 0, 0), true, ""); out.Status != "order_submitted" {
+		t.Fatalf("exit: %+v", out)
+	}
+}

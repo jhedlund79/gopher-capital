@@ -23,6 +23,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/regime"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/scanner"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/simulation"
@@ -68,6 +69,10 @@ type Config struct {
 	// was stored). It must never call a model. Signals without a stored
 	// review are decided by the strategy and risk rules alone.
 	AIGate func(uid string) (allowed bool, reason string, found bool)
+	// Regime, if set and enabled, applies the market-regime filter with the
+	// same function as the live simulation, on stored daily and intraday
+	// index bars visible at each simulated moment.
+	Regime *regime.Config
 }
 
 // AIGateStats counts how stored AI reviews affected a gated run.
@@ -326,6 +331,18 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 			res.Warnings = append(res.Warnings, fmt.Sprintf("%s: no price bars stored for this range; tick \"Download missing history\" (or FETCH=1)", sym))
 		}
 	}
+	regimeFilter, regimeWarnings, err := setupRegime(ctx, src, rp, cfg, sessions, h)
+	if err != nil {
+		return Result{}, err
+	}
+	res.Warnings = append(res.Warnings, regimeWarnings...)
+	if cfg.Regime != nil && cfg.Regime.Enabled {
+		res.Assumptions["market_regime"] = fmt.Sprintf("on: %s %d/%d-day EMA, risk-off drawdown %.2f%%, risk-off %s",
+			strings.Join(cfg.Regime.Symbols, "+"), cfg.Regime.FastEMA, cfg.Regime.SlowEMA, cfg.Regime.RiskOffDrawdownPct, cfg.Regime.RiskOffAction)
+	} else {
+		res.Assumptions["market_regime"] = "off"
+	}
+	res.Assumptions["news"] = "not replayed: no earnings-day or headline filter in backtests"
 	res.Fingerprint = hex.EncodeToString(h.Sum(nil))[:16]
 
 	scratch, err := newScratch(ctx)
@@ -341,7 +358,7 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 	eng, err := simulation.NewEngine(scratch.Simulation(), rp, simulation.Config{
 		Limits: cfg.Limits, Timeframe: cfg.Timeframe, StartingCapital: cfg.StartingCapital, DurationDays: days,
 		EODExitMinutes: cfg.EODExitMinutes, EntryOrderTTL: tfDur, SnapshotEvery: 30 * time.Minute,
-		Execution: cfg.Execution, FallbackSpreadBps: cfg.FallbackSpreadBps, Logger: cfg.Logger,
+		Execution: cfg.Execution, FallbackSpreadBps: cfg.FallbackSpreadBps, Logger: cfg.Logger, EntryFilter: regimeFilter,
 	})
 	if err != nil {
 		return Result{}, err
