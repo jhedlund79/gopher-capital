@@ -1,0 +1,178 @@
+// Package api exposes the REST API under /api/v1.
+package api
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// Store is what the API needs from storage. Defined here (consumer side) so
+// handlers can be tested without SQLite.
+type Store interface {
+	PingContext(ctx context.Context) error
+	SchemaVersion(ctx context.Context) (version int, dirty bool, err error)
+}
+
+// Auditor records security-relevant events. Optional.
+type Auditor interface {
+	RecordSecurityEvent(ctx context.Context, action, details string)
+}
+
+// Options configures the API handler.
+type Options struct {
+	Store              Store
+	Auditor            Auditor
+	Logger             *slog.Logger
+	APIToken           string
+	Version            string
+	TradingMode        string
+	LiveTradingEnabled bool
+	Now                func() time.Time
+}
+
+// NewHandler returns the root HTTP handler.
+func NewHandler(o Options) http.Handler {
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.Logger == nil {
+		o.Logger = slog.New(slog.DiscardHandler)
+	}
+	s := &server{o: o}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/health", s.health)
+	// Unknown /api/v1 routes return JSON 404s rather than the default text.
+	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusNotFound, "not found")
+	})
+
+	var h http.Handler = mux
+	h = RequireToken(o.APIToken, o.Auditor, o.Logger)(h)
+	h = securityHeaders(h)
+	h = logRequests(o.Logger)(h)
+	return h
+}
+
+type server struct{ o Options }
+
+// HealthResponse is the body of GET /api/v1/health.
+type HealthResponse struct {
+	Status             string `json:"status"` // ok | degraded
+	Version            string `json:"version"`
+	Time               string `json:"time"`
+	Database           string `json:"database"` // ok | error
+	SchemaVersion      int    `json:"schema_version"`
+	TradingMode        string `json:"trading_mode"`
+	LiveTradingEnabled bool   `json:"live_trading_enabled"`
+}
+
+func (s *server) health(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+
+	resp := HealthResponse{
+		Status:             "ok",
+		Version:            s.o.Version,
+		Time:               s.o.Now().UTC().Format(time.RFC3339),
+		Database:           "ok",
+		TradingMode:        s.o.TradingMode,
+		LiveTradingEnabled: s.o.LiveTradingEnabled,
+	}
+	code := http.StatusOK
+	if err := s.o.Store.PingContext(ctx); err != nil {
+		s.o.Logger.Error("health: database ping failed", "err", err)
+		resp.Status, resp.Database, code = "degraded", "error", http.StatusServiceUnavailable
+	} else if v, dirty, err := s.o.Store.SchemaVersion(ctx); err != nil || dirty {
+		s.o.Logger.Error("health: schema version check failed", "err", err, "dirty", dirty)
+		resp.Status, resp.Database, code = "degraded", "error", http.StatusServiceUnavailable
+	} else {
+		resp.SchemaVersion = v
+	}
+	writeJSON(w, code, resp)
+}
+
+// RequireToken protects state-changing requests (anything other than GET,
+// HEAD and OPTIONS) with a bearer token. An empty configured token refuses
+// all state-changing requests (fail closed).
+func RequireToken(token string, auditor Auditor, log *slog.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.Method {
+			case http.MethodGet, http.MethodHead, http.MethodOptions:
+				next.ServeHTTP(w, r)
+				return
+			}
+			if token == "" {
+				deny(w, r, auditor, log, http.StatusForbidden, "state-changing requests are disabled: API_TOKEN is not configured", "no_token_configured")
+				return
+			}
+			got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+			if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
+				deny(w, r, auditor, log, http.StatusUnauthorized, "missing or invalid bearer token", "invalid_token")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func deny(w http.ResponseWriter, r *http.Request, auditor Auditor, log *slog.Logger, code int, msg, reason string) {
+	log.Warn("auth denied", "method", r.Method, "path", r.URL.Path, "reason", reason, "remote", r.RemoteAddr)
+	if auditor != nil {
+		details, _ := json.Marshal(map[string]string{"method": r.Method, "path": r.URL.Path, "reason": reason})
+		auditor.RecordSecurityEvent(r.Context(), "auth_denied", string(details))
+	}
+	if code == http.StatusUnauthorized {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="microtrader"`)
+	}
+	writeError(w, code, msg)
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusRecorder) WriteHeader(code int) {
+	s.status = code
+	s.ResponseWriter.WriteHeader(code)
+}
+
+func logRequests(log *slog.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			start := time.Now()
+			rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+			next.ServeHTTP(rec, r)
+			log.Info("http request", "method", r.Method, "path", r.URL.Path,
+				"status", rec.status, "duration_ms", time.Since(start).Milliseconds())
+		})
+	}
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}

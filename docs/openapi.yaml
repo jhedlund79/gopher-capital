@@ -1,0 +1,49 @@
+openapi: 3.1.0
+info:
+  title: MicroTrader AI API
+  version: 0.1.0
+  description: |
+    Local-only API for the MicroTrader AI simulation. Binds to 127.0.0.1 by default.
+    State-changing requests (POST, PUT, PATCH, DELETE) require `Authorization: Bearer <API_TOKEN>`;
+    if API_TOKEN is not configured they are refused with 403.
+servers:
+  - url: http://127.0.0.1:8080/api/v1
+security: []
+components:
+  securitySchemes:
+    bearerToken:
+      type: http
+      scheme: bearer
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+    Health:
+      type: object
+      required: [status, version, time, database, schema_version, trading_mode, live_trading_enabled]
+      properties:
+        status: { type: string, enum: [ok, degraded] }
+        version: { type: string }
+        time: { type: string, format: date-time }
+        database: { type: string, enum: [ok, error] }
+        schema_version: { type: integer }
+        trading_mode: { type: string, enum: [simulation] }
+        live_trading_enabled: { type: boolean }
+paths:
+  /health:
+    get:
+      summary: Liveness and database health
+      operationId: getHealth
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+        "503":
+          description: Degraded (database unreachable or migrations dirty)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }

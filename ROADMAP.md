@@ -19,9 +19,9 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done. Full detail per pha
 | Milestone | Status |
 |---|---|
 | 1.1 Handoff docs (CLAUDE, PROJECT, ROADMAP, PROGRESS, DECISIONS, NEXT_SESSION) | ✅ |
-| 1.2 Go module, config, logging | ⬜ |
-| 1.3 SQLite + migrations (settings, audit events, simulation sessions) | ⬜ |
-| 1.4 HTTP server, `/api/v1/health`, token middleware, OpenAPI stub | ⬜ |
-| 1.5 React + TS + Tailwind frontend showing health | ⬜ |
+| 1.2 Go module, config, logging | ✅ |
+| 1.3 SQLite + migrations (settings, audit events, simulation sessions) | ✅ |
+| 1.4 HTTP server, `/api/v1/health`, token middleware, OpenAPI stub | ✅ |
+| 1.5 React + TS + Tailwind frontend showing health | 🟨 |
 | 1.6 Docker Compose, Makefile, README dev instructions | ⬜ |
 | 1.7 Tests green (Go + Vitest), end-to-end local verification | ⬜ |
