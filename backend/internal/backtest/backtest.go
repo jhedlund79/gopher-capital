@@ -39,6 +39,12 @@ type Source interface {
 	ValidationConfig() market.ValidationConfig
 }
 
+// FeedSource is a Source that can also read bars stored under another feed
+// (the history feed, normally SIP).
+type FeedSource interface {
+	StoredBarsFeed(ctx context.Context, feed market.Feed, symbol string, tf market.Timeframe, from, to time.Time) ([]market.Bar, error)
+}
+
 // Scratch is a throwaway book (normally a temporary SQLite database).
 type Scratch interface {
 	Simulation() simulation.Store
@@ -67,6 +73,11 @@ type Config struct {
 	FallbackSpreadBps float64
 	HistorySessions   int
 	Logger            *slog.Logger
+	// HistoryFeed, if set and the source is a FeedSource, is preferred over
+	// the source's live feed when every symbol has bars stored for it.
+	HistoryFeed market.Feed
+	// Notes are added to the result's warnings (e.g. a feed fallback).
+	Notes []string
 	// RunID, if set, is used as the result ID (otherwise one is generated).
 	RunID string
 	// Progress, if set, is called after each replayed session.
@@ -361,9 +372,17 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 	if cfg.RunID == "" {
 		cfg.RunID = NewRunID()
 	}
+	feed, loadBars, feedWarning, err := chooseFeed(ctx, src, cfg, req.Symbols, sessions[0].Open, sessions[len(sessions)-1].Close)
+	if err != nil {
+		return Result{}, err
+	}
 	res := Result{ID: cfg.RunID, Name: req.Name, CreatedAt: time.Now().UTC(), Request: req, Timeframe: cfg.Timeframe,
-		Feed: src.Feed(), Limits: cfg.Limits, Warnings: []string{}}
+		Feed: feed, Limits: cfg.Limits, Warnings: []string{}}
 	describeStrategies(&res, strats)
+	res.Warnings = append(res.Warnings, cfg.Notes...)
+	if feedWarning != "" {
+		res.Warnings = append(res.Warnings, feedWarning)
+	}
 	res.Assumptions = map[string]any{
 		"quote_model":      fmt.Sprintf("bid/ask = last completed bar close ± %.1f bps half spread; decisions at bar close", cfg.QuoteSpreadBps/2),
 		"slippage_bps":     cfg.Execution.SlippageBps,
@@ -379,13 +398,13 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 	}
 
 	// Load bars once (history for warm-up plus the range).
-	rp := &replay{cal: cal, bars: map[string][]market.Bar{}, tf: cfg.Timeframe, tfDur: tfDur, feed: src.Feed(),
+	rp := &replay{cal: cal, bars: map[string][]market.Bar{}, tf: cfg.Timeframe, tfDur: tfDur, feed: feed,
 		validation: src.ValidationConfig(), halfSpread: cfg.QuoteSpreadBps / 2 / 10000}
 	h := sha256.New()
-	fmt.Fprintf(h, "%s|%s|%v|%s|%s|%+v|%+v|%v|%d|%v|", req.From, req.To, req.Symbols, cfg.Timeframe, res.ParamsHash, cfg.Limits, cfg.Execution, cfg.QuoteSpreadBps, cfg.StartingCapital, cfg.AIGate != nil)
+	fmt.Fprintf(h, "%s|%s|%s|%v|%s|%s|%+v|%+v|%v|%d|%v|", feed, req.From, req.To, req.Symbols, cfg.Timeframe, res.ParamsHash, cfg.Limits, cfg.Execution, cfg.QuoteSpreadBps, cfg.StartingCapital, cfg.AIGate != nil)
 	histFrom := sessions[0].Open.AddDate(0, 0, -30)
 	for _, sym := range req.Symbols {
-		bars, err := src.StoredBars(ctx, sym, cfg.Timeframe, histFrom, sessions[len(sessions)-1].Close.Add(time.Hour))
+		bars, err := loadBars(ctx, sym, cfg.Timeframe, histFrom, sessions[len(sessions)-1].Close.Add(time.Hour))
 		if err != nil {
 			return Result{}, err
 		}
@@ -646,4 +665,35 @@ func round2(v float64) float64 { return math.Round(v*100) / 100 }
 func NewRunID() string {
 	h := sha256.Sum256([]byte(time.Now().String() + strconv.FormatUint(rand.Uint64(), 10)))
 	return "bt_" + hex.EncodeToString(h[:6])
+}
+
+type barLoader func(ctx context.Context, symbol string, tf market.Timeframe, from, to time.Time) ([]market.Bar, error)
+
+// chooseFeed picks the feed to replay: the history feed (normally SIP) when
+// every symbol has bars stored for it in [from, to], otherwise the source's
+// live feed, with a warning that says why.
+func chooseFeed(ctx context.Context, src Source, cfg Config, symbols []string, from, to time.Time) (market.Feed, barLoader, string, error) {
+	live := src.Feed()
+	fs, ok := src.(FeedSource)
+	if cfg.HistoryFeed == "" || cfg.HistoryFeed == live || !ok {
+		return live, src.StoredBars, "", nil
+	}
+	hist := cfg.HistoryFeed
+	var missing []string
+	for _, sym := range symbols {
+		bars, err := fs.StoredBarsFeed(ctx, hist, sym, cfg.Timeframe, from, to)
+		if err != nil {
+			return "", nil, "", err
+		}
+		if len(bars) == 0 {
+			missing = append(missing, sym)
+		}
+	}
+	if len(missing) == 0 {
+		return hist, func(ctx context.Context, sym string, tf market.Timeframe, from, to time.Time) ([]market.Bar, error) {
+			return fs.StoredBarsFeed(ctx, hist, sym, tf, from, to)
+		}, "", nil
+	}
+	return live, src.StoredBars, fmt.Sprintf("Used %s bars because no %s history is stored for %s in this range. Tick \"Download missing history\" (or FETCH=1) to fetch %s.",
+		strings.ToUpper(string(live)), strings.ToUpper(string(hist)), strings.Join(missing, ", "), strings.ToUpper(string(hist))), nil
 }

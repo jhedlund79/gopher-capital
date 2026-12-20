@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
@@ -35,16 +36,19 @@ var Version = "dev"
 
 // App is the running application.
 type App struct {
-	cfg      config.Config
-	log      *slog.Logger
-	db       *storage.DB
-	server   *http.Server
-	market   *market.Service
-	strats   *strategy.Manager
-	analyzer *ai.Analyzer
-	scanner  *scanner.Scanner
-	poller   *market.Poller // nil unless MARKET_SYNC_ENABLED and Alpaca keys are set
-	engine   *simulation.Engine
+	cfg    config.Config
+	log    *slog.Logger
+	db     *storage.DB
+	server *http.Server
+	market *market.Service
+	// historyRefused holds the note from the last history download when the
+	// subscription refused the history feed (string; "" = not refused).
+	historyRefused atomic.Value
+	strats         *strategy.Manager
+	analyzer       *ai.Analyzer
+	scanner        *scanner.Scanner
+	poller         *market.Poller // nil unless MARKET_SYNC_ENABLED and Alpaca keys are set
+	engine         *simulation.Engine
 
 	backtests *backtest.Manager
 	btCtx     context.Context
@@ -188,8 +192,9 @@ func (a *App) buildMarket() error {
 		provider = c
 	}
 	a.market = market.NewService(provider, a.db.Market(), market.ServiceConfig{
-		Feed:   market.Feed(a.cfg.AlpacaDataFeed),
-		Logger: a.log.With("component", "market"),
+		Feed:        market.Feed(a.cfg.AlpacaDataFeed),
+		HistoryFeed: market.Feed(a.cfg.AlpacaHistoryFeed),
+		Logger:      a.log.With("component", "market"),
 	})
 	switch {
 	case !a.cfg.AlpacaConfigured():

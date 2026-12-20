@@ -129,3 +129,9 @@ Architecture decision log. Newest last. Entries marked **[DEFAULT — confirm wi
 - The gate line is computed client-side by `gateVerdict()` in `src/lib/ai.ts`, which mirrors the backend `EntryVerdict`; it is explanation only. Shadow (leaderboard) models get no gate line.
 - Skipped: `code-block` (would overwrite our custom Button and pull in a highlighter); raw text uses a styled `<pre>`. Trace and HoverCard were patched to Radix `data-[state=…]` selectors and a local `shimmer` utility, since the radix-vega CSS isn't installed.
 - Reuse `AnalysisTrace` wherever AI reasoning is shown (trade journal, tuner explanations) instead of new layouts.
+
+## D-031 SIP history for backtests; live feed stays a .env choice — 2026-12-20 (Jason)
+- New `ALPACA_HISTORY_FEED` (default `sip`). History downloads for backtests use it; SIP requests end 16 minutes before now because Alpaca's free plan refuses the latest 15 minutes of SIP. If Alpaca still refuses SIP (403 → `market.ErrNotPermitted`), the download falls back to IEX and the backtest says so in its warnings.
+- Backtests replay the history feed only when every symbol has bars stored for it in range; otherwise they use the live feed with a warning. The feed is part of the fingerprint and shown on each result.
+- `ALPACA_DATA_FEED` (iex | sip) remains the live feed for polling, quotes and the simulation. It is a .env setting (restart to apply), not a dashboard toggle, so a running 30-day session can't switch feeds mid-run by accident. Real-time SIP needs the paid Algo Trader Plus plan. A session records the feed it started with.
+- Market status returns `history_feed` and `history_note`; data-limitations text follows the live feed (`market.FeedLimitations`). `make market-check` probes SIP history access with Jason's keys.

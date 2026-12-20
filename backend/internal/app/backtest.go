@@ -48,14 +48,22 @@ func (b backtestStore) Get(ctx context.Context, id string) (json.RawMessage, err
 // and the same risk limits and execution assumptions as the simulation.
 func (a *App) backtestConfig() backtest.Config {
 	c := a.cfg
-	return backtest.Config{
+	cfg := backtest.Config{
 		Strategies: a.strats.All(), Default: enabledIDs(a.strats.Enabled()), Timeframe: market.Timeframe(c.MarketTimeframe), Limits: a.engine.Limits(),
 		Execution: sim.Config{SlippageBps: c.SimSlippageBps, CommissionCents: money.Nearest(c.SimCommission),
 			SellFeeBps: c.SimSellFeeBps, Fractional: c.SimFractionalShares},
 		StartingCapital: money.FromDollars(int64(c.SimulationStartingCapital)), EODExitMinutes: c.SimEODExitMinutes,
 		FallbackSpreadBps: c.SimFallbackSpreadBps, Logger: a.log.With("component", "backtest"),
-		Regime: a.regimeForBacktest(),
+		Regime:      a.regimeForBacktest(),
+		HistoryFeed: a.market.HistoryFeed(),
 	}
+	if note, ok := a.historyRefused.Load().(string); ok && note != "" {
+		// The subscription refused the history feed: replay what was stored
+		// (the live feed) and say why, instead of suggesting a download.
+		cfg.HistoryFeed = ""
+		cfg.Notes = append(cfg.Notes, note)
+	}
+	return cfg
 }
 
 func enabledIDs(sts []strategy.Strategy) []string {
@@ -80,11 +88,14 @@ func (a *App) prepareBacktest(ctx context.Context, req backtest.Request) error {
 	if _, err := a.market.SyncCalendar(ctx, from.AddDate(0, 0, -45), to.AddDate(0, 0, 2)); err != nil {
 		return fmt.Errorf("sync calendar: %w", err)
 	}
-	for _, r := range a.market.BackfillBars(ctx, req.Symbols, market.Timeframe(a.cfg.MarketTimeframe), from.AddDate(0, 0, -35), to.AddDate(0, 0, 1)) {
+	rep := a.market.BackfillHistory(ctx, req.Symbols, market.Timeframe(a.cfg.MarketTimeframe), from.AddDate(0, 0, -35), to.AddDate(0, 0, 1))
+	a.historyRefused.Store(rep.Note)
+	for _, r := range rep.Results {
 		if r.Error != "" {
-			return fmt.Errorf("fetch %s bars: %s", r.Symbol, r.Error)
+			return fmt.Errorf("fetch %s %s bars: %s", r.Symbol, rep.Feed, r.Error)
 		}
 	}
+	a.log.Info("backtest history downloaded", "feed", rep.Feed, "symbols", req.Symbols, "note", rep.Note)
 	return a.prepareRegimeBacktest(ctx, from, to)
 }
 

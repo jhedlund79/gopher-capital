@@ -10,6 +10,10 @@ import (
 // ErrNotConfigured is returned when no market-data provider is configured.
 var ErrNotConfigured = errors.New("market data provider not configured (set ALPACA_API_KEY and ALPACA_SECRET_KEY)")
 
+// ErrNotPermitted means the data subscription does not cover a request
+// (for example real-time SIP on Alpaca's free plan). Providers wrap it.
+var ErrNotPermitted = errors.New("data subscription does not allow this request")
+
 // NoProvider is a Provider that always fails with ErrNotConfigured.
 type NoProvider struct{}
 

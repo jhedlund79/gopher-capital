@@ -38,6 +38,9 @@ export interface MarketStatus {
   provider: string
   feed: string
   limitations: string[]
+  /** Feed used for history downloads and backtests. */
+  history_feed?: string
+  history_note?: string
   symbols: string[]
   timeframe: string
   polling_enabled: boolean

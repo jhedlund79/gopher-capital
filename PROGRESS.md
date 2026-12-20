@@ -90,8 +90,10 @@ Done:
 - Fractional shares (D-028), shadcn chart palette (D-029).
 - AI Elements (D-030): Local AI page shows each analysis as a Trace (strategy proposal + exact prompt, raw reply, validation, reasoning, gate verdict) with a context-window hover; GET /ai/status gains `num_ctx`. Tests: Vitest 17/17, Playwright smoke 6/6, AI screenshots checked light + dark, go vet + api/ai tests pass. Files: frontend/src/components/ai/AnalysisTrace.tsx, src/lib/ai.ts, ui/{trace,hover-card,progress,collapsible}.tsx, AIPanel.tsx, e2e/mockApi.ts, backend api/ai.go, ai/analyzer.go.
 
+- Market feeds (D-031): ALPACA_HISTORY_FEED=sip for backtest history (16-min SIP delay respected, IEX fallback with note), backtests prefer stored SIP bars, market status shows live + history feed, data-limitations text follows the live feed, market-check probes SIP. Tests: go test ./... pass (new market + backtest feed tests), Vitest 17/17, Playwright smoke 6/6.
+
 ## In progress
-SIP history for backtests and history downloads (IEX fallback), live feed setting IEX/SIP, feed-aware data-limitations text. Then Phase 8 prep.
+Nothing. Next: Phase 8 prep.
 
 ## Remaining
 Phase 1: only Jason's confirmation of defaults D-001…D-005 and merging the branch into main when Jason is ready.

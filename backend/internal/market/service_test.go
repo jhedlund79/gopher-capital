@@ -3,6 +3,7 @@ package market_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -21,6 +22,7 @@ type fakeProvider struct {
 	barRequests  []market.BarsRequest
 	calendarHits int
 	failAsset    bool
+	refuseSIP    bool
 }
 
 func (f *fakeProvider) Name() string { return "fake" }
@@ -28,9 +30,15 @@ func (f *fakeProvider) Bars(_ context.Context, r market.BarsRequest) (map[string
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.barRequests = append(f.barRequests, r)
+	if f.refuseSIP && r.Feed == market.FeedSIP {
+		return nil, fmt.Errorf("fake: %w", market.ErrNotPermitted)
+	}
 	out := map[string][]market.Bar{}
 	for _, b := range f.bars {
 		if !b.Start.Before(r.Start) && !b.Start.After(r.End) {
+			if r.Feed != "" {
+				b.Feed = r.Feed
+			}
 			out[b.Symbol] = append(out[b.Symbol], b)
 		}
 	}
@@ -200,5 +208,51 @@ func TestPollerIdleWhenClosed(t *testing.T) {
 	poller.Run(ctx)
 	if p.quoteCalls != 1 { // the startup backfill only
 		t.Errorf("syncs while closed: %d", p.quoteCalls)
+	}
+}
+
+func newHistoryService(t *testing.T, p *fakeProvider, now *time.Time) *market.Service {
+	t.Helper()
+	db, err := storage.Open(context.Background(), filepath.Join(t.TempDir(), "m.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return market.NewService(p, db.Market(), market.ServiceConfig{Feed: market.FeedIEX, HistoryFeed: market.FeedSIP, Now: func() time.Time { return *now }})
+}
+
+func TestBackfillHistoryUsesSIPAndStopsBeforeTheDelay(t *testing.T) {
+	ctx := context.Background()
+	now := session.Open.Add(60 * time.Minute)
+	p := &fakeProvider{bars: bars(12)}
+	svc := newHistoryService(t, p, &now)
+	rep := svc.BackfillHistory(ctx, []string{"AAPL"}, "5Min", session.Open, session.Close)
+	if rep.Feed != market.FeedSIP || rep.Note != "" || rep.Results[0].Error != "" {
+		t.Fatalf("report %+v", rep)
+	}
+	if end := p.barRequests[0].End; !end.Equal(now.Add(-16 * time.Minute)) {
+		t.Errorf("SIP request should end 16 min before now, got %v", end)
+	}
+	sip, _ := svc.StoredBarsFeed(ctx, market.FeedSIP, "AAPL", "5Min", session.Open, session.Close)
+	iex, _ := svc.StoredBarsFeed(ctx, market.FeedIEX, "AAPL", "5Min", session.Open, session.Close)
+	if len(sip) == 0 || len(iex) != 0 {
+		t.Errorf("stored sip=%d iex=%d", len(sip), len(iex))
+	}
+	if len(svc.Limitations()) != 3 || svc.HistoryFeed() != market.FeedSIP {
+		t.Errorf("live feed limitations should stay IEX: %v", svc.Limitations())
+	}
+}
+
+func TestBackfillHistoryFallsBackToIEXWhenSIPRefused(t *testing.T) {
+	ctx := context.Background()
+	now := session.Close.Add(time.Hour)
+	p := &fakeProvider{bars: bars(12), refuseSIP: true}
+	svc := newHistoryService(t, p, &now)
+	rep := svc.BackfillHistory(ctx, []string{"AAPL"}, "5Min", session.Open, session.Close)
+	if rep.Feed != market.FeedIEX || rep.Note == "" || rep.Results[0].Error != "" || rep.Results[0].Stored != 12 {
+		t.Fatalf("report %+v", rep)
+	}
+	if got := market.FeedLimitations(market.FeedSIP); len(got) != 1 {
+		t.Errorf("SIP limitations %v", got)
 	}
 }

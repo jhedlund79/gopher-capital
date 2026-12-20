@@ -9,6 +9,8 @@ const base: MarketStatus = {
   provider: 'alpaca',
   feed: 'iex',
   limitations: ['IEX feed: prices and volume come from the IEX exchange only.'],
+  history_feed: 'sip',
+  history_note: 'History downloads and backtests use the SIP feed (all US exchanges).',
   symbols: ['SPY', 'AAPL'],
   timeframe: '5Min',
   polling_enabled: true,
@@ -38,6 +40,9 @@ describe('MarketPanel', () => {
     expect(screen.getByText(/Dec 18.*4:00\s?PM EST/)).toBeInTheDocument()
     expect(screen.getByText('SPY')).toBeInTheDocument()
     expect(screen.getByText(/IEX exchange only/)).toBeInTheDocument()
+    expect(screen.getByText('History feed')).toBeInTheDocument()
+    expect(screen.getByText(/backtests use the SIP feed/)).toBeInTheDocument()
+    expect(screen.getByText(/ALPACA_DATA_FEED=sip/)).toBeInTheDocument()
     expect(fetch).toHaveBeenCalledWith('/api/v1/market/status', expect.anything())
   })
 
