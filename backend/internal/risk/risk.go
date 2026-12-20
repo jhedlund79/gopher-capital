@@ -1,0 +1,162 @@
+// Package risk is the deterministic gate in front of every broker. It
+// sizes entries and refuses any entry that would break a limit. It never
+// blocks exits: reducing risk is always allowed.
+package risk
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+)
+
+// Limits are the configured guardrails (PROJECT.md §6, experimental).
+type Limits struct {
+	MaxOpenPositions int           `json:"max_open_positions"`
+	MaxExposure      money.Cents   `json:"max_exposure_cents"`
+	MaxPositionValue money.Cents   `json:"max_position_value_cents"`
+	RiskPerTradeMin  money.Cents   `json:"risk_per_trade_min_cents"` // target floor, informational (D-024)
+	RiskPerTradeMax  money.Cents   `json:"risk_per_trade_max_cents"`
+	DailyLossLimit   money.Cents   `json:"daily_loss_limit_cents"`
+	MaxTradesPerDay  int           `json:"max_trades_per_day"`
+	MaxSignalAge     time.Duration `json:"max_signal_age_ns"`
+	MinPrice         float64       `json:"min_price"`
+}
+
+// DefaultLimits are the plan's initial values.
+func DefaultLimits() Limits {
+	return Limits{
+		MaxOpenPositions: 2, MaxExposure: 50000, MaxPositionValue: 25000,
+		RiskPerTradeMin: 300, RiskPerTradeMax: 500, DailyLossLimit: 1000, MaxTradesPerDay: 3,
+		MaxSignalAge: 10 * time.Minute, MinPrice: 5,
+	}
+}
+
+// Validate checks the limits are coherent.
+func (l Limits) Validate() error {
+	switch {
+	case l.MaxOpenPositions < 1:
+		return fmt.Errorf("max open positions must be >= 1")
+	case l.MaxExposure <= 0 || l.MaxPositionValue <= 0:
+		return fmt.Errorf("exposure limits must be positive")
+	case l.MaxPositionValue > l.MaxExposure:
+		return fmt.Errorf("max position value exceeds max exposure")
+	case l.RiskPerTradeMax <= 0 || l.RiskPerTradeMin < 0 || l.RiskPerTradeMin > l.RiskPerTradeMax:
+		return fmt.Errorf("risk per trade range is invalid")
+	case l.DailyLossLimit <= 0:
+		return fmt.Errorf("daily loss limit must be positive")
+	case l.MaxTradesPerDay < 1:
+		return fmt.Errorf("max trades per day must be >= 1")
+	}
+	return nil
+}
+
+// State is the account and market context for a decision.
+type State struct {
+	Now            time.Time
+	SessionRunning bool
+	Halted         bool
+	HaltReason     string
+	MarketOpen     bool
+	Cash           money.Cents
+	ReservedCash   money.Cents // open buy orders
+	OpenPositions  int
+	Exposure       money.Cents // market value of positions + open buy orders
+	TradesToday    int
+	DayPnL         money.Cents // equity now − start-of-day equity
+	HasPosition    bool        // in the requested symbol
+	HasOpenOrder   bool        // in the requested symbol
+}
+
+// EntryRequest is a proposed long entry.
+type EntryRequest struct {
+	Symbol      string
+	SignalTime  time.Time
+	Stop        float64 // dollars
+	Ask         float64 // current ask, dollars
+	QuoteUsable bool
+	QuoteIssue  string
+	EstPrice    money.Cents // expected execution price incl. slippage
+	AIAllowed   bool
+	AIReason    string
+}
+
+// Check is one named rule outcome.
+type Check struct {
+	Name     string `json:"name"`
+	Passed   bool   `json:"passed"`
+	Blocking bool   `json:"blocking"`
+	Detail   string `json:"detail"`
+}
+
+// Decision is the result of CheckEntry.
+type Decision struct {
+	Allowed     bool        `json:"allowed"`
+	Qty         int64       `json:"qty"`
+	EstPrice    money.Cents `json:"est_price_cents"`
+	EstCost     money.Cents `json:"est_cost_cents"`
+	PlannedRisk money.Cents `json:"planned_risk_cents"`
+	Reason      string      `json:"reason"`
+	Checks      []Check     `json:"checks"`
+}
+
+// CheckEntry evaluates every rule and sizes the position. Every check is
+// listed, so a rejected (or accepted) entry can be explained.
+func (l Limits) CheckEntry(s State, r EntryRequest) Decision {
+	d := Decision{EstPrice: r.EstPrice}
+	add := func(name string, ok, blocking bool, format string, a ...any) {
+		d.Checks = append(d.Checks, Check{Name: name, Passed: ok, Blocking: blocking, Detail: fmt.Sprintf(format, a...)})
+	}
+	add("session_running", s.SessionRunning, true, "simulation session running")
+	add("not_halted", !s.Halted, true, "trading not halted %s", s.HaltReason)
+	add("market_open", s.MarketOpen, true, "regular session open")
+	add("ai_gate", r.AIAllowed, true, "%s", r.AIReason)
+	add("fresh_quote", r.QuoteUsable, true, "quote usable %s", r.QuoteIssue)
+	age := s.Now.Sub(r.SignalTime)
+	add("fresh_signal", l.MaxSignalAge <= 0 || age <= l.MaxSignalAge, true, "signal age %s (max %s)", age.Round(time.Second), l.MaxSignalAge)
+	add("no_duplicate", !s.HasPosition && !s.HasOpenOrder, true, "no existing position or open order in %s", r.Symbol)
+	add("max_open_positions", s.OpenPositions < l.MaxOpenPositions, true, "%d open (max %d)", s.OpenPositions, l.MaxOpenPositions)
+	add("max_trades_per_day", s.TradesToday < l.MaxTradesPerDay, true, "%d entries today (max %d)", s.TradesToday, l.MaxTradesPerDay)
+	add("daily_loss", s.DayPnL > -l.DailyLossLimit, true, "day P&L %s (shutdown at -%s)", s.DayPnL, l.DailyLossLimit)
+	add("min_price", r.Ask >= l.MinPrice, true, "price %.2f (min %.2f)", r.Ask, l.MinPrice)
+
+	stop := money.Down(r.Stop)
+	perShare := r.EstPrice - stop
+	add("valid_stop", r.Stop > 0 && perShare > 0, true, "stop %.2f below entry %s", r.Stop, r.EstPrice)
+
+	if r.EstPrice > 0 && perShare > 0 {
+		byRisk := int64(l.RiskPerTradeMax / perShare)
+		byPos := int64(l.MaxPositionValue / r.EstPrice)
+		byExp := int64(max(l.MaxExposure-s.Exposure, 0) / r.EstPrice)
+		byCash := int64(max(s.Cash-s.ReservedCash, 0) / r.EstPrice)
+		qty := min(byRisk, byPos, byExp, byCash)
+		limiter := map[int64]string{byCash: "buying power", byExp: "max exposure", byPos: "max position value", byRisk: "max risk per trade"}[qty]
+		d.Qty = max(qty, 0)
+		d.EstCost = money.Cents(d.Qty) * r.EstPrice
+		d.PlannedRisk = money.Cents(d.Qty) * perShare
+		add("position_size", d.Qty >= 1, true, "%d shares (limited by %s; risk/share %s)", d.Qty, limiter, perShare)
+		add("max_exposure", s.Exposure+d.EstCost <= l.MaxExposure, true, "exposure after %s (max %s)", s.Exposure+d.EstCost, l.MaxExposure)
+		add("no_leverage", d.EstCost <= s.Cash-s.ReservedCash, true, "cost %s, cash available %s", d.EstCost, s.Cash-s.ReservedCash)
+		add("risk_per_trade_max", d.PlannedRisk <= l.RiskPerTradeMax, true, "planned risk %s (max %s)", d.PlannedRisk, l.RiskPerTradeMax)
+		add("risk_per_trade_target", d.PlannedRisk >= l.RiskPerTradeMin, false, "planned risk %s (target at least %s; informational)", d.PlannedRisk, l.RiskPerTradeMin)
+	}
+
+	d.Allowed = true
+	for _, c := range d.Checks {
+		if c.Blocking && !c.Passed {
+			d.Allowed = false
+			if d.Reason == "" {
+				d.Reason = c.Name + ": " + c.Detail
+			}
+		}
+	}
+	if !d.Allowed {
+		d.Qty, d.EstCost, d.PlannedRisk = 0, 0, 0
+	} else {
+		d.Reason = fmt.Sprintf("buy %d at ~%s, planned risk %s", d.Qty, d.EstPrice, d.PlannedRisk)
+	}
+	return d
+}
+
+// DailyLossBreached reports whether the day's loss reached the shutdown level.
+func (l Limits) DailyLossBreached(dayPnL money.Cents) bool { return dayPnL <= -l.DailyLossLimit }

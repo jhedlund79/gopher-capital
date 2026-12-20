@@ -8,6 +8,18 @@ import (
 	"database/sql"
 )
 
+type Account struct {
+	ID                string
+	SessionID         string
+	Broker            string
+	StartingCashCents int64
+	CashCents         int64
+	RealizedPnlCents  int64
+	FeesCents         int64
+	CreatedAt         string
+	UpdatedAt         string
+}
+
 type AiAnalysis struct {
 	ID               int64
 	SignalUid        sql.NullString
@@ -48,6 +60,32 @@ type AuditEvent struct {
 	Actor      string
 	Subject    string
 	Details    string
+}
+
+type DailyRiskState struct {
+	AccountID        string
+	Date             string
+	StartEquityCents int64
+	Halted           int64
+	HaltReason       string
+	HaltedAt         string
+	CreatedAt        string
+}
+
+type Fill struct {
+	ID            int64
+	OrderID       string
+	AccountID     string
+	Symbol        string
+	Side          string
+	Qty           int64
+	PriceCents    int64
+	FeeCents      int64
+	SlippageCents int64
+	Bid           float64
+	Ask           float64
+	PriceSource   string
+	FilledAt      string
 }
 
 type MarketBar struct {
@@ -109,6 +147,74 @@ type ModelConfiguration struct {
 	Digest    string
 	FirstSeen string
 	LastUsed  string
+}
+
+type Order struct {
+	ID                string
+	ClientOrderID     string
+	AccountID         string
+	Symbol            string
+	Side              string
+	Type              string
+	Qty               int64
+	FilledQty         int64
+	LimitPriceCents   int64
+	AvgFillPriceCents int64
+	FilledValueCents  int64
+	FeesCents         int64
+	Status            string
+	RejectReason      string
+	Intent            string
+	Reason            string
+	SignalUid         string
+	StopCents         int64
+	TargetCents       int64
+	WorstPriceCents   int64
+	CreatedAt         string
+	UpdatedAt         string
+}
+
+type PortfolioSnapshot struct {
+	ID                  int64
+	AccountID           string
+	TakenAt             string
+	CashCents           int64
+	PositionsValueCents int64
+	EquityCents         int64
+	RealizedPnlCents    int64
+	UnrealizedPnlCents  int64
+	OpenPositions       int64
+}
+
+type Position struct {
+	AccountID       string
+	Symbol          string
+	Qty             int64
+	CostBasisCents  int64
+	StopCents       int64
+	TargetCents     int64
+	EntryOrderID    string
+	EntryQty        int64
+	EntryValueCents int64
+	ExitQty         int64
+	ExitValueCents  int64
+	FeesCents       int64
+	RealizedCents   int64
+	OpenedAt        string
+	UpdatedAt       string
+}
+
+type RiskEvent struct {
+	ID         int64
+	AccountID  string
+	SessionID  string
+	OccurredAt string
+	Kind       string
+	Symbol     string
+	SignalUid  string
+	Blocking   int64
+	Message    string
+	Details    string
 }
 
 type Signal struct {
@@ -176,4 +282,21 @@ type Symbol struct {
 	ProviderID string
 	CreatedAt  string
 	UpdatedAt  string
+}
+
+type Trade struct {
+	ID            int64
+	AccountID     string
+	Symbol        string
+	Qty           int64
+	EntryOrderID  string
+	ExitOrderID   string
+	EntryPrice    float64
+	ExitPrice     float64
+	GrossPnlCents int64
+	FeesCents     int64
+	NetPnlCents   int64
+	ExitReason    string
+	OpenedAt      string
+	ClosedAt      string
 }

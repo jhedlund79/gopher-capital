@@ -51,8 +51,14 @@ Done:
 - 4.4 `ai.Analyzer` + app wiring: every new ENTER_LONG signal is reviewed; analysis stored; signal status set to `ai_reviewed` with the verdict. `AI_MODE` off|advisory|gate. `EntryVerdict` (gate): BUY with confidence ≥ AI_MIN_CONFIDENCE allows, anything else (invalid, timeout, missing) blocks the entry. Exits are never blocked.
 - 4.5 API GET /ai/status, /ai/analyses, /ai/models/stats; OpenAPI v0.4.0; dashboard AI card (runtime, model installed, recent analyses, per-model stats). `cmd/aicheck` + `make ai-check` (lists models, runs a canned candidate N times, validates each response). Vitest 9/9.
 
+## Phase 5 progress
+Done (tested, committed):
+- 5.1a `internal/money` (integer cents, explicit rounding), `internal/broker` (Broker interface, Order/Fill/Position/Trade/Account), migration 000005 (accounts, orders, fills, positions, trades, portfolio_snapshots, daily_risk_state, risk_events) + sqlc queries, `storage.SimStore`, `internal/simulation/types.go` (Session, Snapshot, DailyState, RiskEvent, Store).
+- 5.1b `internal/broker/sim`: simulated broker (order + first fill in one transaction, idempotent client order id, ask/bid + slippage, fees, partial fills, limit orders, WorstPrice cap for stops, no shorting, no leverage, closed-market/stale-price rejection). Tests pass.
+- 5.2 `internal/risk`: limits, sizing, named entry checks (min risk target is informational). Tests pass.
+
 ## In progress
-Nothing — next is Phase 5.
+5.3 `internal/simulation` Engine (not yet written): see NEXT_SESSION.md.
 
 ## Remaining
 Phase 1: only Jason's confirmation of defaults D-001…D-005 and merging the branch into main when Jason is ready.

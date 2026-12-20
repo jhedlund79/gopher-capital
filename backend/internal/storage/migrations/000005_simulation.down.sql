@@ -1,0 +1,8 @@
+DROP TABLE IF EXISTS risk_events;
+DROP TABLE IF EXISTS daily_risk_state;
+DROP TABLE IF EXISTS portfolio_snapshots;
+DROP TABLE IF EXISTS trades;
+DROP TABLE IF EXISTS positions;
+DROP TABLE IF EXISTS fills;
+DROP TABLE IF EXISTS orders;
+DROP TABLE IF EXISTS accounts;
