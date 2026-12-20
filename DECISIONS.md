@@ -135,3 +135,6 @@ Architecture decision log. Newest last. Entries marked **[DEFAULT — confirm wi
 - Backtests replay the history feed only when every symbol has bars stored for it in range; otherwise they use the live feed with a warning. The feed is part of the fingerprint and shown on each result.
 - `ALPACA_DATA_FEED` (iex | sip) remains the live feed for polling, quotes and the simulation. It is a .env setting (restart to apply), not a dashboard toggle, so a running 30-day session can't switch feeds mid-run by accident. Real-time SIP needs the paid Algo Trader Plus plan. A session records the feed it started with.
 - Market status returns `history_feed` and `history_note`; data-limitations text follows the live feed (`market.FeedLimitations`). `make market-check` probes SIP history access with Jason's keys.
+
+## D-032 App icon "Chip chart" — 2026-12-20 (Jason picked it)
+- The mark is a chip outline with pins and a rising line (24 x 24 grid, round caps). `src/components/AppLogo.tsx` draws it in currentColor for the sidebar header (inverts with the theme); `scripts/gen-icons.py` draws the favicon, PWA and Apple touch icons from the same coordinates, white on #0a0a0a. Regenerate with `python3 scripts/gen-icons.py` after any change.

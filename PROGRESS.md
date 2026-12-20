@@ -92,6 +92,8 @@ Done:
 
 - Market feeds (D-031): ALPACA_HISTORY_FEED=sip for backtest history (16-min SIP delay respected, IEX fallback with note), backtests prefer stored SIP bars, market status shows live + history feed, data-limitations text follows the live feed, market-check probes SIP. Tests: go test ./... pass (new market + backtest feed tests), Vitest 17/17, Playwright smoke 6/6.
 
+- App icon "Chip chart" (D-032): sidebar logo, favicon, PWA/Apple icons regenerated. Branch fast-forwarded to the feature thread's work first. Tests: Vitest 48/48, Playwright smoke + PWA pass.
+
 ## In progress
 Nothing. Next: Phase 8 prep.
 
