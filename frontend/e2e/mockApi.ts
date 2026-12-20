@@ -50,7 +50,38 @@ const health = { status: 'ok', version: 'dev', time: '2026-12-21T17:00:00Z', dat
   trading_mode: 'simulation', live_trading_enabled: false }
 
 const ai = { mode: 'gate', model: 'qwen3.8:27b', provider: 'ollama', min_confidence: 0.6, reachable: true, model_installed: true,
-  installed_models: [{ name: 'qwen3.8:27b', digest: 'x', size: 19e9 }], prompt_version: 'candidate-review-v1' }
+  installed_models: [{ name: 'qwen3.8:27b', digest: 'x', size: 19e9 }], prompt_version: 'candidate-review-v1', num_ctx: 8192 }
+
+const prompt = (sym: string, px: string) => `Symbol: ${sym}
+Strategy proposal: BUY at ${px} (stop ${(Number(px) * 0.99).toFixed(4)}, target ${(Number(px) * 1.02).toFixed(4)}, strategy score 0.74)
+Session: 2026-12-21, minutes to close: 212
+Data feed: iex (IEX exchange only; volume understates the whole market)
+
+Indicators:
+- close: ${px}
+- ema_fast: ${(Number(px) * 0.998).toFixed(4)}
+- rsi: 61.2000
+- relative_volume: 1.8400
+
+Strategy checks:
+- [pass] trend: ema_fast above ema_slow
+- [pass] vwap: close above VWAP
+
+Return JSON with symbol "${sym}".`
+const analyses = [
+  { id: 3, symbol: 'NVDA', model: 'qwen3.8:27b', prompt_version: 'candidate-review-v1', valid: true, latency_ms: 3120, prompt_tokens: 742,
+    completion_tokens: 96, created_at: new Date(Date.now() - 4 * 60_000).toISOString(), prompt: prompt('NVDA', '141.2300'),
+    response_raw: '{"symbol":"NVDA","action":"BUY","confidence":0.74,"reasoning":"Price holds above VWAP with rising fast EMA and 1.8x relative volume. RSI 61 leaves room before overextension.","risk_flags":["IEX volume only"],"suggested_holding_period":"1-2 hours"}',
+    recommendation: { symbol: 'NVDA', action: 'BUY', confidence: 0.74, reasoning: 'Price holds above VWAP with rising fast EMA and 1.8x relative volume. RSI 61 leaves room before overextension.', risk_flags: ['IEX volume only'], suggested_holding_period: '1-2 hours' } },
+  { id: 2, symbol: 'AMD', model: 'qwen3.8:27b', prompt_version: 'candidate-review-v1', valid: true, latency_ms: 2840, prompt_tokens: 731,
+    completion_tokens: 88, created_at: new Date(Date.now() - 19 * 60_000).toISOString(), prompt: prompt('AMD', '118.4100'),
+    response_raw: '{"symbol":"AMD","action":"HOLD","confidence":0.55,"reasoning":"Momentum is positive but the last two bars show long upper wicks near resistance.","risk_flags":["near resistance","wide ranges"],"suggested_holding_period":"intraday"}',
+    recommendation: { symbol: 'AMD', action: 'HOLD', confidence: 0.55, reasoning: 'Momentum is positive but the last two bars show long upper wicks near resistance.', risk_flags: ['near resistance', 'wide ranges'], suggested_holding_period: 'intraday' } },
+  { id: 1, symbol: 'PLTR', model: 'qwen3.8:27b', prompt_version: 'candidate-review-v1', valid: false, error: 'invalid model output: confidence 1.4 out of range',
+    latency_ms: 2210, prompt_tokens: 725, completion_tokens: 71, created_at: new Date(Date.now() - 41 * 60_000).toISOString(), prompt: prompt('PLTR', '24.9000'),
+    response_raw: '{"symbol":"PLTR","action":"BUY","confidence":1.4}' },
+]
+const modelStats = [{ model: 'qwen3.8:27b', prompt_version: 'candidate-review-v1', analyses: 3, valid_rate: 0.67, avg_latency_ms: 2723, avg_confidence: 0.65, buys: 1, sells: 0, holds: 1, no_actions: 0 }]
 
 /** Serves every /api/v1 call from fixtures so the UI can be tested offline. */
 export async function mockApi(page: Page, opts: { autoToken?: boolean } = {}) {
@@ -89,8 +120,8 @@ export async function mockApi(page: Page, opts: { autoToken?: boolean } = {}) {
       case p.startsWith('/backtests/'): return json(backtestResult())
       case p === '/scanner': return json({ scan: scanFixture() })
       case p === '/ai/status': return json({ ...ai, installed_models: [...ai.installed_models, { name: 'gemma3:12b', digest: 'y', size: 8e9 }, { name: 'llama3.2:3b', digest: 'z', size: 2e9 }] })
-      case p === '/ai/analyses': return json({ analyses: [] })
-      case p === '/ai/models/stats': return json({ models: [] })
+      case p === '/ai/analyses': return json({ analyses })
+      case p === '/ai/models/stats': return json({ models: modelStats })
       default: return json({ error: 'not found' }, 404)
     }
   })

@@ -36,12 +36,13 @@ type AIStatusResponse struct {
 	Installed      []ai.ModelInfo `json:"installed_models"`
 	Error          string         `json:"error,omitempty"`
 	PromptVersion  string         `json:"prompt_version"`
+	NumCtx         int            `json:"num_ctx"`
 }
 
 func (s *server) aiStatus(w http.ResponseWriter, r *http.Request) {
 	a := s.o.AI.Analyzer
 	resp := AIStatusResponse{Mode: a.Mode(), Model: a.Model(), Provider: "ollama", MinConfidence: a.MinConfidence(),
-		Installed: []ai.ModelInfo{}, PromptVersion: ai.PromptVersion}
+		Installed: []ai.ModelInfo{}, PromptVersion: ai.PromptVersion, NumCtx: a.NumCtx()}
 	if a.Mode() != ai.ModeOff {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()

@@ -1,5 +1,6 @@
 import { Bot, CircleAlert, CircleCheck, CircleX } from 'lucide-react'
 
+import { AnalysisTrace } from '@/components/ai/AnalysisTrace'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -7,7 +8,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { PollView, friendlyError } from '@/components/LoadState'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { usePolling } from '@/hooks/usePolling'
-import { ago } from '@/lib/format'
 import { getAIStatus, getAnalyses, getModelStats } from '@/services/api'
 import type { AIStatus, Analysis, ModelStats } from '@/types/api'
 
@@ -45,42 +45,22 @@ function StatusDetails({ s }: { s: AIStatus }) {
   )
 }
 
-function AnalysisList({ items }: { items: Analysis[] }) {
+function AnalysisList({ items, status }: { items: Analysis[]; status?: AIStatus }) {
   if (items.length === 0) return <p className="text-muted-foreground text-sm">No analyses yet. They run for each new entry signal.</p>
   return (
-    <ul className="divide-y text-sm">
-      {items.map((a) => (
-        <li key={a.id} className="space-y-1 py-2">
-          <div className="flex items-center justify-between gap-3">
-            <span className="flex items-center gap-2">
-              <span className="font-mono font-medium">{a.symbol}</span>
-              {a.valid && a.recommendation ? (
-                <Badge variant={a.recommendation.action === 'BUY' ? 'default' : 'outline'}>
-                  {a.recommendation.action} {a.recommendation.confidence.toFixed(2)}
-                </Badge>
-              ) : (
-                <Badge variant="outline">
-                  <CircleX /> Invalid
-                </Badge>
-              )}
-            </span>
-            <span className="text-muted-foreground text-xs">
-              {(a.latency_ms / 1000).toFixed(1)}s · {ago(a.created_at)}
-            </span>
-          </div>
-          <p className="text-muted-foreground text-xs">{a.valid ? a.recommendation?.reasoning : a.error}</p>
-          {a.recommendation && a.recommendation.risk_flags.length > 0 && (
-            <div className="flex flex-wrap gap-1">
-              {a.recommendation.risk_flags.map((f) => (
-                <Badge key={f} variant="secondary">
-                  {f}
-                </Badge>
-              ))}
-            </div>
-          )}
-        </li>
+    <div className="divide-y">
+      {items.map((a, i) => (
+        <AnalysisTrace
+          key={a.id}
+          analysis={a}
+          // Shadow models (AI leaderboard) are recorded but never gate trades.
+          mode={status && a.model === status.model ? status.mode : undefined}
+          minConfidence={status?.min_confidence}
+          numCtx={status?.num_ctx}
+          defaultOpen={i === 0}
+        />
       ))}
-    </ul>
+    </div>
   )
 }
 
@@ -95,7 +75,7 @@ function StatsTable({ rows }: { rows: ModelStats[] }) {
           <TableHead className="text-right">Valid</TableHead>
           <TableHead className="text-right">Avg latency</TableHead>
           <TableHead className="text-right">Avg conf.</TableHead>
-          <TableHead className="text-right">BUY / HOLD / SELL / none</TableHead>
+          <TableHead className="text-right" title="BUY / HOLD / SELL / no action">B / H / S / –</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -160,7 +140,7 @@ export function AIPanel({ pollMs = 20_000 }: { pollMs?: number }) {
         </div>
         <div className="space-y-2">
           <h3 className="text-sm font-medium">Recent analyses</h3>
-          <PollView state={analyses} what="analyses">{(d) => <AnalysisList items={d.analyses} />}</PollView>
+          <PollView state={analyses} what="analyses">{(d) => <AnalysisList items={d.analyses} status={status.kind === 'ready' ? status.data : undefined} />}</PollView>
         </div>
       </CardContent>
     </Card>

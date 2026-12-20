@@ -14,7 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { usePolling } from '@/hooks/usePolling'
 import { InlineError } from '@/components/LoadState'
 import { shares } from '@/lib/format'
-import { chartOptions, fitSoon, grays } from '@/lib/chartTheme'
+import { alpha, chartColors, chartOptions, fitSoon, grays } from '@/lib/chartTheme'
 import { useResolvedTheme } from '@/lib/theme'
 import { getBars, getSymbolSignals, getTrades } from '@/services/api'
 import type { Bar, Fill, Signal } from '@/types/api'
@@ -29,28 +29,29 @@ function Chart({ bars, signals, fills }: { bars: Bar[]; signals: Signal[]; fills
   useEffect(() => {
     if (!el.current) return
     const g = grays()
+    const c = chartColors()
     const chart = createChart(el.current, chartOptions(360))
     const candles = chart.addSeries(CandlestickSeries, {
-      upColor: 'transparent', downColor: g.down, borderUpColor: g.line, borderDownColor: g.down, wickUpColor: g.line, wickDownColor: g.down,
+      upColor: c.up, downColor: c.down, borderUpColor: c.up, borderDownColor: c.down, wickUpColor: c.up, wickDownColor: c.down,
     })
     candles.priceScale().applyOptions({ scaleMargins: { top: 0.08, bottom: 0.25 } })
     candles.setData(bars.map((b) => ({ time: ts(b.start) as UTCTimestamp, open: b.open, high: b.high, low: b.low, close: b.close })))
     const volume = chart.addSeries(HistogramSeries, { color: g.grid, priceFormat: { type: 'volume' }, priceScaleId: 'vol', lastValueVisible: false, priceLineVisible: false })
     chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } })
-    volume.setData(bars.map((b) => ({ time: ts(b.start) as UTCTimestamp, value: b.volume, color: b.close >= b.open ? g.grid : g.muted })))
+    volume.setData(bars.map((b) => ({ time: ts(b.start) as UTCTimestamp, value: b.volume, color: alpha(b.close >= b.open ? c.up : c.down, 0.3) })))
 
     const first = bars.length ? ts(bars[0].start) : 0
     const markers: SeriesMarker<UTCTimestamp>[] = [
       ...signals
         .filter((s) => ts(s.bar_start) >= first)
         .map((s): SeriesMarker<UTCTimestamp> => ({
-          time: barTime(s.bar_start), position: s.action === 'ENTER_LONG' ? 'belowBar' : 'aboveBar', color: g.muted,
+          time: barTime(s.bar_start), position: s.action === 'ENTER_LONG' ? 'belowBar' : 'aboveBar', color: c.c3,
           shape: s.action === 'ENTER_LONG' ? 'arrowUp' : 'arrowDown', text: s.action === 'ENTER_LONG' ? 'signal' : 'exit sig',
         })),
       ...fills
         .filter((f) => ts(f.filled_at) >= first)
         .map((f): SeriesMarker<UTCTimestamp> => ({
-          time: barTime(f.filled_at), position: f.side === 'buy' ? 'belowBar' : 'aboveBar', color: g.line,
+          time: barTime(f.filled_at), position: f.side === 'buy' ? 'belowBar' : 'aboveBar', color: f.side === 'buy' ? c.up : c.down,
           shape: f.side === 'buy' ? 'arrowUp' : 'arrowDown', text: `${f.side.toUpperCase()} ${shares(f.qty)} @ ${(f.price_cents / 100).toFixed(2)}`,
         })),
     ].sort((a, b) => a.time - b.time)

@@ -203,6 +203,9 @@ func (a *Analyzer) Model() string { return a.conf().Model }
 // MinConfidence returns the gate threshold.
 func (a *Analyzer) MinConfidence() float64 { return a.conf().MinConfidence }
 
+// NumCtx returns the model context window size requested from Ollama.
+func (a *Analyzer) NumCtx() int { return a.conf().NumCtx }
+
 // Enabled reports whether analyses run.
 func (a *Analyzer) Enabled() bool {
 	c := a.conf()

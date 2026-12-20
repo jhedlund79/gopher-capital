@@ -134,6 +134,8 @@ export interface AIStatus {
   installed_models: ModelInfo[]
   error?: string
   prompt_version: string
+  /** Context window in tokens requested from Ollama. */
+  num_ctx?: number
 }
 
 export interface Recommendation {
@@ -155,6 +157,13 @@ export interface Analysis {
   error?: string
   recommendation?: Recommendation
   latency_ms: number
+  provider?: string
+  /** The exact user prompt sent to the model (market data only). */
+  prompt?: string
+  /** The model's raw reply before validation. */
+  response_raw?: string
+  prompt_tokens?: number
+  completion_tokens?: number
   created_at: string
 }
 
