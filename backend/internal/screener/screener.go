@@ -30,10 +30,10 @@ var AllSources = []string{SourceMostActive, SourceGainers}
 // Config controls a run. Prices are plain dollars: they are filters, not
 // accounting values.
 type Config struct {
-	Enabled  bool     `json:"enabled"`
-	MaxPicks int      `json:"max_picks"`
-	MinPrice float64  `json:"min_price"`
-	MaxPrice float64  `json:"max_price"` // 0 = no maximum
+	Enabled  bool    `json:"enabled"`
+	MaxPicks int     `json:"max_picks"`
+	MinPrice float64 `json:"min_price"`
+	MaxPrice float64 `json:"max_price"` // 0 = no maximum
 	// MaxChangePct skips stocks that already moved more than this percent
 	// (in either direction) since the previous close: those gaps are too
 	// erratic for the strategy's stops. 0 = no limit.
@@ -371,3 +371,10 @@ func Union(lists ...[]string) []string {
 	}
 	return out
 }
+
+// Errors returned by callers that run the screener on demand.
+var (
+	ErrUnavailable = errors.New("the screener needs Alpaca market data (set ALPACA_API_KEY and ALPACA_SECRET_KEY in .env)")
+	ErrDisabled    = errors.New("the screener is turned off in Settings")
+	ErrBusy        = errors.New("the screener is already running")
+)

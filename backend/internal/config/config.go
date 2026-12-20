@@ -88,6 +88,11 @@ type Config struct {
 	BackupDir string
 	// BackupKeep is how many nightly backups to keep.
 	BackupKeep int
+
+	// ScreenerEnabled turns the daily pre-market screener on by default.
+	ScreenerEnabled bool
+	// ScreenerMaxPicks is how many extra symbols the screener may add a day.
+	ScreenerMaxPicks int
 }
 
 // RiskLimits converts the configured limits to risk.Limits.
@@ -241,6 +246,8 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		AlertsNtfyTopic:           get("ALERTS_NTFY_TOPIC", ""),
 		BackupDir:                 get("BACKUP_DIR", "./data/backups"),
 		BackupKeep:                atoi("BACKUP_KEEP", "14"),
+		ScreenerEnabled:           atob("SCREENER_ENABLED", "true"),
+		ScreenerMaxPicks:          atoi("SCREENER_MAX_PICKS", "10"),
 	}
 
 	// Without a model, AI is off by default; with one, it gates entries.
@@ -348,6 +355,9 @@ func (c Config) validate() []error {
 	}
 	if c.BackupKeep < 1 || c.BackupKeep > 365 {
 		errs = append(errs, errors.New("BACKUP_KEEP must be between 1 and 365"))
+	}
+	if c.ScreenerMaxPicks < 0 || c.ScreenerMaxPicks > 25 {
+		errs = append(errs, errors.New("SCREENER_MAX_PICKS must be between 0 and 25"))
 	}
 	if c.MarketSyncInterval < 15 {
 		errs = append(errs, errors.New("MARKET_SYNC_INTERVAL_SECONDS must be at least 15"))

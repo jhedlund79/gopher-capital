@@ -13,6 +13,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/reports"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/screener"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/settings"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/simulation"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
@@ -28,8 +29,10 @@ func (a *App) buildSettings(ctx context.Context) error {
 		AI:      ai.Runtime{Mode: ai.Mode(c.AIMode), Model: c.OllamaModel, MinConfidence: c.AIMinConfidence},
 		Alerts:  settings.Alerts{Desktop: c.AlertsDesktop, NtfyServer: c.AlertsNtfyServer, NtfyTopic: c.AlertsNtfyTopic},
 	}
+	defaults.Screener = screener.Defaults()
+	defaults.Screener.Enabled, defaults.Screener.MaxPicks = c.ScreenerEnabled, c.ScreenerMaxPicks
 	m, warnings, err := settings.NewManager(ctx, a.db.Insights(), defaults, settings.Bounds{
-		MaxExposure: money.FromDollars(int64(c.SimulationStartingCapital)), MaxSymbols: 50,
+		MaxExposure: money.FromDollars(int64(c.SimulationStartingCapital)), MaxSymbols: 50, MaxUniverse: 60,
 	})
 	if err != nil {
 		return err
@@ -58,34 +61,14 @@ func (a *App) applySettings(old, cur settings.Values) error {
 	if a.analyzer != nil {
 		errs = append(errs, a.analyzer.SetRuntime(cur.AI))
 	}
-	if a.poller != nil && old.Symbols != nil && !equalStrings(old.Symbols, cur.Symbols) {
-		a.poller.SetSymbols(cur.Symbols)
-		go func() { // fetch history for new symbols right away
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			defer cancel()
-			a.poller.SyncNow(ctx)
-		}()
-	}
+	// Watchlist or screener changes alter the universe; at startup this
+	// also replaces the .env list the poller was built with.
+	a.refreshUniverse(old.Symbols != nil)
 	if a.alerts != nil {
 		a.alerts.Configure(cur.Alerts)
 	}
 	return errors.Join(errs...)
 }
-
-func equalStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-// symbols is the current universe.
-func (a *App) symbols() []string { return a.settings.Symbols() }
 
 // reportsData adapts the stores to reports.Data.
 type reportsData struct {

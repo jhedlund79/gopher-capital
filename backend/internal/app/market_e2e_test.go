@@ -49,6 +49,10 @@ func fakeAlpacaServer(t *testing.T) (*httptest.Server, *[]string) {
 				parts = append(parts, fmt.Sprintf(`%q:{"t":%q,"ap":100.6,"as":1,"ax":"V","bp":100.5,"bs":2,"bx":"V","c":["R"],"z":"C"}`, sym, time.Now().UTC().Add(-time.Second).Format(time.RFC3339Nano)))
 			}
 			fmt.Fprintf(w, `{"quotes":{%s}}`, strings.Join(parts, ","))
+		case r.URL.Path == "/v1beta1/screener/stocks/most-actives":
+			fmt.Fprint(w, `{"most_actives":[{"symbol":"NVDA","volume":180000000,"trade_count":900000},{"symbol":"AAPL","volume":90000000,"trade_count":500000},{"symbol":"PENNY","volume":80000000,"trade_count":10}],"last_updated":"2026-12-18T21:00:00Z"}`)
+		case r.URL.Path == "/v1beta1/screener/stocks/movers":
+			fmt.Fprint(w, `{"gainers":[{"symbol":"PLTR","percent_change":7.5,"change":5,"price":71},{"symbol":"PENNY","percent_change":12,"change":0.2,"price":1.9}],"losers":[],"market_type":"stocks","last_updated":"2026-12-18T21:00:00Z"}`)
 		default:
 			http.NotFound(w, r)
 		}

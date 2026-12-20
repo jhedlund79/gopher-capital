@@ -8,6 +8,7 @@ import (
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/screener"
 )
 
 type memStore struct{ kv map[string]string }
@@ -86,5 +87,32 @@ func TestBadStoredRowIgnored(t *testing.T) {
 	m, warn, err := NewManager(context.Background(), st, defaults(), Bounds{MaxExposure: 100000})
 	if err != nil || len(warn) != 1 || m.Get().Risk.MaxOpenPositions != 2 || m.Symbols()[0] != "TSLA" {
 		t.Errorf("err=%v warn=%v risk=%+v sym=%v", err, warn, m.Get().Risk, m.Symbols())
+	}
+}
+
+func TestScreenerSection(t *testing.T) {
+	ctx := context.Background()
+	st := &memStore{kv: map[string]string{}}
+	d := defaults()
+	d.Screener = screener.Defaults()
+	m, _, err := NewManager(ctx, st, d, Bounds{MaxExposure: 100000, MaxSymbols: 50, MaxUniverse: 12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := screener.Defaults()
+	c.MaxPicks, c.Exclude = 8, []string{"tsla", "TSLA"}
+	v, changed, err := m.Update(ctx, Patch{Screener: &c})
+	if err != nil || len(changed) != 1 || changed[0] != "screener" || len(v.Screener.Exclude) != 1 || v.Screener.Exclude[0] != "TSLA" {
+		t.Fatalf("update = %+v %v %v", v.Screener, changed, err)
+	}
+	if _, ok := st.kv["settings.screener"]; !ok {
+		t.Error("screener not persisted")
+	}
+	c.MaxPicks = 11 // 2 pinned + 11 > 12
+	if _, _, err := m.Update(ctx, Patch{Screener: &c}); err == nil || !strings.Contains(err.Error(), "cannot exceed 12") {
+		t.Errorf("universe cap not enforced: %v", err)
+	}
+	if v, err := m.Reset(ctx, []string{"screener"}); err != nil || v.Screener.MaxPicks != 10 {
+		t.Errorf("reset = %+v %v", v.Screener, err)
 	}
 }

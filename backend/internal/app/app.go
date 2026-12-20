@@ -22,6 +22,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/reports"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/scanner"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/screener"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/settings"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/simulation"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
@@ -52,6 +53,7 @@ type App struct {
 	reports  *reports.Service
 	alerts   *alerts.Notifier
 	finalJob finalReportJob
+	scr      screenerState
 }
 
 // New opens the database (running migrations) and builds the HTTP server.
@@ -80,6 +82,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		db.Close()
 		return nil, err
 	}
+	a.buildScreener(ctx)
 	if err := a.buildSettings(ctx); err != nil {
 		db.Close()
 		return nil, err
@@ -128,6 +131,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			Strategies: a.strats, Signals: db.Strategies(), Scanner: a.scanner, Symbols: cfg.MarketSymbols,
 		},
 		Symbols: a.symbols,
+		Screener: &api.ScreenerOptions{View: a.screenerView, Run: func(ctx context.Context) (*screener.Result, error) {
+			return a.RunScreener(ctx, "manual")
+		}},
 		Insights: &api.InsightsOptions{
 			Store: db.Insights(), Reports: a.reports, Settings: a.settings, GenerateFinal: a.GenerateFinal,
 			Alerts: a.alerts.Since, TestAlert: func(ctx context.Context) {
@@ -309,6 +315,7 @@ func (a *App) Run(ctx context.Context) error {
 	go a.simLoop(ctx)
 	go a.reportLoop(ctx)
 	go a.watchLoop(ctx)
+	go a.screenerLoop(ctx)
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- a.server.Serve(ln) }()

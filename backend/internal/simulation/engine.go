@@ -864,3 +864,25 @@ func (e *Engine) Orders(ctx context.Context, f broker.OrderFilter) ([]broker.Ord
 	err := e.store.InTx(ctx, func(tx sim.Tx) (err error) { out, err = tx.Orders(ctx, acct, f); return })
 	return out, err
 }
+
+// OpenSymbols lists the symbols with open positions in the active session
+// (nil when no session is running). Market data must keep flowing for them
+// so stops and targets are managed even after they leave the watchlist.
+func (e *Engine) OpenSymbols(ctx context.Context) []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.session == nil || e.b == nil {
+		return nil
+	}
+	ps, err := e.b.Positions(ctx)
+	if err != nil {
+		return nil
+	}
+	out := make([]string, 0, len(ps))
+	for _, p := range ps {
+		if p.Qty > 0 {
+			out = append(out, p.Symbol)
+		}
+	}
+	return out
+}

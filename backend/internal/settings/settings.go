@@ -19,6 +19,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/screener"
 )
 
 // Risk is the editable subset of risk.Limits (integer cents).
@@ -69,10 +70,12 @@ type Values struct {
 	Risk    Risk       `json:"risk"`
 	AI      ai.Runtime `json:"ai"`
 	Alerts  Alerts     `json:"alerts"`
+	// Screener configures the daily screener that adds extra symbols.
+	Screener screener.Config `json:"screener"`
 }
 
 // Sections names the independently overridable sections.
-var Sections = []string{"symbols", "risk", "ai", "alerts"}
+var Sections = []string{"symbols", "risk", "ai", "alerts", "screener"}
 
 // Store persists overrides.
 type Store interface {
@@ -87,6 +90,8 @@ type Bounds struct {
 	// starting capital (no leverage).
 	MaxExposure money.Cents
 	MaxSymbols  int
+	// MaxUniverse caps watchlist + screener picks (data rate limits).
+	MaxUniverse int
 }
 
 const keyPrefix = "settings."
@@ -138,6 +143,12 @@ func (v Values) Validate(b Bounds) error {
 			errs = append(errs, fmt.Errorf("alerts: unknown event %q", e))
 		}
 	}
+	if err := v.Screener.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("screener: %w", err))
+	}
+	if b.MaxUniverse > 0 && v.Screener.Enabled && len(v.Symbols)+v.Screener.MaxPicks > b.MaxUniverse {
+		errs = append(errs, fmt.Errorf("screener: watchlist plus screener picks cannot exceed %d symbols", b.MaxUniverse))
+	}
 	return errors.Join(errs...)
 }
 
@@ -152,6 +163,7 @@ func (v *Values) Normalize() {
 	v.Symbols = out
 	v.Alerts.NtfyServer = strings.TrimRight(strings.TrimSpace(v.Alerts.NtfyServer), "/")
 	v.Alerts.NtfyTopic = strings.TrimSpace(v.Alerts.NtfyTopic)
+	v.Screener.Normalize()
 }
 
 // Manager owns the current values.
@@ -226,6 +238,12 @@ func decodeSection(v *Values, sec, raw string) error {
 			return err
 		}
 		v.Alerts = a
+	case "screener":
+		var c screener.Config
+		if err := d.Decode(&c); err != nil {
+			return err
+		}
+		v.Screener = c
 	default:
 		return fmt.Errorf("unknown section %q", sec)
 	}
@@ -246,6 +264,8 @@ func (m *Manager) Get() Values {
 	v := m.cur
 	v.Symbols = slices.Clone(v.Symbols)
 	v.Alerts.Events = slices.Clone(v.Alerts.Events)
+	v.Screener.Sources = slices.Clone(v.Screener.Sources)
+	v.Screener.Exclude = slices.Clone(v.Screener.Exclude)
 	return v
 }
 
@@ -271,10 +291,11 @@ func (m *Manager) Overridden() map[string]bool {
 
 // Patch is a partial update: nil sections are left unchanged.
 type Patch struct {
-	Symbols []string    `json:"symbols,omitempty"`
-	Risk    *Risk       `json:"risk,omitempty"`
-	AI      *ai.Runtime `json:"ai,omitempty"`
-	Alerts  *Alerts     `json:"alerts,omitempty"`
+	Symbols  []string         `json:"symbols,omitempty"`
+	Risk     *Risk            `json:"risk,omitempty"`
+	AI       *ai.Runtime      `json:"ai,omitempty"`
+	Alerts   *Alerts          `json:"alerts,omitempty"`
+	Screener *screener.Config `json:"screener,omitempty"`
 }
 
 // Update validates, persists and applies a patch. It returns the changed
@@ -294,6 +315,9 @@ func (m *Manager) Update(ctx context.Context, p Patch) (Values, []string, error)
 	}
 	if p.Alerts != nil {
 		next.Alerts, changed = *p.Alerts, append(changed, "alerts")
+	}
+	if p.Screener != nil {
+		next.Screener, changed = *p.Screener, append(changed, "screener")
 	}
 	if len(changed) == 0 {
 		m.mu.Unlock()
@@ -316,6 +340,8 @@ func (m *Manager) Update(ctx context.Context, p Patch) (Values, []string, error)
 			val = next.AI
 		case "alerts":
 			val = next.Alerts
+		case "screener":
+			val = next.Screener
 		}
 		b, _ := json.Marshal(val)
 		kv[keyPrefix+sec] = string(b)
@@ -352,6 +378,8 @@ func (m *Manager) Reset(ctx context.Context, sections []string) (Values, error) 
 			next.AI = m.defaults.AI
 		case "alerts":
 			next.Alerts = m.defaults.Alerts
+		case "screener":
+			next.Screener = m.defaults.Screener
 		default:
 			m.mu.Unlock()
 			return m.Get(), fmt.Errorf("unknown section %q", sec)

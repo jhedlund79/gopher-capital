@@ -176,6 +176,10 @@ const activitySQL = `
 SELECT 'audit:' || id AS id, occurred_at AS t, category AS category, action AS action, '' AS symbol,
        CASE WHEN category = 'alert' THEN coalesce(json_extract(details, '$.title'), action) || ': ' || coalesce(json_extract(details, '$.body'), '')
             WHEN category = 'settings' THEN 'Settings ' || action || coalesce(' (' || (SELECT group_concat(value, ', ') FROM json_each(details, '$.sections')) || ')', '')
+            WHEN category = 'screener' THEN 'Screener (' || action || '): ' ||
+                 CASE WHEN json_array_length(details, '$.picks') > 0
+                      THEN 'watching ' || (SELECT group_concat(value, ', ') FROM json_each(details, '$.picks'))
+                      ELSE 'no new symbols' END
             WHEN category = 'security' THEN 'Refused ' || coalesce(json_extract(details, '$.method'), '') || ' ' ||
                  coalesce(json_extract(details, '$.path'), '') || coalesce(' (' || json_extract(details, '$.reason') || ')', '')
             ELSE upper(substr(action, 1, 1)) || replace(substr(action, 2), '_', ' ') ||
