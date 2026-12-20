@@ -33,11 +33,15 @@ type frame struct {
 	prevClose  float64
 	prevHigh   float64
 	prevLow    float64
+	dur        time.Duration // bar length (Bar.End parses the timeframe; computed once)
 }
 
 func newFrame(bars []market.Bar, sess market.Session, orMinutes int) *frame {
 	f := &frame{bars: bars, sess: sess, orMinutes: orMinutes, todayStart: len(bars), series: map[featureKey][]float64{},
 		prevClose: math.NaN(), prevHigh: math.NaN(), prevLow: math.NaN()}
+	if len(bars) > 0 {
+		f.dur = bars[len(bars)-1].End().Sub(bars[len(bars)-1].Start)
+	}
 	for i, b := range bars {
 		if f.inSession(b) {
 			f.todayStart = i
@@ -77,8 +81,11 @@ func regularHours(t time.Time) bool {
 
 // minutesSinceOpen is measured to the end of bar i.
 func (f *frame) minutesSinceOpen(i int) float64 {
-	return f.bars[i].End().Sub(f.sess.Open).Minutes()
+	return f.end(i).Sub(f.sess.Open).Minutes()
 }
+
+// end is the end time of bar i.
+func (f *frame) end(i int) time.Time { return f.bars[i].Start.Add(f.dur) }
 
 // get returns (computing once) the series for a feature.
 func (f *frame) get(k featureKey) []float64 {

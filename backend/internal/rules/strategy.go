@@ -118,7 +118,7 @@ func (e *evaluator) holds(c Condition, i int) bool {
 
 func (e *evaluator) inWindow(i int) bool {
 	m := e.f.minutesSinceOpen(i)
-	minsToClose := e.f.sess.Close.Sub(e.f.bars[i].End()).Minutes()
+	minsToClose := e.f.sess.Close.Sub(e.f.end(i)).Minutes()
 	if minsToClose <= exitBeforeClose {
 		return false
 	}
@@ -214,7 +214,7 @@ type position struct {
 }
 
 func (e *evaluator) held(p position, i int) float64 {
-	return e.f.bars[i].End().Sub(e.f.bars[p.entryIdx].End()).Minutes()
+	return e.f.end(i).Sub(e.f.end(p.entryIdx)).Minutes()
 }
 
 // replay walks today's completed bars before last.
