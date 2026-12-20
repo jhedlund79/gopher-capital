@@ -1,7 +1,7 @@
 # Run from the repository root. `.env` and `./data/` live here.
 export GOTOOLCHAIN ?= auto
 
-.PHONY: help setup build build-backend run-backend run-frontend test test-backend test-frontend lint fmt docker-up docker-down market-check ai-check sqlc
+.PHONY: help setup build build-backend run-backend run-frontend test test-backend test-frontend lint fmt docker-up docker-down market-check ai-check sqlc sim-status sim-start sim-pause sim-resume sim-emergency-stop
 
 help:          ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -44,6 +44,21 @@ market-check:  ## Check Alpaca market data with the keys in .env (read-only). SY
 ai-check:      ## Check the local Ollama model in .env returns valid structured output (no market data or orders)
 	cd backend && go build -o bin/aicheck ./cmd/aicheck
 	./backend/bin/aicheck
+
+sim-status:    ## Show the simulation state (server must be running)
+	./scripts/sim.sh status
+
+sim-start:     ## Start a new 30-day simulation with $$1,000 virtual capital (needs API_TOKEN in .env)
+	./scripts/sim.sh start
+
+sim-pause:     ## Pause new entries (open positions are still managed)
+	./scripts/sim.sh pause
+
+sim-resume:    ## Resume entries
+	./scripts/sim.sh resume
+
+sim-emergency-stop: ## Pause, cancel all orders and close all positions
+	./scripts/sim.sh emergency-stop
 
 sqlc:          ## Regenerate sqlc code (needs: go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1)
 	cd backend && sqlc generate

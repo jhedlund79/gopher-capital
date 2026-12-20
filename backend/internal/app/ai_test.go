@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,10 +51,10 @@ func TestReviewSignalRecordsAnalysisAndVerdict(t *testing.T) {
 		t.Fatal(err)
 	}
 	sess := market.Session{Date: "2026-12-18", Open: time.Date(2026, 12, 18, 14, 30, 0, 0, time.UTC), Close: time.Date(2026, 12, 18, 21, 0, 0, 0, time.UTC)}
-	a.reviewSignal(ctx, sig, ev, nil, sess)
+	a.onSignal(ctx, sig, ev, nil, sess)
 
 	got, _ := a.db.Strategies().SignalByUID(ctx, sig.UID)
-	if got.Status != "ai_reviewed" || got.StatusReason != "AI recommends HOLD (0.40)" {
+	if got.Status != "ai_reviewed" || !strings.HasPrefix(got.StatusReason, "AI recommends HOLD (0.40)") {
 		t.Errorf("signal after review: %s %q", got.Status, got.StatusReason)
 	}
 	an, ok, _ := a.db.AI().AnalysisForSignal(ctx, sig.UID)

@@ -13,10 +13,13 @@ import (
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/api"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market/alpaca"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/scanner"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/simulation"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
 )
@@ -35,6 +38,7 @@ type App struct {
 	analyzer *ai.Analyzer
 	scanner  *scanner.Scanner
 	poller   *market.Poller // nil unless MARKET_SYNC_ENABLED and Alpaca keys are set
+	engine   *simulation.Engine
 }
 
 // New opens the database (running migrations) and builds the HTTP server.
@@ -59,13 +63,23 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		db.Close()
 		return nil, err
 	}
+	if err := a.buildEngine(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
 	a.scanner = scanner.New(a.market, db.Strategies(), a.strats.Current, scanner.Config{
 		Timeframe: market.Timeframe(cfg.MarketTimeframe), Logger: log.With("component", "scanner"),
-		OnNewSignal: a.reviewSignal,
+		OnNewSignal: a.onSignal,
 	})
 	if a.poller != nil {
-		// Scan right after every market sync so signals use the freshest bars.
-		a.poller.SetOnSync(func(ctx context.Context, _ market.SyncReport) { a.scanner.Run(ctx, cfg.MarketSymbols) })
+		// Scan right after every market sync so signals use the freshest
+		// bars, then let the simulation manage positions on the same data.
+		a.poller.SetOnSync(func(ctx context.Context, _ market.SyncReport) {
+			a.scanner.Run(ctx, cfg.MarketSymbols)
+			if err := a.engine.Tick(ctx); err != nil {
+				a.log.Error("simulation tick", "err", err)
+			}
+		})
 	}
 	marketOpts := &api.MarketOptions{
 		Service:        a.market,
@@ -86,6 +100,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		LiveTradingEnabled: cfg.LiveTradingEnabled,
 		Market:             marketOpts,
 		AI:                 &api.AIOptions{Analyzer: a.analyzer, BaseURL: cfg.OllamaBaseURL},
+		Simulation:         &api.SimulationOptions{Engine: a.engine},
 		Strategy: &api.StrategyOptions{
 			Strategies: a.strats, Signals: db.Strategies(), Scanner: a.scanner, Symbols: cfg.MarketSymbols,
 		},
@@ -147,25 +162,72 @@ func (a *App) buildAI() error {
 	return nil
 }
 
-// reviewSignal asks the local model about each new entry signal and records
-// the verdict on the signal. The AI can only veto (in gate mode); it never
-// creates or sizes orders.
-func (a *App) reviewSignal(ctx context.Context, sig strategy.Signal, ev strategy.Evaluation, today []market.Bar, sess market.Session) {
-	if sig.Action != strategy.ActionEnterLong || !a.analyzer.Enabled() {
-		return
-	}
-	recent := today
-	if len(recent) > 12 {
-		recent = recent[len(recent)-12:]
-	}
-	an, err := a.analyzer.Analyze(ctx, sig.UID, ev, recent, sess, a.market.Feed())
+func (a *App) buildEngine(ctx context.Context) error {
+	c := a.cfg
+	e, err := simulation.NewEngine(a.db.Simulation(), a.market, simulation.Config{
+		Limits: c.RiskLimits(), Timeframe: market.Timeframe(c.MarketTimeframe),
+		StartingCapital: money.FromDollars(int64(c.SimulationStartingCapital)), DurationDays: c.SimulationDurationDays,
+		EODExitMinutes: c.SimEODExitMinutes, FallbackSpreadBps: c.SimFallbackSpreadBps,
+		Execution: sim.Config{SlippageBps: c.SimSlippageBps, CommissionCents: money.Nearest(c.SimCommission),
+			SellFeeBps: c.SimSellFeeBps, PartialFills: c.SimPartialFills},
+		Logger: a.log.With("component", "simulation"),
+	})
 	if err != nil {
-		a.log.Error("AI review failed", "signal", sig.UID, "err", err)
-		return
+		return err
 	}
-	v := a.analyzer.EntryVerdict(&an)
-	if err := a.db.Strategies().UpdateSignalStatusByUID(ctx, sig.UID, "ai_reviewed", v.Reason); err != nil {
+	if err := e.Load(ctx); err != nil {
+		return fmt.Errorf("resume simulation: %w", err)
+	}
+	a.engine = e
+	return nil
+}
+
+// onSignal runs for every newly recorded signal. Entries are reviewed by
+// the local model first; the AI can only veto (gate mode), never create or
+// size an order. The simulation engine then applies the risk rules.
+func (a *App) onSignal(ctx context.Context, sig strategy.Signal, ev strategy.Evaluation, today []market.Bar, sess market.Session) {
+	allowed, reason := true, ""
+	if sig.Action == strategy.ActionEnterLong {
+		var an *ai.Analysis
+		if a.analyzer.Enabled() {
+			recent := today
+			if len(recent) > 12 {
+				recent = recent[len(recent)-12:]
+			}
+			res, err := a.analyzer.Analyze(ctx, sig.UID, ev, recent, sess, a.market.Feed())
+			if err != nil {
+				a.log.Error("AI review failed", "signal", sig.UID, "err", err)
+			} else {
+				an = &res
+			}
+		}
+		v := a.analyzer.EntryVerdict(an)
+		allowed, reason = v.Allowed, v.Reason
+	}
+	out := a.engine.HandleSignal(ctx, sig, allowed, reason)
+	status := out.Status
+	if status == "ignored" && sig.Action == strategy.ActionEnterLong && reason != "" {
+		status, out.Reason = "ai_reviewed", reason+"; "+out.Reason
+	}
+	if err := a.db.Strategies().UpdateSignalStatusByUID(ctx, sig.UID, status, out.Reason); err != nil {
 		a.log.Error("update signal status", "err", err)
+	}
+}
+
+// simLoop ticks the simulation every minute so session end, recovery and
+// snapshots happen even when market polling is off or the market is closed.
+func (a *App) simLoop(ctx context.Context) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := a.engine.Tick(ctx); err != nil {
+				a.log.Error("simulation tick", "err", err)
+			}
+		}
 	}
 }
 
@@ -208,6 +270,8 @@ func (a *App) Run(ctx context.Context) error {
 		go a.poller.Run(ctx)
 		a.log.Info("market polling started", "symbols", a.cfg.MarketSymbols, "timeframe", a.cfg.MarketTimeframe, "feed", a.cfg.AlpacaDataFeed)
 	}
+
+	go a.simLoop(ctx)
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- a.server.Serve(ln) }()

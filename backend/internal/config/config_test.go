@@ -119,3 +119,21 @@ func TestAIConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestRiskAndSimDefaults(t *testing.T) {
+	c, err := FromLookup(func(string) (string, bool) { return "", false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := c.RiskLimits()
+	if l.MaxOpenPositions != 2 || l.MaxExposure != 50000 || l.RiskPerTradeMax != 500 || l.DailyLossLimit != 1000 || l.MaxTradesPerDay != 3 {
+		t.Fatalf("limits %+v", l)
+	}
+	if c.SimSlippageBps != 5 || !c.SimPartialFills || c.SimEODExitMinutes != 10 {
+		t.Fatalf("sim %+v", c)
+	}
+	bad := map[string]string{"RISK_MAX_POSITION_VALUE": "900"}
+	if _, err := FromLookup(func(k string) (string, bool) { v, ok := bad[k]; return v, ok }); err == nil {
+		t.Fatal("position value above exposure accepted")
+	}
+}

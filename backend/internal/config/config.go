@@ -16,6 +16,8 @@ import (
 	"github.com/joho/godotenv"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
 )
 
 // Config is the validated application configuration.
@@ -53,6 +55,36 @@ type Config struct {
 	SimulationStartingCapital int
 	SimulationDurationDays    int
 	LiveTradingEnabled        bool
+
+	// Risk limits (dollars unless noted; PROJECT.md §6 defaults).
+	RiskMaxOpenPositions int
+	RiskMaxExposure      float64
+	RiskMaxPositionValue float64
+	RiskPerTradeMin      float64
+	RiskPerTradeMax      float64
+	RiskDailyLossLimit   float64
+	RiskMaxTradesPerDay  int
+
+	// Simulated execution model (D-025).
+	SimSlippageBps       float64
+	SimCommission        float64 // dollars per order
+	SimSellFeeBps        float64
+	SimPartialFills      bool
+	SimFallbackSpreadBps float64
+	SimEODExitMinutes    int
+}
+
+// RiskLimits converts the configured limits to risk.Limits.
+func (c Config) RiskLimits() risk.Limits {
+	l := risk.DefaultLimits()
+	l.MaxOpenPositions = c.RiskMaxOpenPositions
+	l.MaxExposure = money.Nearest(c.RiskMaxExposure)
+	l.MaxPositionValue = money.Nearest(c.RiskMaxPositionValue)
+	l.RiskPerTradeMin = money.Nearest(c.RiskPerTradeMin)
+	l.RiskPerTradeMax = money.Nearest(c.RiskPerTradeMax)
+	l.DailyLossLimit = money.Nearest(c.RiskDailyLossLimit)
+	l.MaxTradesPerDay = c.RiskMaxTradesPerDay
+	return l
 }
 
 // Addr returns host:port for the HTTP listener.
@@ -132,6 +164,19 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		SimulationStartingCapital: atoi("SIMULATION_STARTING_CAPITAL", "1000"),
 		SimulationDurationDays:    atoi("SIMULATION_DURATION_DAYS", "30"),
 		LiveTradingEnabled:        atob("LIVE_TRADING_ENABLED", "false"),
+		RiskMaxOpenPositions:      atoi("RISK_MAX_OPEN_POSITIONS", "2"),
+		RiskMaxExposure:           atof("RISK_MAX_EXPOSURE", "500"),
+		RiskMaxPositionValue:      atof("RISK_MAX_POSITION_VALUE", "250"),
+		RiskPerTradeMin:           atof("RISK_PER_TRADE_MIN", "3"),
+		RiskPerTradeMax:           atof("RISK_PER_TRADE_MAX", "5"),
+		RiskDailyLossLimit:        atof("RISK_DAILY_LOSS_LIMIT", "10"),
+		RiskMaxTradesPerDay:       atoi("RISK_MAX_TRADES_PER_DAY", "3"),
+		SimSlippageBps:            atof("SIM_SLIPPAGE_BPS", "5"),
+		SimCommission:             atof("SIM_COMMISSION", "0"),
+		SimSellFeeBps:             atof("SIM_SELL_FEE_BPS", "0.3"),
+		SimPartialFills:           atob("SIM_PARTIAL_FILLS", "true"),
+		SimFallbackSpreadBps:      atof("SIM_FALLBACK_SPREAD_BPS", "20"),
+		SimEODExitMinutes:         atoi("SIM_EOD_EXIT_MINUTES", "10"),
 	}
 
 	// Without a model, AI is off by default; with one, it gates entries.
@@ -226,6 +271,16 @@ func (c Config) validate() []error {
 	}
 	if !timeframeRE.MatchString(c.MarketTimeframe) {
 		errs = append(errs, fmt.Errorf("MARKET_TIMEFRAME must look like 1Min, 5Min, 15Min or 1Hour, got %q", c.MarketTimeframe))
+	}
+	if err := c.RiskLimits().Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("RISK_*: %w", err))
+	}
+	if c.SimSlippageBps < 0 || c.SimSlippageBps > 500 || c.SimSellFeeBps < 0 || c.SimSellFeeBps > 100 ||
+		c.SimCommission < 0 || c.SimFallbackSpreadBps < 0 || c.SimFallbackSpreadBps > 1000 {
+		errs = append(errs, errors.New("SIM_* execution costs must be non-negative and sane (slippage <= 500 bps)"))
+	}
+	if c.SimEODExitMinutes < 1 || c.SimEODExitMinutes > 120 {
+		errs = append(errs, errors.New("SIM_EOD_EXIT_MINUTES must be between 1 and 120"))
 	}
 	if c.MarketSyncInterval < 15 {
 		errs = append(errs, errors.New("MARKET_SYNC_INTERVAL_SECONDS must be at least 15"))
