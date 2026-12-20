@@ -247,3 +247,36 @@ func TestNewRequiresKeys(t *testing.T) {
 		t.Fatal("expected error without keys")
 	}
 }
+
+func TestScreenerEndpoints(t *testing.T) {
+	c, fake := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1beta1/screener/stocks/most-actives":
+			if r.URL.Query().Get("by") != "volume" || r.URL.Query().Get("top") != "100" {
+				t.Errorf("bad query %s", r.URL.RawQuery)
+			}
+			w.Write(fixture(t, "most_actives.json"))
+		case "/v1beta1/screener/stocks/movers":
+			if r.URL.Query().Get("top") != "50" {
+				t.Errorf("bad query %s", r.URL.RawQuery)
+			}
+			w.Write(fixture(t, "movers.json"))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	ctx := context.Background()
+	acts, updated, err := c.MostActives(ctx, "bogus", 500)
+	if err != nil || len(acts) != 3 || acts[0].Symbol != "NVDA" || acts[0].Volume != 182000000 || updated.IsZero() {
+		t.Fatalf("most actives = %+v %v %v", acts, updated, err)
+	}
+	mv, err := c.Movers(ctx, 99)
+	if err != nil || len(mv.Gainers) != 2 || mv.Gainers[0].PercentChange != 8.4 || len(mv.Losers) != 1 {
+		t.Fatalf("movers = %+v %v", mv, err)
+	}
+	for _, r := range fake.requests {
+		if r.Method != http.MethodGet {
+			t.Errorf("non-GET request %s %s", r.Method, r.URL)
+		}
+	}
+}
