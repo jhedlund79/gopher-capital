@@ -40,3 +40,6 @@ SELECT * FROM signals WHERE signal_uid = ?;
 
 -- name: UpdateSignalStatus :exec
 UPDATE signals SET status = ?, status_reason = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?;
+
+-- name: UpdateSignalStatusByUID :exec
+UPDATE signals SET status = ?, status_reason = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE signal_uid = ?;

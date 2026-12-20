@@ -110,3 +110,56 @@ export interface ScanResult {
   symbols: SymbolScan[]
   error?: string
 }
+
+export interface ModelInfo {
+  name: string
+  parameter_size?: string
+  quantization?: string
+}
+
+export interface AIStatus {
+  mode: 'off' | 'advisory' | 'gate'
+  model: string
+  provider: string
+  min_confidence: number
+  reachable: boolean
+  model_installed: boolean
+  installed_models: ModelInfo[]
+  error?: string
+  prompt_version: string
+}
+
+export interface Recommendation {
+  symbol: string
+  action: 'BUY' | 'SELL' | 'HOLD' | 'NO_ACTION'
+  confidence: number
+  reasoning: string
+  risk_flags: string[]
+  suggested_holding_period: string
+}
+
+export interface Analysis {
+  id: number
+  signal_uid?: string
+  symbol: string
+  model: string
+  prompt_version: string
+  valid: boolean
+  error?: string
+  recommendation?: Recommendation
+  latency_ms: number
+  created_at: string
+}
+
+export interface ModelStats {
+  model: string
+  prompt_version: string
+  analyses: number
+  valid_rate: number
+  avg_latency_ms: number
+  avg_confidence: number
+  buys: number
+  sells: number
+  holds: number
+  no_actions: number
+}

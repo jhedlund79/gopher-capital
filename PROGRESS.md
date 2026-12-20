@@ -3,7 +3,8 @@
 _Last updated: 2026-12-20_
 
 ## Current phase
-Phase 3 — Strategy and Scanner: **complete** (2026-12-20). Next: Phase 4 (local AI).
+Phase 4 — Local AI: **complete in code** (2026-12-20); pending Jason's `make ai-check` against a real Ollama model. Next: Phase 5 (risk + simulation engine).
+Phase 3 — Strategy and Scanner: complete (2026-12-20).
 Phase 2 — Market Data: complete in code; pending Jason's `make market-check` run against the real Alpaca API.
 Phase 1 — Foundation: complete (pushed to GitHub branch `claude/project-thread-u7m99b`; no PR yet, per Jason).
 
@@ -42,8 +43,16 @@ Done:
 
 - 3.6 Dashboard Scanner card (per-symbol price/RSI/rel. volume/momentum/vs VWAP, setup badge, why-not reasons, recent signals) + OpenAPI v0.3.0. Vitest 8/8.
 
+## Phase 4 progress
+Done:
+- 4.1 `internal/ai`: Provider interface; Ollama client (POST /api/chat, stream=false, think=false, `format` = JSON schema, temperature 0, seed 42, num_ctx); GET /api/tags model listing; `CheckLocalURL` (runtime must be loopback/private, no cloud AI). Strict `ParseRecommendation` (unknown fields rejected, enums, 0–1 confidence, symbol must match, reasoning required). Fake-Ollama tests.
+- 4.2 Migration 000004 (model_configurations, ai_analyses) + sqlc queries; `storage.AIStore` (save valid and invalid analyses, list, per-signal lookup, per-model stats).
+- 4.3 Versioned prompt `candidate-review-v1`: strategy evaluation, indicators, last 12 bars, risk context; never credentials or balances.
+- 4.4 `ai.Analyzer` + app wiring: every new ENTER_LONG signal is reviewed; analysis stored; signal status set to `ai_reviewed` with the verdict. `AI_MODE` off|advisory|gate. `EntryVerdict` (gate): BUY with confidence ≥ AI_MIN_CONFIDENCE allows, anything else (invalid, timeout, missing) blocks the entry. Exits are never blocked.
+- 4.5 API GET /ai/status, /ai/analyses, /ai/models/stats; OpenAPI v0.4.0; dashboard AI card (runtime, model installed, recent analyses, per-model stats). `cmd/aicheck` + `make ai-check` (lists models, runs a canned candidate N times, validates each response). Vitest 9/9.
+
 ## In progress
-Nothing — next is Phase 4.
+Nothing — next is Phase 5.
 
 ## Remaining
 Phase 1: only Jason's confirmation of defaults D-001…D-005 and merging the branch into main when Jason is ready.
@@ -51,10 +60,10 @@ Phases 2–9: see ROADMAP.md.
 
 ## Known bugs / limitations
 - No Playwright yet (planned for Phase 6 when there are real pages).
-- sqlc not wired yet (D-008, Phase 2).
+- Real Alpaca (`make market-check`) and real Ollama (`make ai-check`) not yet run; both need Jason's Mac.
 
 ## Decisions made
-DECISIONS.md D-001 … D-013. D-001 to D-005 are defaults awaiting Jason's confirmation.
+DECISIONS.md D-001 … D-022. D-001 to D-005 are defaults awaiting Jason's confirmation.
 
 ## Files created or modified
 CLAUDE.md, PROJECT.md, ROADMAP.md, PROGRESS.md, DECISIONS.md, NEXT_SESSION.md, README.md, Makefile, docker-compose.yml, .gitignore, .env.example, docs/openapi.yaml, backend/** , frontend/** , scripts/.gitkeep

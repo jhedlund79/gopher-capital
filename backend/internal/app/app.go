@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/api"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
@@ -25,14 +26,15 @@ var Version = "dev"
 
 // App is the running application.
 type App struct {
-	cfg     config.Config
-	log     *slog.Logger
-	db      *storage.DB
-	server  *http.Server
-	market  *market.Service
-	strats  *strategy.Manager
-	scanner *scanner.Scanner
-	poller  *market.Poller // nil unless MARKET_SYNC_ENABLED and Alpaca keys are set
+	cfg      config.Config
+	log      *slog.Logger
+	db       *storage.DB
+	server   *http.Server
+	market   *market.Service
+	strats   *strategy.Manager
+	analyzer *ai.Analyzer
+	scanner  *scanner.Scanner
+	poller   *market.Poller // nil unless MARKET_SYNC_ENABLED and Alpaca keys are set
 }
 
 // New opens the database (running migrations) and builds the HTTP server.
@@ -53,8 +55,13 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		db.Close()
 		return nil, err
 	}
+	if err := a.buildAI(); err != nil {
+		db.Close()
+		return nil, err
+	}
 	a.scanner = scanner.New(a.market, db.Strategies(), a.strats.Current, scanner.Config{
 		Timeframe: market.Timeframe(cfg.MarketTimeframe), Logger: log.With("component", "scanner"),
+		OnNewSignal: a.reviewSignal,
 	})
 	if a.poller != nil {
 		// Scan right after every market sync so signals use the freshest bars.
@@ -78,6 +85,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		TradingMode:        cfg.TradingMode,
 		LiveTradingEnabled: cfg.LiveTradingEnabled,
 		Market:             marketOpts,
+		AI:                 &api.AIOptions{Analyzer: a.analyzer, BaseURL: cfg.OllamaBaseURL},
 		Strategy: &api.StrategyOptions{
 			Strategies: a.strats, Signals: db.Strategies(), Scanner: a.scanner, Symbols: cfg.MarketSymbols,
 		},
@@ -120,6 +128,45 @@ func (a *App) buildMarket() error {
 		}, time.Duration(a.cfg.MarketSyncInterval)*time.Second)
 	}
 	return nil
+}
+
+func (a *App) buildAI() error {
+	var provider ai.Provider
+	if a.cfg.AIMode != "off" {
+		o, err := ai.NewOllama(a.cfg.OllamaBaseURL, time.Duration(a.cfg.AITimeout)*time.Second)
+		if err != nil {
+			return err
+		}
+		provider = o
+	}
+	a.analyzer = ai.NewAnalyzer(provider, a.db.AI(), ai.Config{
+		Mode: ai.Mode(a.cfg.AIMode), Model: a.cfg.OllamaModel, BaseURL: a.cfg.OllamaBaseURL,
+		MinConfidence: a.cfg.AIMinConfidence, NumCtx: a.cfg.OllamaNumCtx, Logger: a.log.With("component", "ai"),
+	})
+	a.log.Info("AI configured", "mode", a.cfg.AIMode, "model", a.cfg.OllamaModel)
+	return nil
+}
+
+// reviewSignal asks the local model about each new entry signal and records
+// the verdict on the signal. The AI can only veto (in gate mode); it never
+// creates or sizes orders.
+func (a *App) reviewSignal(ctx context.Context, sig strategy.Signal, ev strategy.Evaluation, today []market.Bar, sess market.Session) {
+	if sig.Action != strategy.ActionEnterLong || !a.analyzer.Enabled() {
+		return
+	}
+	recent := today
+	if len(recent) > 12 {
+		recent = recent[len(recent)-12:]
+	}
+	an, err := a.analyzer.Analyze(ctx, sig.UID, ev, recent, sess, a.market.Feed())
+	if err != nil {
+		a.log.Error("AI review failed", "signal", sig.UID, "err", err)
+		return
+	}
+	v := a.analyzer.EntryVerdict(&an)
+	if err := a.db.Strategies().UpdateSignalStatusByUID(ctx, sig.UID, "ai_reviewed", v.Reason); err != nil {
+		a.log.Error("update signal status", "err", err)
+	}
 }
 
 // Record implements api.Auditor.

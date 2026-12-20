@@ -279,6 +279,21 @@ func (q *Queries) UpdateSignalStatus(ctx context.Context, arg UpdateSignalStatus
 	return err
 }
 
+const updateSignalStatusByUID = `-- name: UpdateSignalStatusByUID :exec
+UPDATE signals SET status = ?, status_reason = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE signal_uid = ?
+`
+
+type UpdateSignalStatusByUIDParams struct {
+	Status       string
+	StatusReason string
+	SignalUid    string
+}
+
+func (q *Queries) UpdateSignalStatusByUID(ctx context.Context, arg UpdateSignalStatusByUIDParams) error {
+	_, err := q.db.ExecContext(ctx, updateSignalStatusByUID, arg.Status, arg.StatusReason, arg.SignalUid)
+	return err
+}
+
 const upsertStrategy = `-- name: UpsertStrategy :exec
 INSERT INTO strategies (id, name, description, version, enabled)
 VALUES (?, ?, ?, ?, ?)

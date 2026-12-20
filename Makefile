@@ -1,7 +1,7 @@
 # Run from the repository root. `.env` and `./data/` live here.
 export GOTOOLCHAIN ?= auto
 
-.PHONY: help setup build build-backend run-backend run-frontend test test-backend test-frontend lint fmt docker-up docker-down market-check sqlc
+.PHONY: help setup build build-backend run-backend run-frontend test test-backend test-frontend lint fmt docker-up docker-down market-check ai-check sqlc
 
 help:          ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -40,6 +40,10 @@ fmt:           ## gofmt
 market-check:  ## Check Alpaca market data with the keys in .env (read-only). SYMBOLS=AAPL,SPY STORE=1 optional
 	cd backend && go build -o bin/marketcheck ./cmd/marketcheck
 	./backend/bin/marketcheck $(if $(SYMBOLS),-symbols $(SYMBOLS)) $(if $(STORE),-store)
+
+ai-check:      ## Check the local Ollama model in .env returns valid structured output (no market data or orders)
+	cd backend && go build -o bin/aicheck ./cmd/aicheck
+	./backend/bin/aicheck
 
 sqlc:          ## Regenerate sqlc code (needs: go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1)
 	cd backend && sqlc generate

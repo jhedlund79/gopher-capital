@@ -1,3 +1,4 @@
+import { AIPanel } from '@/components/AIPanel'
 import { HealthPanel } from '@/components/HealthPanel'
 import { MarketPanel } from '@/components/MarketPanel'
 import { ScannerPanel } from '@/components/ScannerPanel'
@@ -18,6 +19,7 @@ export default function App() {
         <HealthPanel />
         <MarketPanel />
         <ScannerPanel />
+        <AIPanel />
       </main>
     </div>
   )

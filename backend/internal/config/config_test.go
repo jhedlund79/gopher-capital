@@ -98,3 +98,24 @@ func TestRejectsUnsafeMarketConfig(t *testing.T) {
 		t.Errorf("loopback http should be allowed: %v", err)
 	}
 }
+
+func TestAIConfig(t *testing.T) {
+	c, err := FromLookup(lookupFrom(nil))
+	if err != nil || c.AIMode != "off" {
+		t.Fatalf("no model should default to off: %v %v", c.AIMode, err)
+	}
+	c, err = FromLookup(lookupFrom(map[string]string{"OLLAMA_MODEL": "qwen3.6:27b"}))
+	if err != nil || c.AIMode != "gate" || c.AIMinConfidence != 0.6 {
+		t.Fatalf("model set should default to gate: %+v %v", c, err)
+	}
+	for name, env := range map[string]map[string]string{
+		"cloud AI":           {"OLLAMA_BASE_URL": "https://api.example-ai.com"},
+		"gate without model": {"AI_MODE": "gate"},
+		"bad mode":           {"AI_MODE": "auto"},
+		"bad confidence":     {"AI_MIN_CONFIDENCE": "2"},
+	} {
+		if _, err := FromLookup(lookupFrom(env)); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}

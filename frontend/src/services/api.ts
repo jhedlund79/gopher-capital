@@ -1,4 +1,4 @@
-import type { Health, MarketStatus, ScanResult, Signal } from '@/types/api'
+import type { AIStatus, Analysis, Health, MarketStatus, ModelStats, ScanResult, Signal } from '@/types/api'
 
 const BASE = '/api/v1'
 
@@ -25,3 +25,9 @@ export const getLastScan = (signal?: AbortSignal) => getJSON<{ scan: ScanResult 
 
 export const getSignals = (signal?: AbortSignal) =>
   getJSON<{ signals: Signal[] }>('/signals?limit=10', signal)
+
+export const getAIStatus = (signal?: AbortSignal) => getJSON<AIStatus>('/ai/status', signal)
+
+export const getAnalyses = (signal?: AbortSignal) => getJSON<{ analyses: Analysis[] }>('/ai/analyses?limit=8', signal)
+
+export const getModelStats = (signal?: AbortSignal) => getJSON<{ models: ModelStats[] }>('/ai/models/stats', signal)

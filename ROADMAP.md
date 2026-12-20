@@ -7,7 +7,7 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done. Full detail per pha
 | 1 | Foundation | ✅ (awaiting review) | — | App starts locally, connects to SQLite, serves `/api/v1/health`, has documented dev instructions |
 | 2 | Market Data (Alpaca) | ✅ (real-API check pending: `make market-check`) | 1 | Reliably retrieves and stores market data; detects stale/incomplete data |
 | 3 | Strategy and Scanner | ✅ | 2 | Scanner generates repeatable, testable signals without AI |
-| 4 | Local AI (Ollama) | 🟨 | 3 | Local model analyzes candidates; validated structured recommendations; no cloud inference |
+| 4 | Local AI (Ollama) | ✅ | 3 | Local model analyzes candidates; validated structured recommendations; no cloud inference |
 | 5 | Risk and Simulation Engine | ⬜ | 3, 4 | Autonomous complete simulated cycle on $1,000; all risk limits enforced; restart-safe |
 | 6 | Dashboard | ⬜ | 5 | Monitor and control the simulation from the local dashboard |
 | 7 | Backtesting | ⬜ | 3, 5 | Reproducible historical results including execution assumptions |
@@ -50,3 +50,13 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done. Full detail per pha
 | 3.4 Scanner | ✅ |
 | 3.5 Strategy/signal/scanner API | ✅ |
 | 3.6 Dashboard scanner card + OpenAPI | ✅ |
+
+## Phase 4 milestones
+
+| Milestone | Status |
+|---|---|
+| 4.1 Ollama client + strict recommendation validation | ✅ |
+| 4.2 AI tables (model_configurations, ai_analyses) | ✅ |
+| 4.3 Versioned prompt builder | ✅ |
+| 4.4 Signal review, advisory/gate modes (fail safe) | ✅ |
+| 4.5 AI API + dashboard AI card + `make ai-check` | ✅ (real-model run pending on Jason's Mac) |

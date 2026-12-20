@@ -78,3 +78,10 @@ Architecture decision log. Newest last. Entries marked **[DEFAULT — confirm wi
 ## D-021 Signals are idempotent and recorded only while the market is open — 2026-12-20
 - `signal_uid` = strategy|version|params_hash|symbol|timeframe|bar|action, UNIQUE in SQLite, so re-scans and restarts never duplicate a signal. Scans while closed are informational only (shown in the dashboard, not stored).
 - Scans skip a symbol when today's data is stale or has invalid bars (protection against stale/invalid data).
+
+## D-022 Local AI: modes, gate fail-safe, local-only runtime — 2026-12-20
+- `AI_MODE`: `off` (no AI), `advisory` (analyses stored and shown, never affect trades), `gate` (default when OLLAMA_MODEL is set). In gate mode the AI may only **veto entries**: an entry is allowed only if the model returned a valid BUY with confidence ≥ `AI_MIN_CONFIDENCE` (0.6). Invalid JSON, timeouts, runtime down, or any other action block the entry (fail safe). Exits, stops and risk shutdowns never wait for or depend on the AI.
+- The AI cannot place orders, change risk limits, or see balances/credentials; it only receives the strategy evaluation, indicators and recent bars.
+- `OLLAMA_BASE_URL` must be loopback or a private address (`ai.CheckLocalURL`); hosted AI is refused (CLAUDE.md: no cloud AI).
+- Every request and raw response is stored (`ai_analyses`), including invalid ones, with model, prompt version, latency and tokens, so models can be compared (`/ai/models/stats`). Calls use temperature 0 and a fixed seed for repeatability.
+- Model choice is Jason's on his Mac; `make ai-check` verifies any installed model. A ~14–20 GB quantized model fits his 32 GB machine; check the exact tag in the Ollama library before pulling.

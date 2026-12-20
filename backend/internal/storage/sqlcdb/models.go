@@ -8,6 +8,30 @@ import (
 	"database/sql"
 )
 
+type AiAnalysis struct {
+	ID               int64
+	SignalUid        sql.NullString
+	Symbol           string
+	ModelConfigID    sql.NullInt64
+	Provider         string
+	Model            string
+	PromptVersion    string
+	SystemPrompt     string
+	Prompt           string
+	ResponseRaw      string
+	Valid            int64
+	Error            string
+	Action           sql.NullString
+	Confidence       sql.NullFloat64
+	Reasoning        sql.NullString
+	RiskFlags        string
+	HoldingPeriod    sql.NullString
+	LatencyMs        int64
+	PromptTokens     int64
+	CompletionTokens int64
+	CreatedAt        string
+}
+
 type ApplicationSetting struct {
 	Key         string
 	Value       string
@@ -74,6 +98,17 @@ type MarketQuote struct {
 	Feed        string
 	Source      string
 	FetchedAt   string
+}
+
+type ModelConfiguration struct {
+	ID        int64
+	Provider  string
+	Model     string
+	BaseUrl   string
+	Options   string
+	Digest    string
+	FirstSeen string
+	LastUsed  string
 }
 
 type Signal struct {

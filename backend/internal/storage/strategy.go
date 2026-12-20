@@ -162,3 +162,8 @@ func signalFromRow(r sqlcdb.Signal) (strategy.Signal, error) {
 	_ = json.Unmarshal([]byte(r.Reasons), &sig.Reasons)
 	return sig, nil
 }
+
+// UpdateSignalStatusByUID changes a signal's lifecycle status by UID.
+func (s *StrategyStore) UpdateSignalStatusByUID(ctx context.Context, uid, status, reason string) error {
+	return s.q.UpdateSignalStatusByUID(ctx, sqlcdb.UpdateSignalStatusByUIDParams{Status: status, StatusReason: reason, SignalUid: uid})
+}

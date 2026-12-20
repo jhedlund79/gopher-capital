@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MicroTrader AI API
-  version: 0.3.0
+  version: 0.4.0
   description: |
     Local-only API for the MicroTrader AI simulation. Binds to 127.0.0.1 by default.
     State-changing requests (POST, PUT, PATCH, DELETE) require `Authorization: Bearer <API_TOKEN>`;
@@ -203,6 +203,67 @@ components:
         defaults: { type: object, additionalProperties: true }
         params_hash: { type: string }
         warmup_bars: { type: integer }
+    Recommendation:
+      type: object
+      properties:
+        symbol: { type: string }
+        action: { type: string, enum: [BUY, SELL, HOLD, NO_ACTION] }
+        confidence: { type: number, minimum: 0, maximum: 1 }
+        reasoning: { type: string }
+        risk_flags: { type: array, items: { type: string } }
+        suggested_holding_period: { type: string }
+    Analysis:
+      type: object
+      properties:
+        id: { type: integer }
+        signal_uid: { type: string }
+        symbol: { type: string }
+        provider: { type: string }
+        model: { type: string }
+        prompt_version: { type: string }
+        prompt: { type: string }
+        response_raw: { type: string }
+        valid: { type: boolean }
+        error: { type: string }
+        recommendation: { $ref: "#/components/schemas/Recommendation" }
+        latency_ms: { type: integer }
+        prompt_tokens: { type: integer }
+        completion_tokens: { type: integer }
+        created_at: { type: string, format: date-time }
+    ModelInfo:
+      type: object
+      properties:
+        name: { type: string }
+        digest: { type: string }
+        size: { type: integer }
+        parameter_size: { type: string }
+        quantization: { type: string }
+        family: { type: string }
+    AIStatus:
+      type: object
+      properties:
+        mode: { type: string, enum: ["off", advisory, gate] }
+        model: { type: string }
+        provider: { type: string }
+        min_confidence: { type: number }
+        reachable: { type: boolean }
+        model_installed: { type: boolean }
+        installed_models: { type: array, items: { $ref: "#/components/schemas/ModelInfo" } }
+        error: { type: string }
+        prompt_version: { type: string }
+    ModelStats:
+      type: object
+      properties:
+        model: { type: string }
+        prompt_version: { type: string }
+        analyses: { type: integer }
+        valid_rate: { type: number }
+        avg_latency_ms: { type: number }
+        avg_confidence: { type: number }
+        buys: { type: integer }
+        sells: { type: integer }
+        holds: { type: integer }
+        no_actions: { type: integer }
 paths:
   /health:
     get:
@@ -330,3 +391,25 @@ paths:
       security: [{ bearerToken: [] }]
       responses:
         "200": { description: Scan result, content: { application/json: { schema: { type: object, properties: { scan: { $ref: "#/components/schemas/ScanResult" } } } } } }
+  /ai/status:
+    get:
+      summary: Local AI runtime status (Ollama reachability, configured and installed models). Absent when AI is not configured.
+      operationId: getAIStatus
+      responses:
+        "200": { description: AI status, content: { application/json: { schema: { $ref: "#/components/schemas/AIStatus" } } } }
+  /ai/analyses:
+    get:
+      summary: Stored AI analyses (valid and invalid), newest first
+      operationId: listAnalyses
+      parameters:
+        - { name: symbol, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 50 } }
+      responses:
+        "200": { description: Analyses, content: { application/json: { schema: { type: object, properties: { analyses: { type: array, items: { $ref: "#/components/schemas/Analysis" } } } } } } }
+        "400": { description: Invalid query, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /ai/models/stats:
+    get:
+      summary: Per-model evaluation statistics
+      operationId: getModelStats
+      responses:
+        "200": { description: Stats, content: { application/json: { schema: { type: object, properties: { models: { type: array, items: { $ref: "#/components/schemas/ModelStats" } } } } } } }

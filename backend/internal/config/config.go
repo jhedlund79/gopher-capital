@@ -14,6 +14,8 @@ import (
 	"strings"
 
 	"github.com/joho/godotenv"
+
+	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
 )
 
 // Config is the validated application configuration.
@@ -29,8 +31,12 @@ type Config struct {
 	// state-changing calls are refused (fail closed).
 	APIToken string
 
-	OllamaBaseURL string
-	OllamaModel   string
+	OllamaBaseURL   string
+	OllamaModel     string
+	OllamaNumCtx    int
+	AIMode          string  // off | advisory | gate
+	AIMinConfidence float64 // gate threshold
+	AITimeout       int     // seconds per model call
 
 	AlpacaAPIKey     string
 	AlpacaSecretKey  string
@@ -84,6 +90,14 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		}
 		return n
 	}
+	atof := func(key, def string) float64 {
+		v := get(key, def)
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s must be a number, got %q", key, v))
+		}
+		return f
+	}
 	atob := func(key, def string) bool {
 		v := get(key, def)
 		b, err := strconv.ParseBool(v)
@@ -102,6 +116,9 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		APIToken:                  get("API_TOKEN", ""),
 		OllamaBaseURL:             get("OLLAMA_BASE_URL", "http://localhost:11434"),
 		OllamaModel:               get("OLLAMA_MODEL", ""),
+		OllamaNumCtx:              atoi("OLLAMA_NUM_CTX", "8192"),
+		AIMinConfidence:           atof("AI_MIN_CONFIDENCE", "0.6"),
+		AITimeout:                 atoi("AI_TIMEOUT_SECONDS", "90"),
 		AlpacaAPIKey:              get("ALPACA_API_KEY", ""),
 		AlpacaSecretKey:           get("ALPACA_SECRET_KEY", ""),
 		AlpacaDataFeed:            get("ALPACA_DATA_FEED", "iex"),
@@ -116,6 +133,13 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		SimulationDurationDays:    atoi("SIMULATION_DURATION_DAYS", "30"),
 		LiveTradingEnabled:        atob("LIVE_TRADING_ENABLED", "false"),
 	}
+
+	// Without a model, AI is off by default; with one, it gates entries.
+	defMode := "off"
+	if c.OllamaModel != "" {
+		defMode = "gate"
+	}
+	c.AIMode = strings.ToLower(get("AI_MODE", defMode))
 
 	errs = append(errs, c.validate()...)
 	if len(errs) > 0 {
@@ -170,6 +194,27 @@ func (c Config) validate() []error {
 		// Only the paper host is allowed, so live trading credentials or
 		// endpoints can never be reached through configuration.
 		errs = append(errs, fmt.Errorf("ALPACA_TRADING_URL must be https://%s (paper), got %q", PaperTradingHost, c.AlpacaTradingURL))
+	}
+	if err := ai.CheckLocalURL(c.OllamaBaseURL); err != nil {
+		errs = append(errs, fmt.Errorf("OLLAMA_BASE_URL: %w", err))
+	}
+	switch c.AIMode {
+	case "off", "advisory":
+	case "gate":
+		if c.OllamaModel == "" {
+			errs = append(errs, errors.New("AI_MODE=gate needs OLLAMA_MODEL (otherwise every entry would be blocked)"))
+		}
+	default:
+		errs = append(errs, fmt.Errorf("AI_MODE must be off, advisory or gate, got %q", c.AIMode))
+	}
+	if !(c.AIMinConfidence >= 0 && c.AIMinConfidence <= 1) {
+		errs = append(errs, errors.New("AI_MIN_CONFIDENCE must be between 0 and 1"))
+	}
+	if c.AITimeout < 5 || c.AITimeout > 600 {
+		errs = append(errs, errors.New("AI_TIMEOUT_SECONDS must be between 5 and 600"))
+	}
+	if c.OllamaNumCtx < 2048 || c.OllamaNumCtx > 262144 {
+		errs = append(errs, errors.New("OLLAMA_NUM_CTX must be between 2048 and 262144"))
 	}
 	if len(c.MarketSymbols) == 0 {
 		errs = append(errs, errors.New("MARKET_SYMBOLS must list at least one symbol"))

@@ -56,6 +56,8 @@ type Config struct {
 	// relative volume and indicator warm-up). Default 12.
 	HistorySessions int
 	Logger          *slog.Logger
+	// OnNewSignal, if set, runs for each newly recorded signal (e.g. AI review).
+	OnNewSignal func(ctx context.Context, sig strategy.Signal, ev strategy.Evaluation, today []market.Bar, sess market.Session)
 }
 
 // Scanner evaluates the strategy across symbols.
@@ -184,6 +186,9 @@ func (s *Scanner) scanOne(ctx context.Context, st strategy.Strategy, sym string,
 	out.Signal, out.NewSignal = &sig, inserted
 	if inserted {
 		s.cfg.Logger.Info("signal", "symbol", sym, "action", sig.Action, "price", sig.Price, "score", sig.Score)
+		if s.cfg.OnNewSignal != nil {
+			s.cfg.OnNewSignal(ctx, sig, ev, today, sess)
+		}
 	}
 	return out
 }
