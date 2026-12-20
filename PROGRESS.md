@@ -3,7 +3,7 @@
 _Last updated: 2026-12-20_
 
 ## Current phase
-Phase 2 — Market Data: **in progress** (started 2026-12-20; Jason approved starting it).
+Phase 2 — Market Data: **complete in code** (2026-12-20); pending Jason's `make market-check` run against the real Alpaca API. Next: Phase 3.
 Phase 1 — Foundation: complete (pushed to GitHub branch `claude/project-thread-u7m99b`; no PR yet, per Jason).
 
 ## Completed
@@ -29,8 +29,10 @@ Done:
 - 2.7 `cmd/marketcheck` + `make market-check` (read-only check of calendar, assets, bars coverage/staleness and quotes using .env keys; `STORE=1` also saves into the DB). Tested against a fake Alpaca server.
 - Recorded Jason's new directions: long-term autonomous live trading (D-018, ROADMAP phase 10, live stays disabled now) and monochrome shadcn/ui (D-019).
 
+- 2.8 Frontend on shadcn/ui (new-york style, neutral base, fully grayscale theme incl. destructive/chart colours, light/dark from OS): Card, Badge, Button, Alert, Separator, Skeleton, Table, Tabs added via the shadcn CLI; `@/` path alias; `usePolling` hook; System card + Market data card (open/closed, next open/close in ET, feed, universe, last sync, IEX limitations). Vitest 6/6.
+
 ## In progress
-- 2.8 Frontend: add shadcn/ui with a neutral monochrome theme; restyle the status page; add a market status panel (open/closed, next open/close, feed limitations, last sync).
+Nothing — next is Phase 3.
 
 ## Remaining
 Phase 1: only Jason's confirmation of defaults D-001…D-005 and merging the branch into main when Jason is ready.
@@ -57,4 +59,4 @@ CLAUDE.md, PROJECT.md, ROADMAP.md, PROGRESS.md, DECISIONS.md, NEXT_SESSION.md, R
 - Docker Compose: both images build, backend container healthy, dashboard on 127.0.0.1:3000, `/api` proxied through nginx, token guard works.
 
 ## Exact next task
-2.8: shadcn/ui init (neutral, monochrome) in `frontend/`, restyle HealthPanel with Card/Badge, add MarketPanel using GET /api/v1/market/status, tests.
+Phase 3.1: `internal/indicators` — pure functions over []market.Bar: EMA, RSI(14, Wilder), session VWAP, ATR(14, Wilder), relative volume (vs same time-of-day average over N sessions), price momentum (rate of change). Table-driven tests with hand-checked values.

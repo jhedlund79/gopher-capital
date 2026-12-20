@@ -1,0 +1,26 @@
+const exchangeFmt = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York',
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZoneName: 'short',
+})
+
+/** Formats an ISO timestamp in exchange time (New York). */
+export function exchangeTime(iso?: string): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '—' : exchangeFmt.format(d)
+}
+
+/** "3m ago" style relative time. */
+export function ago(iso: string | undefined, now = Date.now()): string {
+  if (!iso) return 'never'
+  const s = Math.round((now - new Date(iso).getTime()) / 1000)
+  if (s < 60) return `${s}s ago`
+  if (s < 3600) return `${Math.round(s / 60)}m ago`
+  if (s < 86400) return `${Math.round(s / 3600)}h ago`
+  return `${Math.round(s / 86400)}d ago`
+}

@@ -1,12 +1,22 @@
-import type { Health } from '../types/api'
+import type { Health, MarketStatus } from '@/types/api'
 
 const BASE = '/api/v1'
 
-export async function getHealth(signal?: AbortSignal): Promise<Health> {
-  const res = await fetch(`${BASE}/health`, { signal })
-  // 503 still carries a Health body describing what is degraded.
-  if (!res.ok && res.status !== 503) {
-    throw new Error(`health request failed: HTTP ${res.status}`)
+async function getJSON<T>(path: string, signal?: AbortSignal, okStatuses: number[] = []): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, { signal })
+  if (!res.ok && !okStatuses.includes(res.status)) {
+    let detail = ''
+    try {
+      detail = ((await res.json()) as { error?: string }).error ?? ''
+    } catch {
+      /* body was not JSON */
+    }
+    throw new Error(`${path} failed: HTTP ${res.status}${detail ? ` – ${detail}` : ''}`)
   }
-  return (await res.json()) as Health
+  return (await res.json()) as T
 }
+
+// 503 still carries a Health body describing what is degraded.
+export const getHealth = (signal?: AbortSignal) => getJSON<Health>('/health', signal, [503])
+
+export const getMarketStatus = (signal?: AbortSignal) => getJSON<MarketStatus>('/market/status', signal)
