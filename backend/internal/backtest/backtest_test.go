@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -279,5 +280,50 @@ func TestRunExplainsExpensiveShares(t *testing.T) {
 	}
 	if res.Metrics.Trades == 0 {
 		t.Fatalf("scaled run should trade: %+v", res.Metrics)
+	}
+}
+
+// feedSource stores SIP bars for some symbols on top of the IEX fakeSource.
+type feedSource struct {
+	*fakeSource
+	sip map[string]bool
+}
+
+func (f feedSource) StoredBarsFeed(ctx context.Context, feed market.Feed, sym string, tf market.Timeframe, from, to time.Time) ([]market.Bar, error) {
+	if feed != market.FeedSIP || !f.sip[sym] {
+		return nil, nil
+	}
+	bars, _ := f.StoredBars(ctx, sym, tf, from, to)
+	for i := range bars {
+		bars[i].Feed = market.FeedSIP
+	}
+	return bars, nil
+}
+
+func TestRunPrefersHistoryFeedWhenStored(t *testing.T) {
+	ctx := context.Background()
+	req := Request{Name: "t", Symbols: []string{"AAA", "BBB"}, From: "2026-11-16", To: "2026-11-20"}
+	cfg := testConfig(t)
+	cfg.HistoryFeed = market.FeedSIP
+
+	all := feedSource{newFakeSource("AAA", "BBB"), map[string]bool{"AAA": true, "BBB": true}}
+	res, err := Run(ctx, all, scratch, cfg, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Feed != market.FeedSIP {
+		t.Fatalf("feed = %s, want sip (warnings %v)", res.Feed, res.Warnings)
+	}
+
+	some := feedSource{newFakeSource("AAA", "BBB"), map[string]bool{"AAA": true}}
+	res2, err := Run(ctx, some, scratch, cfg, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res2.Feed != market.FeedIEX || !slices.ContainsFunc(res2.Warnings, func(w string) bool { return strings.Contains(w, "no SIP history is stored for BBB") }) {
+		t.Fatalf("feed %s warnings %v", res2.Feed, res2.Warnings)
+	}
+	if res.Fingerprint == res2.Fingerprint {
+		t.Fatal("fingerprint must include the feed")
 	}
 }

@@ -36,8 +36,13 @@ type Store interface {
 
 // ServiceConfig configures a Service.
 type ServiceConfig struct {
-	Feed       Feed
-	Validation ValidationConfig
+	// Feed is the live feed used for polling, quotes and the simulation.
+	Feed Feed
+	// HistoryFeed is the feed used for history downloads and backtests.
+	// Default: Feed. SIP history is allowed on Alpaca's free plan except for
+	// the latest 15 minutes; see BackfillHistory.
+	HistoryFeed Feed
+	Validation  ValidationConfig
 	// QuoteMaxAge marks quotes older than this as stale. Default 60s.
 	QuoteMaxAge time.Duration
 	Now         func() time.Time
@@ -57,6 +62,9 @@ func NewService(p Provider, s Store, cfg ServiceConfig) *Service {
 	if cfg.Feed == "" {
 		cfg.Feed = FeedIEX
 	}
+	if cfg.HistoryFeed == "" {
+		cfg.HistoryFeed = cfg.Feed
+	}
 	if cfg.QuoteMaxAge == 0 {
 		cfg.QuoteMaxAge = time.Minute
 	}
@@ -72,17 +80,33 @@ func NewService(p Provider, s Store, cfg ServiceConfig) *Service {
 // Feed returns the configured feed.
 func (s *Service) Feed() Feed { return s.cfg.Feed }
 
-// Limitations describes known data-quality limitations of the feed, for the
-// dashboard and reports.
-func (s *Service) Limitations() []string {
-	if s.cfg.Feed == FeedIEX {
+// HistoryFeed returns the feed used for history downloads and backtests.
+func (s *Service) HistoryFeed() Feed { return s.cfg.HistoryFeed }
+
+// Limitations describes known data-quality limitations of the live feed, for
+// the dashboard and reports.
+func (s *Service) Limitations() []string { return FeedLimitations(s.cfg.Feed) }
+
+// FeedLimitations describes the data-quality limitations of a live feed.
+func FeedLimitations(f Feed) []string {
+	if f == FeedIEX {
 		return []string{
 			"IEX feed: prices and volume come from the IEX exchange only (a small share of total US volume), not the consolidated tape.",
 			"Bars are missing for intervals with no IEX trades; volume and relative-volume figures understate the whole market.",
 			"Quotes are IEX top-of-book, which can be wider than the national best bid/offer.",
 		}
 	}
-	return nil
+	return []string{
+		"SIP feed: prices, volume and quotes come from the consolidated tape (all US exchanges). Real-time SIP needs Alpaca's paid Algo Trader Plus plan.",
+	}
+}
+
+// HistoryNote describes the history feed, for the dashboard.
+func (s *Service) HistoryNote() string {
+	if s.cfg.HistoryFeed == FeedSIP {
+		return "History downloads and backtests use the SIP feed (all US exchanges). Alpaca's free plan allows SIP history older than 15 minutes; if it refuses, downloads fall back to IEX and say so."
+	}
+	return "History downloads and backtests use the IEX feed (IEX exchange only). Set ALPACA_HISTORY_FEED=sip in .env for consolidated history."
 }
 
 // SyncCalendar fetches sessions for [from, to] and replaces the stored range.
@@ -129,6 +153,8 @@ type SymbolResult struct {
 	Skipped int     `json:"skipped_incomplete"`
 	Invalid []Issue `json:"invalid,omitempty"`
 	Error   string  `json:"error,omitempty"`
+	// refused marks an ErrNotPermitted failure (subscription limit).
+	refused bool
 }
 
 // SyncSymbols fetches asset reference data for each symbol.
@@ -276,9 +302,54 @@ func (s *Service) SessionReport(ctx context.Context, symbol string, tf Timeframe
 	return rep, bars, err
 }
 
-// BackfillBars fetches and stores complete, valid bars for [from, to) for
-// each symbol (used to prepare backtests). Existing bars are upserted.
+// BackfillBars fetches and stores complete, valid bars from the live feed
+// for [from, to) for each symbol. Existing bars are upserted.
 func (s *Service) BackfillBars(ctx context.Context, symbols []string, tf Timeframe, from, to time.Time) []SymbolResult {
+	return s.backfill(ctx, s.cfg.Feed, symbols, tf, from, to)
+}
+
+// SIPDelay is how recent SIP data the free Alpaca plan refuses; history
+// requests on SIP end at least this long (plus a minute of margin) ago.
+const SIPDelay = 15 * time.Minute
+
+// HistoryReport is the outcome of BackfillHistory.
+type HistoryReport struct {
+	// Feed is the feed the bars were stored under.
+	Feed Feed `json:"feed"`
+	// Note explains a fallback, if any.
+	Note    string         `json:"note,omitempty"`
+	Results []SymbolResult `json:"results"`
+}
+
+// BackfillHistory fetches history for backtests from the history feed. SIP
+// requests stop 16 minutes before now (the free plan's limit). If the
+// subscription refuses SIP, it downloads IEX instead and says so in Note.
+func (s *Service) BackfillHistory(ctx context.Context, symbols []string, tf Timeframe, from, to time.Time) HistoryReport {
+	feed := s.cfg.HistoryFeed
+	if feed == FeedSIP {
+		if limit := s.cfg.Now().Add(-SIPDelay - time.Minute); to.After(limit) {
+			to = limit
+		}
+	}
+	res := s.backfill(ctx, feed, symbols, tf, from, to)
+	if feed == FeedSIP && refused(res) {
+		s.cfg.Logger.Warn("SIP history refused by the subscription; falling back to IEX")
+		return HistoryReport{Feed: FeedIEX, Results: s.backfill(ctx, FeedIEX, symbols, tf, from, to),
+			Note: "Alpaca refused SIP history for these keys, so IEX bars (IEX exchange only) were downloaded instead."}
+	}
+	return HistoryReport{Feed: feed, Results: res}
+}
+
+func refused(res []SymbolResult) bool {
+	for _, r := range res {
+		if r.refused {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) backfill(ctx context.Context, feed Feed, symbols []string, tf Timeframe, from, to time.Time) []SymbolResult {
 	now := s.cfg.Now()
 	if to.After(now) {
 		to = now
@@ -290,7 +361,7 @@ func (s *Service) BackfillBars(ctx context.Context, symbols []string, tf Timefra
 			if err := s.s.EnsureSymbol(ctx, sym); err != nil {
 				return err
 			}
-			got, err := s.p.Bars(ctx, BarsRequest{Symbols: []string{sym}, Timeframe: tf, Start: from, End: to, Feed: s.cfg.Feed})
+			got, err := s.p.Bars(ctx, BarsRequest{Symbols: []string{sym}, Timeframe: tf, Start: from, End: to, Feed: feed})
 			if err != nil {
 				return err
 			}
@@ -313,10 +384,17 @@ func (s *Service) BackfillBars(ctx context.Context, symbols []string, tf Timefra
 		}()
 		if err != nil {
 			r.Error = err.Error()
+			r.refused = errors.Is(err, ErrNotPermitted)
 		}
 		out = append(out, r)
 	}
 	return out
+}
+
+// StoredBarsFeed returns stored bars for one feed (backtests read the
+// history feed this way).
+func (s *Service) StoredBarsFeed(ctx context.Context, feed Feed, symbol string, tf Timeframe, from, to time.Time) ([]Bar, error) {
+	return s.s.Bars(ctx, symbol, tf, feed, from, to)
 }
 
 // StoredCalendar loads the stored calendar for [from, to] without calling

@@ -34,7 +34,8 @@ function snapshots() {
 
 const market = {
   provider_configured: true, provider: 'alpaca', feed: 'iex', symbols: ['SPY', 'QQQ', 'AAPL', 'MSFT', 'NVDA'], timeframe: '5Min',
-  polling_enabled: true, limitations: ['IEX feed: about 2-3% of consolidated volume; prices can differ from the SIP tape.'],
+  polling_enabled: true, limitations: ['IEX feed: about 2-3% of consolidated volume; prices can differ from the SIP tape.'], history_feed: 'sip',
+  history_note: 'History downloads and backtests use the SIP feed (all US exchanges). Alpaca\'s free plan allows SIP history older than 15 minutes; if it refuses, downloads fall back to IEX and say so.',
   market: { now: '2026-12-21T17:00:00Z', is_open: true, calendar_known: true, early_close: false,
     session: { date: '2026-12-21', open: '2026-12-21T14:30:00Z', close: '2026-12-21T21:00:00Z', early_close: false },
     next_close: '2026-12-21T21:00:00Z', next_open: '2026-12-22T14:30:00Z' },

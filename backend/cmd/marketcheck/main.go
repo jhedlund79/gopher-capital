@@ -62,7 +62,7 @@ func run(w io.Writer, envFile, symbolsFlag string, store bool) error {
 	now := time.Now()
 
 	fmt.Fprintf(w, "MicroTrader AI market-data check (read-only)\n")
-	fmt.Fprintf(w, "  data: %s  feed: %s  calendar/assets: %s\n\n", cfg.AlpacaDataURL, feed, cfg.AlpacaTradingURL)
+	fmt.Fprintf(w, "  data: %s  live feed: %s  history feed: %s  calendar/assets: %s\n\n", cfg.AlpacaDataURL, feed, cfg.AlpacaHistoryFeed, cfg.AlpacaTradingURL)
 
 	// 1. Calendar.
 	sessions, err := client.Calendar(ctx, now.AddDate(0, 0, -10), now.AddDate(0, 0, 10))
@@ -124,7 +124,27 @@ func run(w io.Writer, envFile, symbolsFlag string, store bool) error {
 			fmt.Fprintf(w, "       %s %s: %s\n", iss.Severity, iss.Code, iss.Message)
 		}
 	}
-	fmt.Fprintln(w, "\nNote: on the free plan the IEX feed covers only IEX-exchange trades, so some 5-minute bars are normally missing for quieter symbols.")
+	if feed == market.FeedIEX {
+		fmt.Fprintln(w, "\nNote: on the free plan the IEX feed covers only IEX-exchange trades, so some 5-minute bars are normally missing for quieter symbols.")
+	}
+
+	// 3. History feed (backtests and history downloads).
+	hist := market.Feed(cfg.AlpacaHistoryFeed)
+	if hist == market.FeedSIP && len(syms) > 0 {
+		end := now.Add(-market.SIPDelay - time.Minute)
+		_, err := client.Bars(ctx, market.BarsRequest{Symbols: syms[:1], Timeframe: tf, Start: end.AddDate(0, 0, -5), End: end, Feed: market.FeedSIP})
+		switch {
+		case err == nil:
+			fmt.Fprintf(w, "\n[ok] history feed: SIP bars allowed for these keys (backtests use the consolidated tape)\n")
+		case errors.Is(err, market.ErrNotPermitted):
+			fmt.Fprintf(w, "\n[--] history feed: Alpaca refused SIP history for these keys, so backtests fall back to IEX (%v)\n", err)
+		default:
+			fmt.Fprintf(w, "\n[!!] history feed: SIP check failed: %v\n", err)
+			failures++
+		}
+	} else {
+		fmt.Fprintf(w, "\n[ok] history feed: %s\n", hist)
+	}
 
 	if store {
 		db, err := storage.Open(ctx, cfg.DatabasePath)

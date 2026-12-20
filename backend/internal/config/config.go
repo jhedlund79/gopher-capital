@@ -44,11 +44,13 @@ type Config struct {
 	AIMinConfidence float64 // gate threshold
 	AITimeout       int     // seconds per model call
 
-	AlpacaAPIKey     string
-	AlpacaSecretKey  string
-	AlpacaDataFeed   string
-	AlpacaDataURL    string
-	AlpacaTradingURL string // paper host only; used for assets and the calendar (GET only)
+	AlpacaAPIKey    string
+	AlpacaSecretKey string
+	AlpacaDataFeed  string
+	// AlpacaHistoryFeed is the feed for history downloads and backtests.
+	AlpacaHistoryFeed string
+	AlpacaDataURL     string
+	AlpacaTradingURL  string // paper host only; used for assets and the calendar (GET only)
 
 	MarketSymbols      []string // scan universe
 	MarketTimeframe    string
@@ -212,6 +214,7 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		AlpacaAPIKey:              get("ALPACA_API_KEY", get("APCA_API_KEY_ID", get("ALPACA_API_KEY_ID", ""))),
 		AlpacaSecretKey:           get("ALPACA_SECRET_KEY", get("APCA_API_SECRET_KEY", get("ALPACA_API_SECRET_KEY", get("ALPACA_SECRET", "")))),
 		AlpacaDataFeed:            get("ALPACA_DATA_FEED", "iex"),
+		AlpacaHistoryFeed:         get("ALPACA_HISTORY_FEED", "sip"),
 		AlpacaDataURL:             strings.TrimRight(get("ALPACA_DATA_URL", "https://data.alpaca.markets"), "/"),
 		AlpacaTradingURL:          strings.TrimRight(get("ALPACA_TRADING_URL", "https://paper-api.alpaca.markets"), "/"),
 		MarketSymbols:             splitSymbols(get("MARKET_SYMBOLS", DefaultMarketSymbols)),
@@ -293,6 +296,11 @@ func (c Config) validate() []error {
 	case "iex", "sip":
 	default:
 		errs = append(errs, fmt.Errorf("ALPACA_DATA_FEED must be iex or sip, got %q", c.AlpacaDataFeed))
+	}
+	switch c.AlpacaHistoryFeed {
+	case "iex", "sip":
+	default:
+		errs = append(errs, fmt.Errorf("ALPACA_HISTORY_FEED must be iex or sip, got %q", c.AlpacaHistoryFeed))
 	}
 	if err := checkURL("ALPACA_DATA_URL", c.AlpacaDataURL); err != nil {
 		errs = append(errs, err)

@@ -70,7 +70,7 @@ var _ market.Provider = (*Client)(nil)
 var ErrUnauthorized = errors.New("alpaca rejected the API keys (check ALPACA_API_KEY / ALPACA_SECRET_KEY)")
 
 // ErrForbidden means the subscription does not cover the request (e.g. SIP on the free plan).
-var ErrForbidden = errors.New("alpaca subscription does not allow this request (the free plan supports feed=iex only)")
+var ErrForbidden = fmt.Errorf("alpaca: %w (the free plan has real-time IEX only; SIP history must be older than 15 minutes)", market.ErrNotPermitted)
 
 // ErrNotFound is returned for unknown symbols or endpoints.
 var ErrNotFound = errors.New("alpaca: not found")

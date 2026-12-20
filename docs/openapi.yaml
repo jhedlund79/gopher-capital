@@ -116,6 +116,8 @@ components:
         provider: { type: string }
         feed: { type: string }
         limitations: { type: array, items: { type: string } }
+        history_feed: { type: string, enum: [iex, sip], description: Feed for history downloads and backtests }
+        history_note: { type: string }
         symbols: { type: array, items: { type: string } }
         timeframe: { type: string }
         polling_enabled: { type: boolean }

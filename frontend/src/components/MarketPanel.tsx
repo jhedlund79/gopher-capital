@@ -74,8 +74,17 @@ function MarketDetails({ s }: { s: import('@/types/api').MarketStatus }) {
             <dd>{exchangeTime(m.next_open)}</dd>
           </>
         )}
-        <dt className="text-muted-foreground">Feed</dt>
+        <dt className="text-muted-foreground">Live feed</dt>
         <dd className="uppercase">{s.feed}</dd>
+        {s.history_feed && (
+          <>
+            <dt className="text-muted-foreground">History feed</dt>
+            <dd>
+              <span className="uppercase">{s.history_feed}</span>
+              <span className="text-muted-foreground"> · backtests</span>
+            </dd>
+          </>
+        )}
         <dt className="text-muted-foreground">Bars</dt>
         <dd>{s.timeframe}</dd>
         <dt className="text-muted-foreground">Universe</dt>
@@ -94,16 +103,23 @@ function MarketDetails({ s }: { s: import('@/types/api').MarketStatus }) {
           {s.last_sync && !s.last_sync.ok && <span className="ml-2 font-semibold">with errors</span>}
         </dd>
       </dl>
-      {s.limitations.length > 0 && (
+      {(s.limitations.length > 0 || s.history_note) && (
         <>
           <Separator />
           <div className="text-muted-foreground space-y-1 text-xs">
-            <p className="text-foreground font-medium">Data limitations</p>
+            <p className="text-foreground font-medium">{s.feed === 'iex' ? 'Data limitations' : 'Data sources'}</p>
             <ul className="list-disc space-y-1 pl-4">
               {s.limitations.map((l) => (
                 <li key={l}>{l}</li>
               ))}
+              {s.history_note && <li>{s.history_note}</li>}
             </ul>
+            {s.feed === 'iex' && (
+              <p className="pt-1">
+                For full-market live data, subscribe to Alpaca Algo Trader Plus, set <code className="font-mono">ALPACA_DATA_FEED=sip</code> in .env and
+                restart.
+              </p>
+            )}
           </div>
         </>
       )}

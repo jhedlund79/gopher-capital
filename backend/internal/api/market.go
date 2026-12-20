@@ -17,6 +17,8 @@ type Market interface {
 	Configured() bool
 	Feed() market.Feed
 	Limitations() []string
+	HistoryFeed() market.Feed
+	HistoryNote() string
 	Status(ctx context.Context) (market.Status, error)
 	SessionReport(ctx context.Context, symbol string, tf market.Timeframe, date string) (market.SeriesReport, []market.Bar, error)
 	StoredQuote(ctx context.Context, symbol string) (market.QuoteResult, bool, error)
@@ -55,6 +57,8 @@ type MarketStatusResponse struct {
 	Provider           string             `json:"provider"`
 	Feed               market.Feed        `json:"feed"`
 	Limitations        []string           `json:"limitations"`
+	HistoryFeed        market.Feed        `json:"history_feed"`
+	HistoryNote        string             `json:"history_note"`
 	Symbols            []string           `json:"symbols"`
 	Timeframe          market.Timeframe   `json:"timeframe"`
 	PollingEnabled     bool               `json:"polling_enabled"`
@@ -75,6 +79,8 @@ func (s *server) marketStatus(w http.ResponseWriter, r *http.Request) {
 		Provider:           "alpaca",
 		Feed:               m.Service.Feed(),
 		Limitations:        m.Service.Limitations(),
+		HistoryFeed:        m.Service.HistoryFeed(),
+		HistoryNote:        m.Service.HistoryNote(),
 		Symbols:            s.symbols(m.Symbols),
 		Timeframe:          m.Timeframe,
 		PollingEnabled:     m.PollingEnabled,
