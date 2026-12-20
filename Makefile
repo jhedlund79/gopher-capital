@@ -1,7 +1,7 @@
 # Run from the repository root. `.env` and `./data/` live here.
 export GOTOOLCHAIN ?= auto
 
-.PHONY: help setup build build-backend run-backend run-frontend dev backtest env-sync test test-backend test-frontend lint fmt docker-up docker-down market-check ai-check sqlc sim-status sim-start sim-pause sim-resume sim-emergency-stop install-agents uninstall-agents agents-status
+.PHONY: help setup build build-backend run-backend run-frontend dev backtest env-sync test test-backend test-frontend lint fmt docker-up docker-down market-check ai-check sqlc sim-status sim-start sim-pause sim-resume sim-emergency-stop install-agents uninstall-agents agents-status kill-switch kill-switch-release kill-switch-status
 
 help:          ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -62,6 +62,15 @@ sim-resume:    ## Resume entries
 
 sim-emergency-stop: ## Pause, cancel all orders and close all positions
 	./scripts/sim.sh emergency-stop
+
+kill-switch:   ## Engage the global kill switch: block all new entries (REASON="..." FLATTEN=1 also closes every position; works with the server down)
+	./scripts/killswitch.sh engage "$(if $(REASON),$(REASON),engaged from the terminal)"
+
+kill-switch-release: ## Release the kill switch (a paused session stays paused until resumed)
+	./scripts/killswitch.sh release
+
+kill-switch-status: ## Show the kill switch state
+	./scripts/killswitch.sh status
 
 backtest:      ## Replay history: FROM=YYYY-MM-DD TO=YYYY-MM-DD SYMBOLS=SPY,AAPL PROFILE=conservative STRATEGIES=momentum,orb FETCH=1 (downloads bars first) — all optional
 	cd backend && go build -o bin/backtest ./cmd/backtest

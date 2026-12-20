@@ -29,7 +29,7 @@ components:
         time: { type: string, format: date-time }
         database: { type: string, enum: [ok, error] }
         schema_version: { type: integer }
-        trading_mode: { type: string, enum: [simulation] }
+        trading_mode: { type: string, enum: [simulation, paper], description: "paper only when TRADING_MODE=paper AND PAPER_BROKER_ENABLED=true (Alpaca paper account, virtual money)" }
         live_trading_enabled: { type: boolean }
     SetupStep:
       type: object
@@ -821,6 +821,89 @@ components:
         regime_config: { $ref: "#/components/schemas/RegimeConfig" }
         news_config: { $ref: "#/components/schemas/NewsConfig" }
         news_available: { type: boolean }
+    SafeguardConfig:
+      type: object
+      additionalProperties: false
+      required: [max_order_notional_cents, price_collar_bps, max_quote_age_seconds, enforce_settlement, flatten_on_kill]
+      properties:
+        max_order_notional_cents: { type: integer, description: Largest single entry order, in cents }
+        price_collar_bps: { type: number, description: Reject entries priced this far from the quote midpoint }
+        max_quote_age_seconds: { type: integer, description: Older quotes block entries }
+        enforce_settlement: { type: boolean, description: "Cash account: today's sale proceeds (T+1) cannot fund buys" }
+        flatten_on_kill: { type: boolean, description: Default for closing every position when the kill switch is engaged }
+    KillSwitch:
+      type: object
+      required: [engaged, flattened]
+      properties:
+        engaged: { type: boolean }
+        reason: { type: string }
+        source: { type: string, enum: [dashboard, cli, api] }
+        flattened: { type: boolean }
+        at: { type: string, format: date-time }
+    ReconcileState:
+      type: object
+      properties:
+        halted: { type: boolean, description: New entries blocked until cleared }
+        problems: { type: array, items: { type: string } }
+        broker: { type: string }
+        checked_at: { type: string, format: date-time }
+        halted_at: { type: string, format: date-time }
+        last_mismatch_at: { type: string, format: date-time }
+        clean_since: { type: string, format: date-time }
+        mismatch_streak: { type: integer }
+    AccountSnapshot:
+      type: object
+      properties:
+        source: { type: string, enum: [simulator, alpaca_paper] }
+        type: { type: string, enum: [cash, margin] }
+        multiplier: { type: number }
+        status: { type: string }
+        cash_cents: { type: integer }
+        buying_power_cents: { type: integer }
+        non_marginable_buying_power_cents: { type: integer }
+        equity_cents: { type: integer }
+        unsettled_proceeds_cents: { type: integer }
+        settled_cash_cents: { type: integer }
+        blocked: { type: boolean }
+        blocked_reason: { type: string }
+        day_trade:
+          type: object
+          properties:
+            reported: { type: boolean }
+            pattern_day_trader: { type: boolean }
+            count: { type: integer }
+            blocked: { type: boolean }
+            note: { type: string }
+        fetched_at: { type: string, format: date-time }
+    SafeguardsView:
+      type: object
+      properties:
+        kill_switch: { $ref: "#/components/schemas/KillSwitch" }
+        reconciliation: { $ref: "#/components/schemas/ReconcileState" }
+        config: { $ref: "#/components/schemas/SafeguardConfig" }
+        account: { $ref: "#/components/schemas/AccountSnapshot" }
+        account_error: { type: string, description: Set when the account could not be read; entries are then blocked (fail closed) }
+        broker: { type: string, enum: [simulator, alpaca_paper] }
+        trading_mode: { type: string, enum: [simulation, paper] }
+        live_trading_enabled: { type: boolean }
+    Readiness:
+      type: object
+      description: Informational live-readiness checklist. live_trading_allowed is always false.
+      properties:
+        live_trading_allowed: { type: boolean, const: false }
+        summary: { type: string }
+        met: { type: integer }
+        total: { type: integer }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              title: { type: string }
+              status: { type: string, enum: [met, not_met, info] }
+              detail: { type: string }
+        checked_at: { type: string, format: date-time }
 paths:
   /health:
     get:
@@ -1302,3 +1385,73 @@ paths:
       operationId: getSetupStatus
       responses:
         "200": { description: Checks, content: { application/json: { schema: { $ref: "#/components/schemas/SetupStatus" } } } }
+  /safeguards:
+    get:
+      summary: Kill switch, reconciliation, broker account and pre-trade safeguard settings
+      operationId: getSafeguards
+      responses:
+        "200": { description: Safeguards, content: { application/json: { schema: { $ref: "#/components/schemas/SafeguardsView" } } } }
+        "500": { description: Could not load, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /safeguards/settings:
+    put:
+      summary: Update the pre-trade safeguard settings (max notional, price collar, quote age, settlement, flatten-on-kill)
+      operationId: putSafeguardSettings
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SafeguardConfig" } } } }
+      responses:
+        "200": { description: Updated view, content: { application/json: { schema: { $ref: "#/components/schemas/SafeguardsView" } } } }
+        "400": { description: Invalid settings, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+  /safeguards/kill-switch:
+    get:
+      summary: Kill switch state (persisted; survives restarts)
+      operationId: getKillSwitch
+      responses:
+        "200": { description: State, content: { application/json: { schema: { $ref: "#/components/schemas/KillSwitch" } } } }
+    post:
+      summary: Engage or release the global kill switch. Engaged blocks every new entry; exits keep working.
+      operationId: setKillSwitch
+      security: [{ bearerToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [engaged]
+              properties:
+                engaged: { type: boolean }
+                reason: { type: string, maxLength: 200 }
+                flatten: { type: boolean, description: "Also cancel open orders and close every position (default: settings.flatten_on_kill)" }
+                source: { type: string, enum: [dashboard, cli, api] }
+      responses:
+        "200": { description: New state, content: { application/json: { schema: { $ref: "#/components/schemas/KillSwitch" } } } }
+        "400": { description: Invalid body, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "502":
+          description: The switch was stored but flattening failed
+          content: { application/json: { schema: { type: object, properties: { error: { type: string }, kill_switch: { $ref: "#/components/schemas/KillSwitch" } } } } }
+  /safeguards/reconcile:
+    post:
+      summary: Compare the local book with the active broker now (two consecutive mismatches halt new entries and alert)
+      operationId: reconcileNow
+      security: [{ bearerToken: [] }]
+      responses:
+        "200": { description: Reconciliation state, content: { application/json: { schema: { $ref: "#/components/schemas/ReconcileState" } } } }
+        "401": { description: Missing or invalid token }
+        "502": { description: Broker could not be read, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /safeguards/reconcile/clear:
+    post:
+      summary: Clear a reconciliation halt (refused while the book still does not match)
+      operationId: clearReconcileHalt
+      security: [{ bearerToken: [] }]
+      responses:
+        "200": { description: Reconciliation state, content: { application/json: { schema: { $ref: "#/components/schemas/ReconcileState" } } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: Cannot clear yet, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /safeguards/readiness:
+    get:
+      summary: Live-trading readiness checklist (informational; live trading stays locked)
+      operationId: getLiveReadiness
+      responses:
+        "200": { description: Checklist, content: { application/json: { schema: { $ref: "#/components/schemas/Readiness" } } } }

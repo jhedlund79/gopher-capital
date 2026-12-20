@@ -1,4 +1,4 @@
-import { BellRing, Database, Download, Loader2, Lock, Plus, RotateCcw, Save, X } from 'lucide-react'
+import { BellRing, Database, Download, Loader2, Plus, RotateCcw, Save, X } from 'lucide-react'
 import { friendlyError } from '@/components/LoadState'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 
@@ -6,6 +6,8 @@ import { ApiTokenField } from '@/components/ApiTokenField'
 import { ScreenerCard } from '@/components/ScreenerCard'
 import { RiskProfilesCard } from '@/components/RiskProfiles'
 import { MarketFiltersCard } from '@/components/MarketFiltersCard'
+import { LiveReadinessCard } from '@/components/LiveReadinessCard'
+import { SafeguardsCard } from '@/components/SafeguardsCard'
 import { StrategySettings } from '@/components/StrategySettings'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -423,16 +425,8 @@ export function SettingsPage() {
       </div>
       <StrategySettings key={strategyRev} token={token} onSaved={() => setProfileRev((x) => x + 1)} />
       <AlertsCard view={view} token={token} onSaved={setView} />
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2"><Lock className="size-4" /> Live trading</CardTitle>
-          <CardDescription>
-            Mode <span className="font-mono">{view.trading_mode}</span>. Live trading is {view.live_trading_enabled ? 'ENABLED' : 'disabled'} and cannot be turned on from the
-            dashboard, by the AI, by a settings change or by a restart. Real-money trading is a separate future phase that is only built on your explicit
-            authorization.
-          </CardDescription>
-        </CardHeader>
-      </Card>
+      <SafeguardsCard token={token} />
+      <LiveReadinessCard tradingMode={view.trading_mode} liveEnabled={view.live_trading_enabled} />
     </div>
   )
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/alerts"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/api"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/backtest"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/alpacapaper"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/events"
@@ -23,6 +24,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market/alpaca"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/reports"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/safeguards"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/scanner"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/screener"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/settings"
@@ -64,6 +66,9 @@ type App struct {
 	bus      *events.Bus   // live dashboard events (live.go)
 	liveKick chan struct{} // wakes livePump
 	shadow   *shadowRunner // shadow model reviews for the AI leaderboard (shadow.go)
+
+	paper  *alpacapaper.Client // nil unless the Alpaca paper broker is active (safeguards.go)
+	guards *safeguards.Manager // kill switch, reconciliation, pre-trade checks (safeguards.go)
 }
 
 // New opens the database (running migrations) and builds the HTTP server.
@@ -103,6 +108,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, err
 	}
 	a.buildAlerts()
+	if err := a.buildSafeguards(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
 	a.buildBacktest()
 	a.buildReports()
 	a.scanner = scanner.New(a.market, db.Strategies(), a.strats.Enabled, scanner.Config{
@@ -137,7 +146,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		APIToken:           cfg.APIToken,
 		LocalToken:         cfg.DashboardAutoToken,
 		Version:            Version,
-		TradingMode:        cfg.TradingMode,
+		TradingMode:        cfg.EffectiveTradingMode(),
 		LiveTradingEnabled: cfg.LiveTradingEnabled,
 		Market:             marketOpts,
 		AI:                 &api.AIOptions{Analyzer: a.analyzer, BaseURL: cfg.OllamaBaseURL},
@@ -163,6 +172,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Events:        &api.EventsOptions{Bus: a.bus},
 		Leaderboard:   &api.LeaderboardOptions{Board: a.Leaderboard},
 		Setup:         a.setupCheck,
+		Safeguards:    &api.SafeguardsOptions{Manager: a.guards},
 	})
 	if handler, err = a.withFrontend(handler); err != nil {
 		db.Close()
@@ -234,13 +244,17 @@ func (a *App) buildAI() error {
 
 func (a *App) buildEngine(ctx context.Context) error {
 	c := a.cfg
+	newBroker, err := a.paperBrokerFactory()
+	if err != nil {
+		return err
+	}
 	e, err := simulation.NewEngine(a.db.Simulation(), a.market, simulation.Config{
 		Limits: c.RiskLimits(), Timeframe: market.Timeframe(c.MarketTimeframe),
 		StartingCapital: money.FromDollars(int64(c.SimulationStartingCapital)), DurationDays: c.SimulationDurationDays,
 		EODExitMinutes: c.SimEODExitMinutes, FallbackSpreadBps: c.SimFallbackSpreadBps,
 		Execution: sim.Config{SlippageBps: c.SimSlippageBps, CommissionCents: money.Nearest(c.SimCommission),
 			SellFeeBps: c.SimSellFeeBps, PartialFills: c.SimPartialFills, Fractional: c.SimFractionalShares},
-		Logger: a.log.With("component", "simulation"),
+		Logger: a.log.With("component", "simulation"), NewBroker: newBroker,
 	})
 	if err != nil {
 		return err
@@ -334,7 +348,7 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	a.audit(ctx, "startup", map[string]any{
 		"version": Version, "addr": ln.Addr().String(), "env": a.cfg.Env,
-		"trading_mode": a.cfg.TradingMode, "live_trading_enabled": a.cfg.LiveTradingEnabled,
+		"trading_mode": a.cfg.EffectiveTradingMode(), "live_trading_enabled": a.cfg.LiveTradingEnabled,
 		"api_token_configured": a.cfg.APIToken != "", "alpaca_configured": a.cfg.AlpacaConfigured(),
 		"market_feed": a.cfg.AlpacaDataFeed, "market_polling": a.poller != nil,
 	})
@@ -355,6 +369,7 @@ func (a *App) Run(ctx context.Context) error {
 	go a.marketContextLoop(ctx)
 	go a.livePump(ctx)
 	go a.shadow.Run(ctx)
+	go a.safeguardLoop(ctx)
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- a.server.Serve(ln) }()
