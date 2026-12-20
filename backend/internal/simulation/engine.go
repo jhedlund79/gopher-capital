@@ -46,7 +46,49 @@ type Config struct {
 	// earnings/news) to every entry's risk check. It can block or shrink an
 	// entry, never enlarge it, and is never consulted for exits.
 	EntryFilter EntryFilter
+	// Guard, if set, runs the final pre-trade safeguards (kill switch,
+	// broker reconciliation, buying power and settlement, price collar,
+	// stale quote, max notional) on every entry the risk engine allowed.
+	// A failed blocking check refuses the entry. Never consulted for exits.
+	Guard EntryGuard
+	// NewBroker builds the execution broker for a session's account
+	// (nil = the local simulator). The Alpaca paper broker plugs in here.
+	NewBroker BrokerFactory
 }
+
+// ExecBroker is what the engine needs from an execution broker: the
+// broker.Broker contract plus order processing and the execution model
+// used for sizing estimates.
+type ExecBroker interface {
+	broker.Broker
+	// Process works open orders (fills, status updates). Called every tick
+	// while the market is open.
+	Process(ctx context.Context) error
+	// EstimateBuy is the price a market buy would execute at now.
+	EstimateBuy(p sim.Price) money.Cents
+	// Config is the execution model in use.
+	Config() sim.Config
+}
+
+// BrokerFactory builds the execution broker for one account. c has
+// AccountID, Now and IsOpen filled in.
+type BrokerFactory func(store sim.Store, prices sim.PriceSource, c sim.Config) (ExecBroker, error)
+
+// GuardRequest is a sized entry order about to be submitted.
+type GuardRequest struct {
+	AccountID string
+	Symbol    string
+	Qty       money.Shares
+	EstPrice  money.Cents
+	EstCost   money.Cents
+	Quote     sim.Price
+	QuoteOK   bool
+	Now       time.Time
+}
+
+// EntryGuard returns pre-trade safeguard checks for a sized entry. It runs
+// with the engine locked and must not call back into the engine.
+type EntryGuard func(ctx context.Context, r GuardRequest) []risk.Check
 
 // EntryFilter returns market-context gates for a proposed entry. It runs
 // with the engine locked and must not call back into the engine.
@@ -64,7 +106,7 @@ type Engine struct {
 	mu           sync.Mutex
 	session      *Session
 	acct         string
-	b            *sim.Broker
+	b            ExecBroker
 	lastSnapshot time.Time
 }
 
@@ -114,6 +156,51 @@ func (e *Engine) SetLimits(l risk.Limits) error {
 	return nil
 }
 
+// SetGuard replaces the pre-trade safeguard guard (nil = none).
+func (e *Engine) SetGuard(g EntryGuard) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.cfg.Guard = g
+}
+
+// BrokerName names the execution broker ("simulator" when no session).
+func (e *Engine) BrokerName() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.b != nil {
+		return e.b.Name()
+	}
+	return "simulator"
+}
+
+// Book returns the active account's positions and open orders (nil, nil
+// without an active session).
+func (e *Engine) Book(ctx context.Context) ([]broker.Position, []broker.Order, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.b == nil {
+		return nil, nil, nil
+	}
+	ps, err := e.b.Positions(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	os, err := e.b.Orders(ctx, broker.OrderFilter{OpenOnly: true})
+	return ps, os, err
+}
+
+// Reconcile replays the fill history against the stored cash and
+// positions of the active session. It returns the mismatches (none when
+// there is no active session).
+func (e *Engine) Reconcile(ctx context.Context) ([]string, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.b == nil {
+		return nil, nil
+	}
+	return e.reconcile(ctx)
+}
+
 // SetEntryFilter replaces the market-context entry filter (nil = none).
 func (e *Engine) SetEntryFilter(f EntryFilter) {
 	e.mu.Lock()
@@ -146,7 +233,13 @@ func (e *Engine) isOpen(ctx context.Context) (bool, error) {
 func (e *Engine) attach(s Session, accountID string) error {
 	c := e.cfg.Execution
 	c.AccountID, c.Now, c.IsOpen = accountID, e.m.Now, e.isOpen
-	b, err := sim.New(e.store, e.pricer, c)
+	var b ExecBroker
+	var err error
+	if e.cfg.NewBroker != nil {
+		b, err = e.cfg.NewBroker(e.store, e.pricer, c)
+	} else {
+		b, err = sim.New(e.store, e.pricer, c)
+	}
 	if err != nil {
 		return err
 	}
@@ -430,6 +523,19 @@ func (e *Engine) enter(ctx context.Context, sig strategy.Signal, aiAllowed bool,
 	if !d.Allowed {
 		e.event(ctx, "entry_rejected", sig.Symbol, sig.UID, true, d.Reason, map[string]any{"checks": d.Checks})
 		return SignalOutcome{Status: "rejected_risk", Reason: d.Reason, Decision: &d}
+	}
+	if e.cfg.Guard != nil {
+		checks := e.cfg.Guard(ctx, GuardRequest{AccountID: e.acct, Symbol: sig.Symbol, Qty: d.Qty, EstPrice: d.EstPrice,
+			EstCost: d.EstCost, Quote: q, QuoteOK: usable, Now: st.Now})
+		d.Checks = append(d.Checks, checks...)
+		for _, c := range checks {
+			if c.Blocking && !c.Passed {
+				d.Allowed, d.Reason = false, "safeguard "+c.Name+": "+c.Detail
+				e.event(ctx, "entry_rejected", sig.Symbol, sig.UID, true, d.Reason, map[string]any{"checks": d.Checks})
+				d.Qty, d.EstCost, d.PlannedRisk = 0, 0, 0
+				return SignalOutcome{Status: "rejected_risk", Reason: d.Reason, Decision: &d}
+			}
+		}
 	}
 	o, err := e.b.SubmitOrder(ctx, broker.OrderRequest{
 		ClientOrderID: "entry|" + sig.UID, Symbol: sig.Symbol, Side: broker.Buy, Type: broker.Market, Qty: d.Qty,

@@ -381,6 +381,36 @@ func (b *Broker) fill(ctx context.Context, tx Tx, o *broker.Order, p Price, now 
 		px, base = b.sellPrice(p, *o), sellBase(p, *o)
 		fee += money.Max(money.MulBpsUp(money.ValueDown(px, qty), b.cfg.SellFeeBps), 1)
 	}
+	return ApplyFill(ctx, tx, o, Execution{Qty: qty, Price: px, Base: base, Fee: fee, Bid: p.Bid, Ask: p.Ask, Source: p.Source, At: now})
+}
+
+// Execution is one fill to book: from the simulator's own execution model
+// or reported by an outside broker (the Alpaca paper broker).
+type Execution struct {
+	Qty   money.Shares
+	Price money.Cents
+	// Base is the price before slippage (0 = same as Price).
+	Base     money.Cents
+	Fee      money.Cents
+	Bid, Ask float64
+	Source   string
+	At       time.Time
+}
+
+// ApplyFill books an execution of o in the transaction: cash, position,
+// realized P&L, the closed trade when a position goes flat, the fill row
+// and the order's filled totals and status. A sell larger than the
+// position is refused (the order is marked rejected instead).
+func ApplyFill(ctx context.Context, tx Tx, o *broker.Order, x Execution) error {
+	qty, px, fee, now := x.Qty, x.Price, x.Fee, x.At
+	base := x.Base
+	if base == 0 {
+		base = px
+	}
+	acct, err := tx.Account(ctx, o.AccountID)
+	if err != nil {
+		return err
+	}
 	// Buyers pay the value rounded up to a cent; sellers receive it rounded down.
 	value := money.ValueDown(px, qty)
 	if o.Side == broker.Buy {
@@ -388,7 +418,7 @@ func (b *Broker) fill(ctx context.Context, tx Tx, o *broker.Order, p Price, now 
 	}
 	f := broker.Fill{
 		OrderID: o.ID, AccountID: o.AccountID, Symbol: o.Symbol, Side: o.Side, Qty: qty, Price: px, Fee: fee,
-		Slippage: money.ValueUp(absC(px-base), qty), Bid: p.Bid, Ask: p.Ask, PriceSource: p.Source, FilledAt: now,
+		Slippage: money.ValueUp(absC(px-base), qty), Bid: x.Bid, Ask: x.Ask, PriceSource: x.Source, FilledAt: now,
 	}
 
 	pos, havePos, err := tx.Position(ctx, o.AccountID, o.Symbol)
