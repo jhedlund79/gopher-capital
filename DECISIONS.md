@@ -34,3 +34,12 @@ Architecture decision log. Newest last. Entries marked **[DEFAULT — confirm wi
 
 ## D-010 Frontend: Vite + React + TS + Tailwind; shadcn/ui and charts later — 2026-12-20
 - Phase 1 only proves the frontend builds, tests, and talks to `/api/v1/health` through the Vite dev proxy (and nginx in Docker). shadcn/ui and Lightweight Charts are added in Phase 6 when pages exist.
+
+## D-011 Docker database lives in a named volume — 2026-12-20
+- The backend container runs as a non-root user; a `./data` bind mount is root-owned on Linux and failed to open. The `microtrader-data` named volume works on every OS. Native runs keep using `./data/`, so Docker and native runs have separate databases.
+
+## D-012 pnpm installed directly, not via Corepack — 2026-12-20
+- Node 25+ no longer bundles Corepack, so the frontend Dockerfile runs `npm install -g pnpm@<pinned>`. `package.json` still declares `packageManager` for local tooling.
+
+## D-013 Frontend linting with oxlint — 2026-12-20
+- The current Vite template ships oxlint instead of ESLint; kept as-is (fast, zero config).

@@ -4,7 +4,7 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done. Full detail per pha
 
 | # | Phase | Status | Depends on | Acceptance criteria |
 |---|---|---|---|---|
-| 1 | Foundation | 🟨 | — | App starts locally, connects to SQLite, serves `/api/v1/health`, has documented dev instructions |
+| 1 | Foundation | ✅ (awaiting review) | — | App starts locally, connects to SQLite, serves `/api/v1/health`, has documented dev instructions |
 | 2 | Market Data (Alpaca) | ⬜ | 1 | Reliably retrieves and stores market data; detects stale/incomplete data |
 | 3 | Strategy and Scanner | ⬜ | 2 | Scanner generates repeatable, testable signals without AI |
 | 4 | Local AI (Ollama) | ⬜ | 3 | Local model analyzes candidates; validated structured recommendations; no cloud inference |
@@ -22,6 +22,6 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done. Full detail per pha
 | 1.2 Go module, config, logging | ✅ |
 | 1.3 SQLite + migrations (settings, audit events, simulation sessions) | ✅ |
 | 1.4 HTTP server, `/api/v1/health`, token middleware, OpenAPI stub | ✅ |
-| 1.5 React + TS + Tailwind frontend showing health | 🟨 |
-| 1.6 Docker Compose, Makefile, README dev instructions | ⬜ |
-| 1.7 Tests green (Go + Vitest), end-to-end local verification | ⬜ |
+| 1.5 React + TS + Tailwind frontend showing health | ✅ |
+| 1.6 Docker Compose, Makefile, README dev instructions | ✅ |
+| 1.7 Tests green (Go + Vitest), end-to-end local verification | ✅ |
