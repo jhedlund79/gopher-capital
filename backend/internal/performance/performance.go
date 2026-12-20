@@ -58,42 +58,42 @@ type Group struct {
 
 // Stats is the full set of statistics.
 type Stats struct {
-	StartingCapital  money.Cents   `json:"starting_capital_cents"`
-	CurrentEquity    money.Cents   `json:"current_equity_cents"`
-	NetPnL           money.Cents   `json:"net_pnl_cents"`
-	ReturnPct        float64       `json:"return_pct"`
-	Realized         money.Cents   `json:"realized_pnl_cents"`
-	Unrealized       money.Cents   `json:"unrealized_pnl_cents"`
-	Trades           int           `json:"trades"`
-	Wins             int           `json:"wins"`
-	Losses           int           `json:"losses"`
-	WinRate          float64       `json:"win_rate"` // 0..1
-	AvgWin           money.Cents   `json:"avg_win_cents"`
-	AvgLoss          money.Cents   `json:"avg_loss_cents"` // negative
-	Expectancy       money.Cents   `json:"expectancy_cents"`
-	ProfitFactor     float64       `json:"profit_factor"` // 0 when there are no losses
-	PayoffRatio      float64       `json:"payoff_ratio"`  // avg win / |avg loss|
-	BestTrade        *broker.Trade `json:"best_trade,omitempty"`
-	WorstTrade       *broker.Trade `json:"worst_trade,omitempty"`
-	MaxDrawdown      money.Cents   `json:"max_drawdown_cents"`
-	MaxDrawdownPct   float64       `json:"max_drawdown_pct"`
-	CurrentDrawdown  money.Cents   `json:"current_drawdown_cents"`
-	Fees             money.Cents   `json:"fees_cents"`
-	Slippage         money.Cents   `json:"slippage_cents"`
-	AvgHoldMinutes   float64       `json:"avg_hold_minutes"`
-	MaxWinStreak     int           `json:"max_win_streak"`
-	MaxLossStreak    int           `json:"max_loss_streak"`
-	TradingDays      int           `json:"trading_days"`
-	PositiveDays     int           `json:"positive_days"`
-	NegativeDays     int           `json:"negative_days"`
-	DailySharpe      float64       `json:"daily_sharpe"` // annualised, 0 with <2 days; indicative only
-	Days             []Day         `json:"days"`
-	BySymbol         []Group       `json:"by_symbol"`
-	ByExitReason     []Group       `json:"by_exit_reason"`
-	ByHour           []Group       `json:"by_entry_hour"` // New York hour the position was opened
-	Equity           []EquityPoint `json:"equity"`
-	Drawdown         []EquityPoint `json:"drawdown"` // equity minus running peak (≤ 0)
-	GeneratedAt      time.Time     `json:"generated_at"`
+	StartingCapital money.Cents   `json:"starting_capital_cents"`
+	CurrentEquity   money.Cents   `json:"current_equity_cents"`
+	NetPnL          money.Cents   `json:"net_pnl_cents"`
+	ReturnPct       float64       `json:"return_pct"`
+	Realized        money.Cents   `json:"realized_pnl_cents"`
+	Unrealized      money.Cents   `json:"unrealized_pnl_cents"`
+	Trades          int           `json:"trades"`
+	Wins            int           `json:"wins"`
+	Losses          int           `json:"losses"`
+	WinRate         float64       `json:"win_rate"` // 0..1
+	AvgWin          money.Cents   `json:"avg_win_cents"`
+	AvgLoss         money.Cents   `json:"avg_loss_cents"` // negative
+	Expectancy      money.Cents   `json:"expectancy_cents"`
+	ProfitFactor    float64       `json:"profit_factor"` // 0 when there are no losses
+	PayoffRatio     float64       `json:"payoff_ratio"`  // avg win / |avg loss|
+	BestTrade       *broker.Trade `json:"best_trade,omitempty"`
+	WorstTrade      *broker.Trade `json:"worst_trade,omitempty"`
+	MaxDrawdown     money.Cents   `json:"max_drawdown_cents"`
+	MaxDrawdownPct  float64       `json:"max_drawdown_pct"`
+	CurrentDrawdown money.Cents   `json:"current_drawdown_cents"`
+	Fees            money.Cents   `json:"fees_cents"`
+	Slippage        money.Cents   `json:"slippage_cents"`
+	AvgHoldMinutes  float64       `json:"avg_hold_minutes"`
+	MaxWinStreak    int           `json:"max_win_streak"`
+	MaxLossStreak   int           `json:"max_loss_streak"`
+	TradingDays     int           `json:"trading_days"`
+	PositiveDays    int           `json:"positive_days"`
+	NegativeDays    int           `json:"negative_days"`
+	DailySharpe     float64       `json:"daily_sharpe"` // annualised, 0 with <2 days; indicative only
+	Days            []Day         `json:"days"`
+	BySymbol        []Group       `json:"by_symbol"`
+	ByExitReason    []Group       `json:"by_exit_reason"`
+	ByHour          []Group       `json:"by_entry_hour"` // New York hour the position was opened
+	Equity          []EquityPoint `json:"equity"`
+	Drawdown        []EquityPoint `json:"drawdown"` // equity minus running peak (≤ 0)
+	GeneratedAt     time.Time     `json:"generated_at"`
 }
 
 var newYork = func() *time.Location {

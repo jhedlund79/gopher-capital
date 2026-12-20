@@ -88,7 +88,23 @@ func NewEngine(store Store, m Market, cfg Config) (*Engine, error) {
 }
 
 // Limits returns the configured risk limits.
-func (e *Engine) Limits() risk.Limits { return e.cfg.Limits }
+func (e *Engine) Limits() risk.Limits {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.cfg.Limits
+}
+
+// SetLimits replaces the risk limits for future decisions (dashboard
+// Settings). Open positions keep their stops and targets.
+func (e *Engine) SetLimits(l risk.Limits) error {
+	if err := l.Validate(); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.cfg.Limits = l
+	return nil
+}
 
 // ExecutionConfig returns the execution model settings (for display).
 func (e *Engine) ExecutionConfig() sim.Config {

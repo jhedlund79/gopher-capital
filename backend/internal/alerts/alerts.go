@@ -1,0 +1,190 @@
+// Package alerts sends short notifications about important events: macOS
+// notifications on the computer running the server and, if configured, a
+// push through ntfy. Every alert is also kept in memory for the dashboard
+// (which can show browser notifications) and recorded in the audit log.
+// Alerts never contain credentials or account identifiers.
+package alerts
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os/exec"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jhedlund79/microtrader-ai/backend/internal/settings"
+)
+
+// Alert is one notification.
+type Alert struct {
+	ID       int64     `json:"id"`
+	Time     time.Time `json:"time"`
+	Kind     string    `json:"kind"`
+	Title    string    `json:"title"`
+	Body     string    `json:"body"`
+	Priority string    `json:"priority"` // default | high
+	Channels []string  `json:"channels"` // where it was delivered
+}
+
+// Recorder persists alerts (audit log). Optional.
+type Recorder func(ctx context.Context, a Alert)
+
+// Notifier sends alerts.
+type Notifier struct {
+	log    *slog.Logger
+	client *http.Client
+	record Recorder
+	now    func() time.Time
+	// desktop is replaceable in tests.
+	desktop func(ctx context.Context, title, body string) error
+
+	mu     sync.Mutex
+	cfg    settings.Alerts
+	recent []Alert
+	nextID int64
+	last   map[string]time.Time // dedupe key → last sent
+}
+
+// New builds a Notifier.
+func New(cfg settings.Alerts, log *slog.Logger, record Recorder) *Notifier {
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	return &Notifier{log: log, client: &http.Client{Timeout: 10 * time.Second}, record: record, now: time.Now,
+		desktop: macNotify, cfg: cfg, last: map[string]time.Time{}, nextID: 1}
+}
+
+// Configure replaces the configuration.
+func (n *Notifier) Configure(cfg settings.Alerts) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.cfg = cfg
+}
+
+// HighPriority kinds are sent with high priority.
+var highPriority = map[string]bool{"risk_halt": true, "emergency": true, "data_stale": true, "ai_down": true, "health": true}
+
+// dedupeWindow suppresses the same alert repeating.
+const dedupeWindow = 10 * time.Minute
+
+// Send delivers an alert (best effort; failures are logged, never returned).
+func (n *Notifier) Send(ctx context.Context, kind, title, body string) {
+	n.mu.Lock()
+	cfg := n.cfg
+	now := n.now()
+	key := kind + "|" + title + "|" + body
+	if t, ok := n.last[key]; ok && now.Sub(t) < dedupeWindow {
+		n.mu.Unlock()
+		return
+	}
+	n.last[key] = now
+	for k, t := range n.last { // bounded memory
+		if now.Sub(t) > time.Hour {
+			delete(n.last, k)
+		}
+	}
+	a := Alert{ID: n.nextID, Time: now.UTC(), Kind: kind, Title: clip(title, 120), Body: clip(body, 500), Priority: "default", Channels: []string{"dashboard"}}
+	n.nextID++
+	if highPriority[kind] {
+		a.Priority = "high"
+	}
+	wanted := len(cfg.Events) == 0 || slices.Contains(cfg.Events, kind)
+	n.mu.Unlock()
+
+	if wanted && cfg.Desktop && n.desktop != nil {
+		if err := n.desktop(ctx, "MicroTrader: "+a.Title, a.Body); err != nil {
+			n.log.Debug("desktop alert failed", "err", err)
+		} else {
+			a.Channels = append(a.Channels, "desktop")
+		}
+	}
+	if wanted && cfg.NtfyTopic != "" && cfg.NtfyServer != "" {
+		if err := n.ntfy(ctx, cfg, a); err != nil {
+			n.log.Warn("ntfy alert failed", "err", err)
+		} else {
+			a.Channels = append(a.Channels, "ntfy")
+		}
+	}
+	n.mu.Lock()
+	n.recent = append(n.recent, a)
+	if len(n.recent) > 200 {
+		n.recent = n.recent[len(n.recent)-200:]
+	}
+	n.mu.Unlock()
+	if n.record != nil {
+		n.record(context.WithoutCancel(ctx), a)
+	}
+	n.log.Info("alert", "kind", kind, "title", a.Title, "channels", a.Channels)
+}
+
+// Since returns alerts with id > after (oldest first).
+func (n *Notifier) Since(after int64) []Alert {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	out := []Alert{}
+	for _, a := range n.recent {
+		if a.ID > after {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func (n *Notifier) ntfy(ctx context.Context, cfg settings.Alerts, a Alert) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.NtfyServer+"/"+cfg.NtfyTopic, strings.NewReader(a.Body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Title", headerSafe("MicroTrader: "+a.Title))
+	req.Header.Set("Tags", "chart_with_upwards_trend")
+	if a.Priority == "high" {
+		req.Header.Set("Priority", "high")
+	}
+	resp, err := n.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("ntfy: HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// macNotify shows a notification with osascript. Title and body are passed
+// as arguments (never interpolated into the script).
+func macNotify(ctx context.Context, title, body string) error {
+	if runtime.GOOS != "darwin" {
+		return fmt.Errorf("desktop notifications need macOS")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, "osascript",
+		"-e", "on run argv",
+		"-e", "display notification (item 2 of argv) with title (item 1 of argv)",
+		"-e", "end run", title, body).Run()
+}
+
+func clip(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= n {
+		return s
+	}
+	return s[:n-1] + "…"
+}
+
+func headerSafe(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r > 0x7e {
+			return ' '
+		}
+		return r
+	}, s)
+}

@@ -76,6 +76,16 @@ type Config struct {
 	SimPartialFills      bool
 	SimFallbackSpreadBps float64
 	SimEODExitMinutes    int
+
+	// Alerts (dashboard Settings can override these).
+	AlertsDesktop    bool   // macOS notifications on this computer
+	AlertsNtfyServer string // e.g. https://ntfy.sh (opt-in)
+	AlertsNtfyTopic  string
+
+	// BackupDir receives a nightly copy of the database ("" disables).
+	BackupDir string
+	// BackupKeep is how many nightly backups to keep.
+	BackupKeep int
 }
 
 // RiskLimits converts the configured limits to risk.Limits.
@@ -222,6 +232,11 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		SimPartialFills:           atob("SIM_PARTIAL_FILLS", "true"),
 		SimFallbackSpreadBps:      atof("SIM_FALLBACK_SPREAD_BPS", "20"),
 		SimEODExitMinutes:         atoi("SIM_EOD_EXIT_MINUTES", "10"),
+		AlertsDesktop:             atob("ALERTS_DESKTOP", "true"),
+		AlertsNtfyServer:          strings.TrimRight(get("ALERTS_NTFY_SERVER", "https://ntfy.sh"), "/"),
+		AlertsNtfyTopic:           get("ALERTS_NTFY_TOPIC", ""),
+		BackupDir:                 get("BACKUP_DIR", "./data/backups"),
+		BackupKeep:                atoi("BACKUP_KEEP", "14"),
 	}
 
 	// Without a model, AI is off by default; with one, it gates entries.
@@ -326,6 +341,9 @@ func (c Config) validate() []error {
 	}
 	if c.SimEODExitMinutes < 1 || c.SimEODExitMinutes > 120 {
 		errs = append(errs, errors.New("SIM_EOD_EXIT_MINUTES must be between 1 and 120"))
+	}
+	if c.BackupKeep < 1 || c.BackupKeep > 365 {
+		errs = append(errs, errors.New("BACKUP_KEEP must be between 1 and 365"))
 	}
 	if c.MarketSyncInterval < 15 {
 		errs = append(errs, errors.New("MARKET_SYNC_INTERVAL_SECONDS must be at least 15"))

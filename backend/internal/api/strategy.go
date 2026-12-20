@@ -130,7 +130,7 @@ func (s *server) lastScan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) runScan(w http.ResponseWriter, r *http.Request) {
-	res := s.o.Strategy.Scanner.Run(r.Context(), s.o.Strategy.Symbols)
+	res := s.o.Strategy.Scanner.Run(r.Context(), s.symbols(s.o.Strategy.Symbols))
 	if s.o.Auditor != nil {
 		details, _ := json.Marshal(map[string]any{"live": res.Live, "session": res.SessionDate, "error": res.Error})
 		s.o.Auditor.Record(r.Context(), "scanner", "manual_run", string(details))
