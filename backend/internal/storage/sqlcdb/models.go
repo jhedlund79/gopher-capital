@@ -62,6 +62,22 @@ type AuditEvent struct {
 	Details    string
 }
 
+type BacktestRun struct {
+	ID          string
+	Name        string
+	CreatedAt   string
+	FromDate    string
+	ToDate      string
+	Symbols     string
+	StrategyID  string
+	ParamsHash  string
+	Fingerprint string
+	NetPnlCents int64
+	Trades      int64
+	Summary     string
+	Result      string
+}
+
 type DailyRiskState struct {
 	AccountID        string
 	Date             string

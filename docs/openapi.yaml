@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MicroTrader AI API
-  version: 0.5.0
+  version: 0.6.0
   description: |
     Local-only API for the MicroTrader AI simulation. Binds to 127.0.0.1 by default.
     State-changing requests (POST, PUT, PATCH, DELETE) require `Authorization: Bearer <API_TOKEN>`;
@@ -326,6 +326,86 @@ components:
         reason: { type: string }
         signal_uid: { type: string }
         created_at: { type: string, format: date-time }
+    BacktestRequest:
+      type: object
+      required: [symbols, from, to]
+      properties:
+        name: { type: string, maxLength: 100 }
+        symbols: { type: array, maxItems: 20, items: { type: string, example: SPY } }
+        from: { type: string, format: date, description: First exchange date (inclusive) }
+        to: { type: string, format: date, description: Last exchange date (inclusive); range at most ~13 months }
+        fetch: { type: boolean, description: Download the calendar and bars from Alpaca first (read-only; needs keys) }
+    BacktestMetrics:
+      type: object
+      description: Money fields are integer cents.
+      properties:
+        starting_capital_cents: { type: integer }
+        final_equity_cents: { type: integer }
+        net_pnl_cents: { type: integer }
+        return_pct: { type: number }
+        trades: { type: integer }
+        wins: { type: integer }
+        losses: { type: integer }
+        win_rate: { type: number, description: 0..1 }
+        avg_win_cents: { type: integer }
+        avg_loss_cents: { type: integer }
+        profit_factor: { type: number, description: Gross wins / gross losses (0 when there are no losses) }
+        expectancy_cents: { type: integer }
+        max_drawdown_cents: { type: integer }
+        max_drawdown_pct: { type: number }
+        fees_cents: { type: integer }
+        signals: { type: integer, description: Entry signals from the strategy }
+        entries_rejected: { type: integer }
+        rejection_reasons: { type: object, additionalProperties: { type: integer } }
+        exit_reasons: { type: object, additionalProperties: { type: integer } }
+        pnl_by_symbol_cents: { type: object, additionalProperties: { type: integer } }
+        sessions: { type: integer }
+        halted_days: { type: integer }
+    BacktestSummary:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        created_at: { type: string, format: date-time }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        symbols: { type: array, items: { type: string } }
+        params_hash: { type: string }
+        metrics: { $ref: "#/components/schemas/BacktestMetrics" }
+    BacktestJob:
+      type: object
+      properties:
+        id: { type: string }
+        status: { type: string, enum: [preparing, running, done, failed] }
+        request: { $ref: "#/components/schemas/BacktestRequest" }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        sessions_done: { type: integer }
+        sessions_total: { type: integer }
+        error: { type: string }
+        summary: { $ref: "#/components/schemas/BacktestSummary" }
+    BacktestResult:
+      type: object
+      description: Complete, reproducible run record. The same data, parameters and assumptions give the same fingerprint and metrics.
+      properties:
+        id: { type: string }
+        name: { type: string }
+        created_at: { type: string, format: date-time }
+        request: { $ref: "#/components/schemas/BacktestRequest" }
+        timeframe: { type: string }
+        feed: { type: string }
+        strategy_id: { type: string }
+        strategy_version: { type: integer }
+        params_hash: { type: string }
+        params: { type: object }
+        limits: { type: object }
+        assumptions: { type: object, additionalProperties: true }
+        metrics: { $ref: "#/components/schemas/BacktestMetrics" }
+        trades: { type: array, items: { $ref: "#/components/schemas/Trade" } }
+        equity: { type: array, items: { type: object, properties: { time: { type: string, format: date-time }, equity_cents: { type: integer } } } }
+        warnings: { type: array, items: { type: string } }
+        duration_ms: { type: integer }
+        fingerprint: { type: string }
     Trade:
       type: object
       properties:
@@ -619,3 +699,40 @@ paths:
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 100 } }
       responses:
         "200": { description: Events, content: { application/json: { schema: { type: object, properties: { events: { type: array, items: { $ref: "#/components/schemas/RiskEvent" } } } } } } }
+  /backtests:
+    get:
+      summary: Saved backtest runs (newest first) and the current or last job
+      operationId: listBacktests
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 50 } }
+      responses:
+        "200":
+          description: Runs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  current: { allOf: [{ $ref: "#/components/schemas/BacktestJob" }], nullable: true }
+                  runs: { type: array, items: { $ref: "#/components/schemas/BacktestSummary" } }
+                  default_symbols: { type: array, items: { type: string } }
+                  can_fetch: { type: boolean }
+    post:
+      summary: Start a backtest in the background (one at a time). AI is not replayed.
+      operationId: startBacktest
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BacktestRequest" } } } }
+      responses:
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/BacktestJob" } } } }
+        "400": { description: Invalid request, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: A backtest is already running, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /backtests/{id}:
+    get:
+      summary: Full result of a saved backtest run
+      operationId: getBacktest
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Result, content: { application/json: { schema: { $ref: "#/components/schemas/BacktestResult" } } } }
+        "404": { description: Unknown run, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }

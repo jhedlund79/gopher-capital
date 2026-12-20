@@ -13,6 +13,7 @@ import (
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/api"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/backtest"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
@@ -39,6 +40,10 @@ type App struct {
 	scanner  *scanner.Scanner
 	poller   *market.Poller // nil unless MARKET_SYNC_ENABLED and Alpaca keys are set
 	engine   *simulation.Engine
+
+	backtests *backtest.Manager
+	btCtx     context.Context
+	btCancel  context.CancelFunc
 }
 
 // New opens the database (running migrations) and builds the HTTP server.
@@ -67,6 +72,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		db.Close()
 		return nil, err
 	}
+	a.buildBacktest()
 	a.scanner = scanner.New(a.market, db.Strategies(), a.strats.Current, scanner.Config{
 		Timeframe: market.Timeframe(cfg.MarketTimeframe), Logger: log.With("component", "scanner"),
 		OnNewSignal: a.onSignal,
@@ -101,6 +107,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Market:             marketOpts,
 		AI:                 &api.AIOptions{Analyzer: a.analyzer, BaseURL: cfg.OllamaBaseURL},
 		Simulation:         &api.SimulationOptions{Engine: a.engine},
+		Backtest: &api.BacktestOptions{Manager: a.backtests, DefaultSymbols: cfg.MarketSymbols,
+			CanFetch: cfg.AlpacaConfigured()},
 		Strategy: &api.StrategyOptions{
 			Strategies: a.strats, Signals: db.Strategies(), Scanner: a.scanner, Symbols: cfg.MarketSymbols,
 		},
@@ -278,6 +286,8 @@ func (a *App) Run(ctx context.Context) error {
 
 	select {
 	case err := <-errCh:
+		a.btCancel()
+		a.backtests.Wait()
 		if !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("http server: %w", err)
 		}
@@ -286,6 +296,8 @@ func (a *App) Run(ctx context.Context) error {
 	}
 
 	a.log.Info("shutting down")
+	a.btCancel()
+	a.backtests.Wait()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := a.server.Shutdown(shutdownCtx); err != nil {

@@ -149,7 +149,7 @@ func TestLoadEnvFileAliasesAndEmptyEnv(t *testing.T) {
 	if err := os.Mkdir(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Chdir(sub) // .env is one level up
+	t.Chdir(sub)                      // .env is one level up
 	t.Setenv("ALPACA_SECRET_KEY", "") // empty shell variable must not hide the file
 	c, err := Load(".env")
 	if err != nil {

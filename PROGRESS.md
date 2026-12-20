@@ -3,6 +3,8 @@
 _Last updated: 2026-12-20_
 
 ## Current phase
+Phase 7 — Backtesting: **backend done** (engine, metrics, storage, API, `make backtest`); dashboard Backtesting page in progress.
+Phase 6 — Dashboard: complete (2026-12-20).
 Phase 5 — Risk and Simulation Engine: **complete in code** (2026-12-20); a real forward run needs market data on Jason's Mac (Phase 8).
 Phase 4 — Local AI: complete; `make ai-check` passed on Jason's iMac 2026-12-20 with `qwen3.8:27b` (19 GB, 3/3 valid, ~4.3 s warm, ~25 s cold, fully on GPU). Next: Phase 5 (risk + simulation engine).
 Phase 3 — Strategy and Scanner: complete (2026-12-20).
@@ -72,8 +74,16 @@ Done:
 - 6.5 Risk & controls: start / pause / resume / emergency stop (confirm dialog) / end session; API token kept in sessionStorage only; limits and execution model tables.
 - 6.6 Tests: Vitest 14/14 (App routing, trading components); Playwright smoke 3/3 against a mocked API (`pnpm e2e`); `SCREENS=dir pnpm e2e e2e/screens.spec.ts` captures screenshots. Screenshots in project files phase6/.
 
+## Phase 7 progress
+Done:
+- 7.1 `internal/backtest`: replay market (only completed bars visible; quote = last close ± half of a 10 bps spread, unusable if the last bar is >2 bars old), same scanner + engine + sim broker on a scratch SQLite (`storage.OpenScratch`) with a simulated clock (each bar end + 1 s). AI not replayed. Deterministic: fingerprint = hash of request, params, limits, execution and every bar.
+- 7.2 Metrics: net P&L, return %, wins/losses, win rate, avg win/loss, profit factor, expectancy, max drawdown (cents + %), fees, entry signals, risk rejections by reason, exits by reason, P&L by symbol, halted days; equity curve from 30-min snapshots.
+- 7.3 Migration 000006 `backtest_runs` (summary + full result JSON); `backtest.Manager` (one background run at a time, progress, optional history download via Alpaca read-only); API GET/POST /api/v1/backtests, GET /api/v1/backtests/{id} (POST needs token, audited); OpenAPI v0.6.0.
+- 7.4 `cmd/backtest` + `make backtest FROM= TO= SYMBOLS= FETCH=1`; `make dev` runs backend + frontend together.
+- Tests: backtest determinism/validation/no-lookahead, storage, API end-to-end. `go test ./...` all pass.
+
 ## In progress
-Phase 6 polish items left: per-page empty states with real data on Jason's Mac. Next: Phase 7 (backtesting).
+7.5 Dashboard Backtesting page (form, progress, runs list, equity curve, metrics, trades).
 
 ## Remaining
 Phase 1: only Jason's confirmation of defaults D-001…D-005 and merging the branch into main when Jason is ready.
@@ -100,4 +110,4 @@ CLAUDE.md, PROJECT.md, ROADMAP.md, PROGRESS.md, DECISIONS.md, NEXT_SESSION.md, R
 - Docker Compose: both images build, backend container healthy, dashboard on 127.0.0.1:3000, `/api` proxied through nginx, token guard works.
 
 ## Exact next task
-Phase 4.1: `internal/ai`: Provider interface (Analyze(ctx, prompt) → raw text + model metadata), Ollama client (POST /api/chat with `format` JSON schema, stream=false, timeout), strict validation of the Recommendation JSON (symbol, action BUY/SELL/HOLD/NO_ACTION, confidence 0..1, reasoning, risk_flags, suggested_holding_period); fail safe on any error. Tests with a fake Ollama server.
+7.5 Dashboard Backtesting page, then Phase 7 docs (D-027 backtest assumptions) and push.

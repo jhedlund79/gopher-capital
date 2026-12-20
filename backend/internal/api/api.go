@@ -37,6 +37,7 @@ type Options struct {
 	Strategy           *StrategyOptions
 	AI                 *AIOptions
 	Simulation         *SimulationOptions
+	Backtest           *BacktestOptions
 }
 
 // NewHandler returns the root HTTP handler.
@@ -55,6 +56,7 @@ func NewHandler(o Options) http.Handler {
 	s.registerStrategy(mux)
 	s.registerAI(mux)
 	s.registerSimulation(mux)
+	s.registerBacktest(mux)
 	// Unknown /api/v1 routes return JSON 404s rather than the default text.
 	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")

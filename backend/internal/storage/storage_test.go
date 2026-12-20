@@ -2,8 +2,11 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func openTemp(t *testing.T) *DB {
@@ -74,5 +77,34 @@ func TestOnlyOneRunningSimulation(t *testing.T) {
 	}
 	if _, err := db.Exec(ins, "b"); err == nil {
 		t.Fatal("expected second running session to be rejected")
+	}
+}
+
+func TestBacktestStore(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "bt.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	bs := db.Backtests()
+	for i, id := range []string{"bt_1", "bt_2"} {
+		err := bs.Save(ctx, BacktestRecord{ID: id, CreatedAt: time.Date(2026, 12, 1+i, 0, 0, 0, 0, time.UTC), From: "2026-11-01",
+			To: "2026-11-30", Symbols: []string{"AAPL"}, StrategyID: "momentum", Summary: json.RawMessage(`{"id":"` + id + `"}`),
+			Result: json.RawMessage(`{"id":"` + id + `","trades":[]}`)})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := bs.List(ctx, 10)
+	if err != nil || len(list) != 2 || string(list[0]) != `{"id":"bt_2"}` {
+		t.Fatalf("list = %s, %v", list, err)
+	}
+	got, err := bs.Get(ctx, "bt_1")
+	if err != nil || string(got) != `{"id":"bt_1","trades":[]}` {
+		t.Fatalf("get = %s, %v", got, err)
+	}
+	if _, err := bs.Get(ctx, "nope"); !errors.Is(err, ErrBacktestNotFound) {
+		t.Fatalf("want not found, got %v", err)
 	}
 }

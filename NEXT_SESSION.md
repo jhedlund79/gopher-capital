@@ -1,8 +1,8 @@
 # NEXT_SESSION
 
-**Phase:** 7 — Backtesting (starting). Phases 1–6 complete; branch `claude/project-thread-u7m99b` pushed, no PR (ask before PRs/merges to main, real-money trading, or deleting data).
-**Next exact task:** 7.1 — `internal/backtest`: replay stored (or fetched) historical 5-minute bars through the same strategy, risk engine and simulated broker with a simulated clock and bar-derived quotes (ask = close + half assumed spread); no AI by default (option to replay recorded analyses). Deterministic, reproducible (record params hash, data range, execution assumptions).
-**Then:** 7.2 metrics (net P&L, win rate, profit factor, max drawdown, expectancy, exposure, per-exit-reason breakdown) → 7.3 tables backtest_runs/backtest_trades + API POST /backtest (token) and GET /backtest/{id} → 7.4 `make backtest` CLI → 7.5 dashboard Backtesting page with equity curve and trades → push.
+**Phase:** 7 — Backtesting. Backend done (internal/backtest, storage backtest_runs, API /api/v1/backtests, `make backtest`). Phases 1–6 complete; branch `claude/project-thread-u7m99b` pushed, no PR (ask before PRs/merges to main, real-money trading, or deleting data).
+**Next exact task:** 7.5 — frontend Backtesting page (route /backtest): form (symbols, from/to, "Download missing history" when can_fetch), job progress polling GET /backtests `current`, runs table, selected run: KPI metrics, equity curve, trades table, assumptions + warnings. Add mock to e2e/mockApi.ts, Vitest + screenshot check.
+**Then:** D-027 (backtest assumptions) in DECISIONS.md, ROADMAP Phase 7 ✅, push. Then Phase 8 prep.
 **Waiting on Jason:** nothing for Phases 6–7. Both real checks passed on his iMac 2026-12-20 (Alpaca market data; Ollama `qwen3.8:27b`, AI_MODE=gate). Phase 8 (30-day run) will need him to keep the server running on his Mac.
 **Standing goals:** monochrome shadcn/ui UI (D-019). Long-term real-money autonomy (D-018) is NOT to be built; the Broker interface must let a paper/live broker slot in later behind the risk engine.
 **Watch out for:**

@@ -275,3 +275,52 @@ func (s *Service) SessionReport(ctx context.Context, symbol string, tf Timeframe
 	rep, err := ValidateSeries(symbol, tf, sess, bars, now, s.cfg.Validation)
 	return rep, bars, err
 }
+
+// BackfillBars fetches and stores complete, valid bars for [from, to) for
+// each symbol (used to prepare backtests). Existing bars are upserted.
+func (s *Service) BackfillBars(ctx context.Context, symbols []string, tf Timeframe, from, to time.Time) []SymbolResult {
+	now := s.cfg.Now()
+	if to.After(now) {
+		to = now
+	}
+	out := make([]SymbolResult, 0, len(symbols))
+	for _, sym := range symbols {
+		r := SymbolResult{Symbol: sym}
+		err := func() error {
+			if err := s.s.EnsureSymbol(ctx, sym); err != nil {
+				return err
+			}
+			got, err := s.p.Bars(ctx, BarsRequest{Symbols: []string{sym}, Timeframe: tf, Start: from, End: to, Feed: s.cfg.Feed})
+			if err != nil {
+				return err
+			}
+			bars := got[sym]
+			r.Fetched = len(bars)
+			keep := bars[:0]
+			for _, b := range bars {
+				if !IsComplete(b, now) {
+					r.Skipped++
+					continue
+				}
+				if iss := ValidateBar(b); len(iss) > 0 {
+					r.Invalid = append(r.Invalid, iss...)
+					continue
+				}
+				keep = append(keep, b)
+			}
+			r.Stored = len(keep)
+			return s.s.SaveBars(ctx, keep, now)
+		}()
+		if err != nil {
+			r.Error = err.Error()
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// StoredCalendar loads the stored calendar for [from, to] without calling
+// the provider.
+func (s *Service) StoredCalendar(ctx context.Context, from, to time.Time) (*Calendar, error) {
+	return s.s.LoadCalendar(ctx, ExchangeDate(from), ExchangeDate(to))
+}
