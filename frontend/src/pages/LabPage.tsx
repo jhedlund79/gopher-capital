@@ -108,12 +108,12 @@ function DataCard({ plan, planError, gates, oosPct }: { plan: LabPlan | null; pl
             <div className="grid grid-cols-2 gap-3">
               <div className="rounded-lg border p-3">
                 <div className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">In sample</div>
-                <div className="font-medium tabular-nums">{plan.in_from} → {plan.in_to}</div>
+                <div className="text-sm font-medium tabular-nums">{plan.in_from} → {plan.in_to}</div>
                 <div className="text-muted-foreground text-xs">{plan.in_sessions} sessions · the AI sees these results</div>
               </div>
               <div className="bg-muted/60 rounded-lg border p-3">
                 <div className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">Out of sample</div>
-                <div className="font-medium tabular-nums">{plan.out_from} → {plan.out_to}</div>
+                <div className="text-sm font-medium tabular-nums">{plan.out_from} → {plan.out_to}</div>
                 <div className="text-muted-foreground text-xs">{plan.out_sessions} sessions · the last {oosPct}%, the real test</div>
               </div>
             </div>
@@ -179,8 +179,8 @@ function StrategiesTable({ rs, selected, onSelect }: { rs: RuleStrategy[]; selec
           <TableHead className="text-right">Score</TableHead>
           <TableHead className="text-right">In sample</TableHead>
           <TableHead className="text-right">Out of sample</TableHead>
-          <TableHead className="hidden text-right lg:table-cell">OOS trades</TableHead>
-          <TableHead className="hidden text-right lg:table-cell">OOS PF</TableHead>
+          <TableHead className="hidden text-right 2xl:table-cell">OOS trades</TableHead>
+          <TableHead className="hidden text-right 2xl:table-cell">OOS PF</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -197,8 +197,8 @@ function StrategiesTable({ rs, selected, onSelect }: { rs: RuleStrategy[]; selec
               <TableCell className="text-right font-semibold tabular-nums">{r.score === null ? '—' : r.score.toFixed(1)}</TableCell>
               <TableCell className="text-right tabular-nums">{ev ? pct(ev.in_sample.metrics.return_pct) : '—'}</TableCell>
               <TableCell className="text-right font-medium tabular-nums">{ev ? pct(ev.out_of_sample.metrics.return_pct) : '—'}</TableCell>
-              <TableCell className="hidden text-right tabular-nums lg:table-cell">{ev ? ev.out_of_sample.metrics.trades : '—'}</TableCell>
-              <TableCell className="hidden text-right tabular-nums lg:table-cell">{ev ? pf(ev.out_of_sample.metrics) : '—'}</TableCell>
+              <TableCell className="hidden text-right tabular-nums 2xl:table-cell">{ev ? ev.out_of_sample.metrics.trades : '—'}</TableCell>
+              <TableCell className="hidden text-right tabular-nums 2xl:table-cell">{ev ? pf(ev.out_of_sample.metrics) : '—'}</TableCell>
             </TableRow>
           )
         })}
@@ -657,7 +657,6 @@ export function LabPage() {
   return (
     <div className="space-y-6">
       <p className="text-muted-foreground max-w-3xl text-sm">
-        The lab lets the local model design its own strategies from the stored history, then holds them to an out-of-sample test.
         Strategies are data in a validated rule language, never code. An active strategy only produces signals: the risk engine still decides every trade.
       </p>
       {res.kind === 'loading' && <Skeleton className="h-96 w-full" />}

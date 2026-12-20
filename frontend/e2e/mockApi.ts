@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 
+import { labFixture } from './labMocks'
 import { presetFixture } from './presetMocks'
 import { marketContextFixture } from './marketContextMocks'
 import { liveFixture, mockLiveEvents } from './liveMocks'
@@ -93,6 +94,8 @@ export async function mockApi(page: Page, opts: { autoToken?: boolean } = {}) {
     const p = url.pathname.replace('/api/v1', '')
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
     if (route.request().method() === 'POST') return json({ error: 'invalid or missing API token' }, 401)
+    const lab = labFixture(p)
+    if (lab !== undefined) return json(lab)
     const preset = presetFixture(p)
     if (preset !== undefined) return json(preset)
     const mctx = marketContextFixture(p)
