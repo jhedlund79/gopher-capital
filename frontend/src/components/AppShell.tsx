@@ -6,8 +6,10 @@ import { CommandPalette } from '@/components/CommandPalette'
 import { LiveIndicator } from '@/components/LiveIndicator'
 import { ModeBadge } from '@/components/ModeBadge'
 import { RegimeChip } from '@/components/RegimeCard'
+import { ServerGate } from '@/components/ServerStatus'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { Badge } from '@/components/ui/badge'
+import { SetupLauncher, SetupWizard } from '@/features/setup/SetupWizard'
 import { Separator } from '@/components/ui/separator'
 import {
   Sidebar,
@@ -136,14 +138,16 @@ export function AppShell({ route, children }: { route: string; children: ReactNo
             <Clock />
           </span>
           <SessionBadge />
+          <SetupLauncher />
           <AlertsBell />
           <ThemeToggle />
         </header>
         <div className="mx-auto w-full max-w-7xl flex-1 space-y-1 p-4 md:p-6">
           <p className="text-muted-foreground mb-5 text-sm">{current.description}</p>
-          {children}
+          <ServerGate>{children}</ServerGate>
         </div>
       </SidebarInset>
+      <SetupWizard />
     </SidebarProvider>
   )
 }

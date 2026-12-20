@@ -1,4 +1,5 @@
 import { NewsPanel } from '@/components/NewsPanel'
+import { InlineError } from '@/components/LoadState'
 import { ScannerPanel } from '@/components/ScannerPanel'
 import { SymbolChart } from '@/components/SymbolChart'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -12,7 +13,13 @@ export function ScannerPage() {
   const symbol = useHashParams().get('symbol') ?? undefined
   return (
     <div className="flex flex-col gap-6">
-      {m.kind === 'ready' ? <SymbolChart key={symbol} symbols={m.data.symbols} initial={symbol} /> : <Skeleton className="h-96 w-full" />}
+      {m.kind === 'loading' ? (
+        <Skeleton className="h-96 w-full" aria-label="Loading chart" />
+      ) : m.kind === 'error' ? (
+        <InlineError what="the symbol list" message={m.message} className="py-6" />
+      ) : (
+        <SymbolChart key={symbol} symbols={m.data.symbols} initial={symbol} />
+      )}
       <ScannerPanel picks={scr.kind === 'ready' ? scr.data.universe.picks : undefined} />
       <NewsPanel initial={symbol} />
     </div>

@@ -911,3 +911,20 @@ export interface Leaderboard {
   models: LeaderboardModel[]
   recent: LeaderboardSignal[]
 }
+
+/** One first-run check from GET /setup/status (booleans and short messages only). */
+export interface SetupStep {
+  id: 'api_token' | 'alpaca_keys' | 'market_data' | 'calendar' | 'ollama' | 'ai_model' | 'watchlist' | 'alerts' | (string & {})
+  title: string
+  ok: boolean
+  required: boolean
+  skipped?: boolean
+  message: string
+}
+
+export interface SetupStatus {
+  complete: boolean
+  all_ok: boolean
+  checked_at: string
+  steps: SetupStep[]
+}

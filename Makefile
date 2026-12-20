@@ -1,7 +1,7 @@
 # Run from the repository root. `.env` and `./data/` live here.
 export GOTOOLCHAIN ?= auto
 
-.PHONY: help setup build build-backend run-backend run-frontend dev backtest env-sync test test-backend test-frontend lint fmt docker-up docker-down market-check ai-check sqlc sim-status sim-start sim-pause sim-resume sim-emergency-stop
+.PHONY: help setup build build-backend run-backend run-frontend dev backtest env-sync test test-backend test-frontend lint fmt docker-up docker-down market-check ai-check sqlc sim-status sim-start sim-pause sim-resume sim-emergency-stop install-agents uninstall-agents agents-status
 
 help:          ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -78,3 +78,12 @@ docker-up:     ## Build and start backend + frontend containers
 
 docker-down:   ## Stop containers
 	docker compose down
+
+install-agents: build ## macOS: start backend + dashboard (and ollama serve) at login via launchd; http://127.0.0.1:8080
+	./scripts/agents.sh install
+
+uninstall-agents: ## macOS: stop and remove the launchd agents (logs in ~/Library/Logs/MicroTrader are kept)
+	./scripts/agents.sh uninstall
+
+agents-status: ## macOS: show launchd agent state and whether backend and Ollama answer
+	./scripts/agents.sh status

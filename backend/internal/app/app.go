@@ -158,7 +158,12 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		MarketContext: a.mctx,
 		Events:        &api.EventsOptions{Bus: a.bus},
 		Leaderboard:   &api.LeaderboardOptions{Board: a.Leaderboard},
+		Setup:         a.setupCheck,
 	})
+	if handler, err = a.withFrontend(handler); err != nil {
+		db.Close()
+		return nil, err
+	}
 	a.server = &http.Server{
 		Addr:              cfg.Addr(),
 		Handler:           handler,

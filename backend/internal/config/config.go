@@ -93,6 +93,10 @@ type Config struct {
 	ScreenerEnabled bool
 	// ScreenerMaxPicks is how many extra symbols the screener may add a day.
 	ScreenerMaxPicks int
+	// FrontendDir, when set, makes the server also serve the built
+	// dashboard (frontend/dist) on the same address: single-process
+	// production mode used by the launchd agent. "" serves the API only.
+	FrontendDir string
 }
 
 // RiskLimits converts the configured limits to risk.Limits.
@@ -248,6 +252,7 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		BackupKeep:                atoi("BACKUP_KEEP", "14"),
 		ScreenerEnabled:           atob("SCREENER_ENABLED", "true"),
 		ScreenerMaxPicks:          atoi("SCREENER_MAX_PICKS", "10"),
+		FrontendDir:               get("FRONTEND_DIR", ""),
 	}
 
 	// Without a model, AI is off by default; with one, it gates entries.

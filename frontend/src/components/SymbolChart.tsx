@@ -12,6 +12,7 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { usePolling } from '@/hooks/usePolling'
+import { InlineError } from '@/components/LoadState'
 import { shares } from '@/lib/format'
 import { chartOptions, fitSoon, grays } from '@/lib/chartTheme'
 import { useResolvedTheme } from '@/lib/theme'
@@ -92,14 +93,32 @@ export function SymbolChart({ symbols, initial, pollMs = 30_000 }: { symbols: st
       </CardHeader>
       <CardContent>
         {bars.kind === 'loading' && <Skeleton className="h-[360px] w-full" />}
-        {bars.kind === 'error' && <p className="text-muted-foreground text-sm">{bars.message}</p>}
+        {bars.kind === 'error' &&
+          (/HTTP 404/.test(bars.message) ? (
+            <EmptyChart symbol={symbol} />
+          ) : (
+            <InlineError what={`bars for ${symbol}`} message={bars.message} />
+          ))}
         {bars.kind === 'ready' &&
           (bars.data.bars.length === 0 ? (
-            <p className="text-muted-foreground text-sm">No stored bars for {symbol} yet. Enable market sync or run one from the Market card.</p>
+            <EmptyChart symbol={symbol} />
           ) : (
             <Chart bars={bars.data.bars} signals={signals.kind === 'ready' ? signals.data.signals : []} fills={symFills} />
           ))}
       </CardContent>
     </Card>
+  )
+}
+
+/** No bars stored yet (fresh install, or the calendar has not been synced). */
+function EmptyChart({ symbol }: { symbol: string }) {
+  return (
+    <div className="text-muted-foreground flex h-[200px] flex-col items-center justify-center gap-1 rounded-md border border-dashed text-center text-sm">
+      <p className="text-foreground font-medium">No price data for {symbol} yet</p>
+      <p className="max-w-md text-xs">
+        Bars appear after the first market-data sync. Turn on MARKET_SYNC_ENABLED, or sync now from the setup checklist (command palette → “Open setup
+        checklist”).
+      </p>
+    </div>
   )
 }

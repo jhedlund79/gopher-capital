@@ -5,6 +5,7 @@ import { StrategyBadge } from '@/components/StrategyBadge'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { PollView, friendlyError } from '@/components/LoadState'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { usePolling } from '@/hooks/usePolling'
 import { ago, exchangeTime, human } from '@/lib/format'
@@ -151,7 +152,7 @@ export function ScannerPanel({ pollMs = 15_000, picks }: { pollMs?: number; pick
           <Alert variant="destructive">
             <CircleAlert />
             <AlertTitle>Scanner unavailable</AlertTitle>
-            <AlertDescription>{scan.message}</AlertDescription>
+            <AlertDescription>{friendlyError(scan.message)}</AlertDescription>
           </Alert>
         )}
         {scan.kind === 'ready' && !scan.data.scan && (
@@ -167,7 +168,7 @@ export function ScannerPanel({ pollMs = 15_000, picks }: { pollMs?: number; pick
         {scan.kind === 'ready' && scan.data.scan && scan.data.scan.symbols.length > 0 && <ScanTable scan={scan.data.scan} picks={picks} flags={flags} />}
         <div className="space-y-2">
           <h3 className="text-sm font-medium">Recent signals</h3>
-          {signals.kind === 'ready' ? <SignalList signals={signals.data.signals} /> : <Skeleton className="h-10 w-full" />}
+          <PollView state={signals} what="signals" skeleton="h-10">{(d) => <SignalList signals={d.signals} />}</PollView>
         </div>
       </CardContent>
     </Card>

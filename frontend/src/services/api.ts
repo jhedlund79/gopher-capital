@@ -34,6 +34,8 @@ import type {
   Trade,
   ScreenerResult,
   ScreenerView,
+  SetupStatus,
+  SyncReport,
 } from '@/types/api'
 
 const BASE = '/api/v1'
@@ -239,3 +241,10 @@ export const getScreener = (signal?: AbortSignal) => getJSON<ScreenerView>('/scr
 export const runScreener = (token: string) => postJSON<{ result: ScreenerResult; screener: ScreenerView }>('/screener/run', token, {})
 
 export const runBackup = (token: string) => postJSON<{ backup: BackupInfo }>('/backups', token, {})
+
+// --- First-run setup ---
+
+export const getSetupStatus = (signal?: AbortSignal) => getJSON<SetupStatus>('/setup/status', signal)
+
+/** Syncs calendar, bars and quotes for the watchlist (POST /market/sync). */
+export const syncMarketData = (token: string) => postJSON<SyncReport>('/market/sync', token, {})

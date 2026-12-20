@@ -4,6 +4,7 @@ import { presetFixture } from './presetMocks'
 import { marketContextFixture } from './marketContextMocks'
 import { liveFixture, mockLiveEvents } from './liveMocks'
 import { productFixture } from './productMocks'
+import { setupStatus } from './setupMocks'
 import { backtestList, backtestResult, events, fills, orders, simView, trades } from '../src/test/fixtures'
 
 // Deterministic synthetic 5-minute bars for one session (no network).
@@ -73,6 +74,7 @@ export async function mockApi(page: Page, opts: { autoToken?: boolean } = {}) {
         return autoToken ? json({ token: 'test-token', configured: true })
           : json({ error: 'the API token is only provided to the dashboard on this computer' }, 403)
       case p === '/health': return json(health)
+      case p === '/setup/status': return json(setupStatus())
       case p === '/simulation': return json(simView)
       case p === '/trades': return json({ trades, fills })
       case p === '/orders': return json({ orders })

@@ -1,4 +1,5 @@
 import { Download, FileText, Loader2, Printer, RefreshCw } from 'lucide-react'
+import { friendlyError } from '@/components/LoadState'
 import { useMemo, useState } from 'react'
 
 import { DailyPnlChart } from '@/components/charts'
@@ -257,7 +258,7 @@ export function ReportsPage() {
       {msg && <p className="text-muted-foreground text-sm print:hidden">{msg}</p>}
       <TabsContent value="final">
         {final.kind === 'loading' && <Skeleton className="h-96" />}
-        {final.kind === 'error' && <p className="text-muted-foreground text-sm">{final.message}</p>}
+        {final.kind === 'error' && <p className="text-muted-foreground text-sm">{friendlyError(final.message)}</p>}
         {final.kind === 'ready' && <Final r={final.data.report} stored={final.data.stored} storedAt={final.data.stored_at} />}
       </TabsContent>
       <TabsContent value="daily" className="space-y-4">

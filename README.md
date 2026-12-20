@@ -64,6 +64,30 @@ make docker-down
 - The container database lives in the `microtrader-data` Docker volume, separate from `./data/` used by native runs.
 - Ollama is **not** containerized: run it natively on macOS for Apple GPU acceleration. Containers reach it at `host.docker.internal:11434`.
 
+### Start at login (macOS launchd)
+
+```bash
+make install-agents   # builds, then starts the app now and at every login
+make agents-status    # agent state, and whether the backend and Ollama answer
+make uninstall-agents # stops and removes the agents (logs are kept)
+```
+
+- `com.microtrader.server` runs `backend/bin/server` in single-process production mode: the API **and** the built
+  dashboard on http://127.0.0.1:8080 (`FRONTEND_DIR=frontend/dist`). It reads `.env` itself; the agent files hold no secrets.
+- `com.microtrader.ollama` runs the Homebrew `ollama serve` on `127.0.0.1:11434`. It is skipped when Ollama is not installed
+  or another Ollama (brew services, Ollama.app) already answers; `OLLAMA_AGENT=1 make install-agents` forces it, `OLLAMA_AGENT=0` skips it.
+- Both use `RunAtLoad` + `KeepAlive` (restarted if they exit), logs in `~/Library/Logs/MicroTrader`.
+- Re-run `make install-agents` after pulling changes (it rebuilds and reloads). Stop the agents before `make dev`, which needs the same port.
+- The dashboard can be installed as an app from the browser (Chrome: install icon in the address bar; Safari: File → Add to Dock).
+  Its service worker caches only the app shell, never API data; with the server down it shows "Server unreachable".
+
+### First-run setup
+
+The dashboard opens a setup checklist while anything is missing (API token, Alpaca paper keys, market data reachable,
+calendar synced, Ollama running, model installed, watchlist, alerts), with the exact command to fix each step and a re-check
+button. Hide it with "Don't open this automatically"; reopen it from Settings or the command palette (⌘K → "setup").
+`GET /api/v1/setup/status` reports only booleans and short messages, never key values.
+
 ## Configuration
 
 Settings come from environment variables, optionally loaded from `.env` (real environment variables win). See [.env.example](.env.example).
@@ -76,6 +100,7 @@ Settings come from environment variables, optionally loaded from `.env` (real en
 | `LOG_LEVEL` | `info` | debug, info, warn, error |
 | `TRADING_MODE` | `simulation` | Only `simulation` is accepted |
 | `LIVE_TRADING_ENABLED` | `false` | `true` is rejected at startup |
+| `FRONTEND_DIR` | empty | Also serve the built dashboard (e.g. `frontend/dist`) from the API server; set by the launchd agent |
 
 Never commit `.env` or real API keys.
 

@@ -1,4 +1,5 @@
 import { EquityCurve } from '@/components/EquityCurve'
+import { friendlyError } from '@/components/LoadState'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { usePolling } from '@/hooks/usePolling'
@@ -14,7 +15,7 @@ export function EquityChart({ pollMs = 30_000 }: { pollMs?: number }) {
       </CardHeader>
       <CardContent>
         {p.kind === 'loading' && <Skeleton className="h-[220px] w-full" />}
-        {p.kind === 'error' && <p className="text-muted-foreground text-sm">{p.message}</p>}
+        {p.kind === 'error' && <p className="text-muted-foreground text-sm">{friendlyError(p.message)}</p>}
         {p.kind === 'ready' &&
           (p.data.snapshots.length < 2 ? (
             <p className="text-muted-foreground text-sm">Not enough snapshots yet. The curve appears once the simulation has run a little.</p>
