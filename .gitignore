@@ -1,0 +1,24 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# local data
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# build output
+backend/bin/
+frontend/dist/
+frontend/node_modules/
+node_modules/
+coverage/
+frontend/test-results/
+frontend/playwright-report/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/

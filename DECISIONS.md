@@ -1,0 +1,36 @@
+# DECISIONS
+
+Architecture decision log. Newest last. Entries marked **[DEFAULT — confirm with Jason]** were chosen as reasonable defaults and are easy to change; Jason has not confirmed them yet.
+
+## D-001 Pure-Go SQLite driver (`modernc.org/sqlite`) — 2026-12-20 [DEFAULT — confirm with Jason]
+- **Why:** no cgo, so cross-compiling and Docker builds stay simple on Apple Silicon and Linux. golang-migrate has a matching `database/sqlite` driver.
+- **Trade-off:** somewhat slower than cgo `mattn/go-sqlite3`; irrelevant at this data volume.
+
+## D-002 Toolchain: current stable Go, Node LTS, pnpm — 2026-12-20 [DEFAULT — confirm with Jason]
+- Go 1.27 (`go.mod` pins it; `GOTOOLCHAIN=auto` downloads it if an older Go is installed). Node 22+ required, Node 26 LTS recommended. pnpm via Corepack.
+
+## D-003 Docker Compose runs backend + frontend only; Ollama runs natively — 2026-12-20 [DEFAULT — confirm with Jason]
+- **Why:** Docker on macOS cannot use the Apple GPU (Metal), so Ollama in Docker would be CPU-only. Containers reach Ollama at `host.docker.internal:11434`.
+- Ports are published on `127.0.0.1` only.
+
+## D-004 Local API token protects state-changing calls — 2026-12-20 [DEFAULT — confirm with Jason]
+- `API_TOKEN` from `.env`. Any non-GET/HEAD/OPTIONS request under `/api/v1` needs `Authorization: Bearer <token>`. Empty token ⇒ those requests are refused (fail closed). Comparison is constant-time.
+- **Trade-off:** single shared secret, no users. Fine for a localhost-only app. The frontend will need the token for control actions (Phase 6); decide then whether the browser holds it or the dev proxy injects it.
+
+## D-005 Phase 1 creates only basic tables — 2026-12-20 [DEFAULT — confirm with Jason]
+- `application_settings`, `audit_events`, `simulation_sessions`. The other 15 tables in `PROJECT.md` §9 arrive with the phase that uses them, each as its own migration, so their shape is designed against real code.
+
+## D-006 Stdlib HTTP router and `log/slog` — 2026-12-20
+- Go 1.22+ `net/http` supports method + path patterns; no framework needed. `slog` gives structured JSON logs with no dependency.
+
+## D-007 Migrations embedded and applied at startup — 2026-12-20
+- golang-migrate with an `iofs` source over `embed.FS`; the server migrates up on boot, so a fresh checkout just runs. A dirty migration state stops startup with a clear error.
+
+## D-008 sqlc deferred until Phase 2 — 2026-12-20
+- Phase 1 has only a handful of trivial queries. sqlc (config + generated code) is introduced in Phase 2 when market-data queries make it worthwhile. Plan still calls for sqlc; this only changes timing.
+
+## D-009 Config from environment, optional `.env` — 2026-12-20
+- `.env` is loaded if present (real env vars win). Config is validated at startup; `TRADING_MODE` must be `simulation` and `LIVE_TRADING_ENABLED=true` is rejected outright in this phase.
+
+## D-010 Frontend: Vite + React + TS + Tailwind; shadcn/ui and charts later — 2026-12-20
+- Phase 1 only proves the frontend builds, tests, and talks to `/api/v1/health` through the Vite dev proxy (and nginx in Docker). shadcn/ui and Lightweight Charts are added in Phase 6 when pages exist.
