@@ -24,3 +24,11 @@ export function ago(iso: string | undefined, now = Date.now()): string {
   if (s < 86400) return `${Math.round(s / 3600)}h ago`
   return `${Math.round(s / 86400)}d ago`
 }
+
+/** Formats integer cents as dollars: 123456 → "$1,234.56". */
+export function usd(cents: number | undefined, signed = false): string {
+  if (cents === undefined) return '—'
+  const s = (Math.abs(cents) / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
+  if (cents < 0) return `−${s}`
+  return signed && cents > 0 ? `+${s}` : s
+}

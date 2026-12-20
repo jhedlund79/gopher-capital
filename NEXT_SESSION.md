@@ -1,8 +1,8 @@
 # NEXT_SESSION
 
-**Phase:** 5 — Risk and Simulation Engine (starting). Phases 1–4 complete in code; branch `claude/project-thread-u7m99b` pushed, no PR (Jason: push the working branch freely; ask before PRs/merges to main, real-money trading, or deleting data).
-**Next exact task:** 5.4 — config (SIM_SLIPPAGE_BPS, SIM_SELL_FEE_BPS, SIM_PARTIAL_FILLS, RISK_* env vars) + app wiring: build simulation.Engine, Load at startup; scanner OnNewSignal → AI verdict → engine.HandleSignal → signal status; poller onSync → scanner then engine.Tick. Engine (5.3) is done and tested.
-**Then:** 5.4 config (SIM_*, RISK_* env vars) + app wiring (scanner OnNewSignal → AI verdict → engine; poller onSync → scanner then engine.Tick) → 5.5 API /simulation, /account, /portfolio, /positions, /orders, /trades, /risk + OpenAPI + dashboard simulation card → D-023 (cents), D-024 (risk min informational), D-025 (execution model), D-026 (daily-loss flatten policy) → push.
+**Phase:** 6 — Dashboard (starting). Phases 1–5 complete in code; branch `claude/project-thread-u7m99b` pushed, no PR (Jason: push the working branch freely; ask before PRs/merges to main, real-money trading, or deleting data).
+**Next exact task:** 6.1 — split the single dashboard into pages (Overview, Simulation, Scanner, Positions, Orders & Trades, AI, Settings) with a simple client router and a shadcn sidebar/nav; keep monochrome. Add equity curve from GET /portfolio snapshots with Lightweight Charts (grayscale).
+**Then:** 6.2 Orders/trades/fills tables with filters → 6.3 per-symbol candlestick chart with signals and fills (needs a GET /market/bars consumer) → 6.4 control buttons (start/pause/resume/emergency stop) that ask for the API token and keep it only in sessionStorage → 6.5 Playwright smoke test → push. Then Phase 7 backtesting.
 **Waiting on Jason:** allow the Remote Control card so Claude can pull the Ollama model (qwen 27B) on his iMac and run `make ai-check`. Also `make market-check` and `make ai-check` on his Mac (keys and Ollama only there). Never ask for keys in chat.
 **Standing goals:** monochrome shadcn/ui UI (D-019). Long-term real-money autonomy (D-018) is NOT to be built; the Broker interface must let a paper/live broker slot in later behind the risk engine.
 **Watch out for:**

@@ -85,3 +85,23 @@ Architecture decision log. Newest last. Entries marked **[DEFAULT — confirm wi
 - `OLLAMA_BASE_URL` must be loopback or a private address (`ai.CheckLocalURL`); hosted AI is refused (CLAUDE.md: no cloud AI).
 - Every request and raw response is stored (`ai_analyses`), including invalid ones, with model, prompt version, latency and tokens, so models can be compared (`/ai/models/stats`). Calls use temperature 0 and a fixed seed for repeatability.
 - Model choice is Jason's on his Mac; `make ai-check` verifies any installed model. A ~14–20 GB quantized model fits his 32 GB machine; check the exact tag in the Ollama library before pulling.
+
+## D-023 Money is integer cents — 2026-12-20
+- Cash, cost basis, fills, fees, P&L, limits and snapshots are `money.Cents` (int64) and INTEGER columns. Market data prices stay float64 (D-014) and are converted at the boundary with an explicit direction: buys round **up**, sells round **down** (worst case for the trader). Whole shares only in v1 (no fractional shares).
+
+## D-024 Risk per trade: $5 is a hard cap, $3 is an informational target — 2026-12-20
+- The plan says "planned risk per trade $3–$5". With a $250 max position (= $500 exposure / 2 positions) and 1.5×ATR stops on 5-minute bars, planned risk is usually well under $3 (e.g. 2 shares × $0.30). Enforcing $3 as a floor would block almost every trade, so the sizer targets the $5 cap and records "below $3 target" as a non-blocking check on every entry. **Needs Jason's confirmation**; change `RISK_PER_TRADE_MIN` semantics if he prefers a hard floor.
+- Position size = min(by $5 risk, by $250 position value, by remaining $500 exposure, by available cash).
+
+## D-025 Simulated execution model — 2026-12-20
+- Market buys fill at the stored ask + 5 bps slippage (min 1 cent/share), sells at the bid − slippage. Limit orders fill only when marketable and never through the limit. Fees: $0 commission (Alpaca stocks are commission-free) plus 0.3 bps on sells (≥1 cent) as a conservative stand-in for SEC/FINRA fees. All configurable (`SIM_*`).
+- Partial fills: each fill is limited to the displayed size at the touch (1 share per size unit, the conservative reading); the remainder works on later ticks. Unfilled entry remainders are canceled after 2 minutes.
+- Quotes older than 2 minutes are not executable. If no usable quote exists, exits (only) use the last complete bar's close ± a 20 bps assumed spread (`bar_fallback`, ≤15 minutes old), flagged on the fill.
+- Stops are checked against the bid **and** the low of every complete bar since entry. A stop touched between polls exits at no better than the stop price minus slippage, even if the price has recovered (`WorstPrice`).
+- Order + first fill are one SQLite transaction; client order id `entry|<signal uid>` makes resubmission idempotent.
+
+## D-026 Position management policy — 2026-12-20
+- Intraday only: every position is closed 10 minutes before the close (`end_of_day`); anything still open on a later date is closed at the first tick (`overnight_carry`).
+- Daily loss shutdown: when equity − start-of-day equity ≤ −$10 (realized + unrealized), the day is halted (persisted), working entry orders are canceled and **all positions are closed at market** (`daily_loss`). No new entries until the next exchange date.
+- Pause: no new entries, positions still managed. Emergency stop: pause + cancel all orders + close all positions. Stop/abort requires a flat book. At the 30-day end: no new entries, close positions, then mark completed.
+- Restart: the active session resumes; stale entry orders are canceled; cash and positions are replayed from fills and a mismatch pauses the session (resume refuses until it reconciles).

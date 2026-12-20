@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MicroTrader AI API
-  version: 0.4.0
+  version: 0.5.0
   description: |
     Local-only API for the MicroTrader AI simulation. Binds to 127.0.0.1 by default.
     State-changing requests (POST, PUT, PATCH, DELETE) require `Authorization: Bearer <API_TOKEN>`;
@@ -125,7 +125,7 @@ components:
             now: { type: string, format: date-time }
             is_open: { type: boolean }
             calendar_known: { type: boolean }
-            session: { $ref: "#/components/schemas/Session" }
+            session: { $ref: "#/components/schemas/SimSession" }
             next_open: { type: string, format: date-time }
             next_close: { type: string, format: date-time }
             early_close: { type: boolean }
@@ -264,6 +264,107 @@ components:
         sells: { type: integer }
         holds: { type: integer }
         no_actions: { type: integer }
+    SimSession:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        status: { type: string, enum: [running, paused, completed, aborted] }
+        starting_capital_cents: { type: integer }
+        duration_days: { type: integer }
+        market_data_feed: { type: string }
+        started_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        ended_at: { type: string, format: date-time }
+        notes: { type: string }
+    Account:
+      type: object
+      properties:
+        id: { type: string }
+        session_id: { type: string }
+        starting_cash_cents: { type: integer }
+        cash_cents: { type: integer }
+        realized_pnl_cents: { type: integer }
+        fees_cents: { type: integer }
+    PositionView:
+      type: object
+      properties:
+        symbol: { type: string }
+        qty: { type: integer }
+        cost_basis_cents: { type: integer }
+        stop_cents: { type: integer }
+        target_cents: { type: integer }
+        opened_at: { type: string, format: date-time }
+        mark: { type: number }
+        mark_source: { type: string, enum: [quote, bar_fallback, cost] }
+        market_value_cents: { type: integer }
+        unrealized_pnl_cents: { type: integer }
+    Valuation:
+      type: object
+      properties:
+        cash_cents: { type: integer }
+        positions_value_cents: { type: integer }
+        equity_cents: { type: integer }
+        unrealized_pnl_cents: { type: integer }
+        realized_pnl_cents: { type: integer }
+        positions: { type: array, items: { $ref: "#/components/schemas/PositionView" } }
+    Order:
+      type: object
+      properties:
+        id: { type: string }
+        client_order_id: { type: string }
+        symbol: { type: string }
+        side: { type: string, enum: [buy, sell] }
+        type: { type: string, enum: [market, limit] }
+        qty: { type: integer }
+        filled_qty: { type: integer }
+        avg_fill_price_cents: { type: integer }
+        fees_cents: { type: integer }
+        status: { type: string, enum: [accepted, partially_filled, filled, canceled, rejected] }
+        reject_reason: { type: string }
+        intent: { type: string, enum: [entry, exit] }
+        reason: { type: string }
+        signal_uid: { type: string }
+        created_at: { type: string, format: date-time }
+    Trade:
+      type: object
+      properties:
+        id: { type: integer }
+        symbol: { type: string }
+        qty: { type: integer }
+        entry_price: { type: number }
+        exit_price: { type: number }
+        gross_pnl_cents: { type: integer }
+        fees_cents: { type: integer }
+        net_pnl_cents: { type: integer }
+        exit_reason: { type: string }
+        opened_at: { type: string, format: date-time }
+        closed_at: { type: string, format: date-time }
+    RiskEvent:
+      type: object
+      properties:
+        id: { type: integer }
+        occurred_at: { type: string, format: date-time }
+        kind: { type: string }
+        symbol: { type: string }
+        signal_uid: { type: string }
+        blocking: { type: boolean }
+        message: { type: string }
+        details: { type: object, additionalProperties: true }
+    SimulationView:
+      type: object
+      properties:
+        session: { $ref: "#/components/schemas/SimSession" }
+        account: { $ref: "#/components/schemas/Account" }
+        valuation: { $ref: "#/components/schemas/Valuation" }
+        day: { type: object, properties: { date: { type: string }, start_equity_cents: { type: integer }, halted: { type: boolean }, halt_reason: { type: string } } }
+        day_pnl_cents: { type: integer }
+        trades_today: { type: integer }
+        open_orders: { type: integer }
+        market_open: { type: boolean }
+        limits: { type: object, additionalProperties: true }
+        execution: { type: object, additionalProperties: true }
+        feed: { type: string }
 paths:
   /health:
     get:
@@ -413,3 +514,108 @@ paths:
       operationId: getModelStats
       responses:
         "200": { description: Stats, content: { application/json: { schema: { type: object, properties: { models: { type: array, items: { $ref: "#/components/schemas/ModelStats" } } } } } } }
+  /simulation:
+    get:
+      summary: Current (or most recent) simulation session, account, valuation and risk state
+      operationId: getSimulation
+      responses:
+        "200": { description: Simulation state, content: { application/json: { schema: { $ref: "#/components/schemas/SimulationView" } } } }
+  /simulation/start:
+    post:
+      summary: Start a new simulation session with a fresh virtual account
+      operationId: startSimulation
+      security: [{ bearerToken: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { name: { type: string } } } } } }
+      responses:
+        "201": { description: Started, content: { application/json: { schema: { type: object, properties: { session: { $ref: "#/components/schemas/SimSession" } } } } } }
+        "409": { description: A session is already active, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /simulation/pause:
+    post:
+      summary: Pause new entries (positions are still managed)
+      operationId: simulationPause
+      security: [{ bearerToken: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { reason: { type: string } } } } } }
+      responses:
+        "200": { description: New state, content: { application/json: { schema: { $ref: "#/components/schemas/SimulationView" } } } }
+        "404": { description: No active session, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: Not allowed now, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /simulation/resume:
+    post:
+      summary: Resume entries (refused if the book does not reconcile)
+      operationId: simulationResume
+      security: [{ bearerToken: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { reason: { type: string } } } } } }
+      responses:
+        "200": { description: New state, content: { application/json: { schema: { $ref: "#/components/schemas/SimulationView" } } } }
+        "404": { description: No active session, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: Not allowed now, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /simulation/emergency-stop:
+    post:
+      summary: Pause, cancel every order and close every position
+      operationId: simulationEmergencyStop
+      security: [{ bearerToken: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { reason: { type: string } } } } } }
+      responses:
+        "200": { description: New state, content: { application/json: { schema: { $ref: "#/components/schemas/SimulationView" } } } }
+        "404": { description: No active session, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: Not allowed now, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /simulation/stop:
+    post:
+      summary: End the session early (requires a flat book)
+      operationId: simulationStop
+      security: [{ bearerToken: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { reason: { type: string } } } } } }
+      responses:
+        "200": { description: New state, content: { application/json: { schema: { $ref: "#/components/schemas/SimulationView" } } } }
+        "404": { description: No active session, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: Not allowed now, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /account:
+    get:
+      summary: Virtual account and valuation
+      operationId: getAccount
+      responses:
+        "200": { description: Account, content: { application/json: { schema: { type: object, properties: { account: { $ref: "#/components/schemas/Account" }, valuation: { $ref: "#/components/schemas/Valuation" }, session: { $ref: "#/components/schemas/SimSession" } } } } } }
+  /portfolio:
+    get:
+      summary: Valuation, day P&L and portfolio snapshots (oldest first)
+      operationId: getPortfolio
+      responses:
+        "200": { description: Portfolio, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+  /positions:
+    get:
+      summary: Open positions marked at the bid
+      operationId: listPositions
+      responses:
+        "200": { description: Positions, content: { application/json: { schema: { type: object, properties: { positions: { type: array, items: { $ref: "#/components/schemas/PositionView" } } } } } } }
+  /orders:
+    get:
+      summary: Simulated orders, newest first
+      operationId: listOrders
+      parameters:
+        - { name: symbol, in: query, schema: { type: string } }
+        - { name: open, in: query, schema: { type: boolean } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 100 } }
+      responses:
+        "200": { description: Orders, content: { application/json: { schema: { type: object, properties: { orders: { type: array, items: { $ref: "#/components/schemas/Order" } } } } } } }
+  /trades:
+    get:
+      summary: Closed trades and recent fills, newest first
+      operationId: listTrades
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 100 } }
+      responses:
+        "200": { description: Trades, content: { application/json: { schema: { type: object, properties: { trades: { type: array, items: { $ref: "#/components/schemas/Trade" } }, fills: { type: array, items: { type: object, additionalProperties: true } } } } } } }
+  /risk:
+    get:
+      summary: Risk limits, today's state and execution assumptions
+      operationId: getRisk
+      responses:
+        "200": { description: Risk state, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+  /risk/events:
+    get:
+      summary: Risk events for the current (or latest) session, newest first
+      operationId: listRiskEvents
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 100 } }
+      responses:
+        "200": { description: Events, content: { application/json: { schema: { type: object, properties: { events: { type: array, items: { $ref: "#/components/schemas/RiskEvent" } } } } } } }

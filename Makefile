@@ -48,7 +48,7 @@ ai-check:      ## Check the local Ollama model in .env returns valid structured 
 sim-status:    ## Show the simulation state (server must be running)
 	./scripts/sim.sh status
 
-sim-start:     ## Start a new 30-day simulation with $$1,000 virtual capital (needs API_TOKEN in .env)
+sim-start:     ## Start a new 30-day simulation with 1,000 USD of virtual capital (needs API_TOKEN in .env)
 	./scripts/sim.sh start
 
 sim-pause:     ## Pause new entries (open positions are still managed)

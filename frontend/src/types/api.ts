@@ -163,3 +163,88 @@ export interface ModelStats {
   holds: number
   no_actions: number
 }
+
+// --- Simulation (Phase 5). All *_cents fields are integer US cents. ---
+export interface SimSession {
+  id: string
+  name: string
+  status: 'running' | 'paused' | 'completed' | 'aborted'
+  starting_capital_cents: number
+  duration_days: number
+  market_data_feed: string
+  started_at: string
+  ends_at: string
+  ended_at?: string
+  notes?: string
+}
+
+export interface SimAccount {
+  id: string
+  starting_cash_cents: number
+  cash_cents: number
+  realized_pnl_cents: number
+  fees_cents: number
+}
+
+export interface PositionView {
+  symbol: string
+  qty: number
+  cost_basis_cents: number
+  stop_cents?: number
+  target_cents?: number
+  opened_at: string
+  mark: number
+  mark_source: 'quote' | 'bar_fallback' | 'cost'
+  market_value_cents: number
+  unrealized_pnl_cents: number
+}
+
+export interface Valuation {
+  cash_cents: number
+  positions_value_cents: number
+  equity_cents: number
+  unrealized_pnl_cents: number
+  realized_pnl_cents: number
+  positions: PositionView[]
+}
+
+export interface SimulationView {
+  session: SimSession | null
+  account?: SimAccount
+  valuation?: Valuation
+  day?: { date: string; start_equity_cents: number; halted: boolean; halt_reason?: string }
+  day_pnl_cents: number
+  trades_today: number
+  open_orders: number
+  market_open: boolean
+  limits: {
+    max_open_positions: number
+    max_exposure_cents: number
+    risk_per_trade_max_cents: number
+    daily_loss_limit_cents: number
+    max_trades_per_day: number
+  }
+  execution: { slippage_bps: number; sell_fee_bps: number; partial_fills: boolean }
+  feed: string
+}
+
+export interface Trade {
+  id: number
+  symbol: string
+  qty: number
+  entry_price: number
+  exit_price: number
+  net_pnl_cents: number
+  fees_cents: number
+  exit_reason: string
+  closed_at: string
+}
+
+export interface RiskEvent {
+  id: number
+  occurred_at: string
+  kind: string
+  symbol?: string
+  blocking: boolean
+  message: string
+}

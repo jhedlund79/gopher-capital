@@ -3,7 +3,8 @@
 _Last updated: 2026-12-20_
 
 ## Current phase
-Phase 4 — Local AI: **complete in code** (2026-12-20); pending Jason's `make ai-check` against a real Ollama model. Next: Phase 5 (risk + simulation engine).
+Phase 5 — Risk and Simulation Engine: **complete in code** (2026-12-20); a real forward run needs market data on Jason's Mac (Phase 8).
+Phase 4 — Local AI: complete in code (2026-12-20); pending Jason's `make ai-check` against a real Ollama model. Next: Phase 5 (risk + simulation engine).
 Phase 3 — Strategy and Scanner: complete (2026-12-20).
 Phase 2 — Market Data: complete in code; pending Jason's `make market-check` run against the real Alpaca API.
 Phase 1 — Foundation: complete (pushed to GitHub branch `claude/project-thread-u7m99b`; no PR yet, per Jason).
@@ -57,8 +58,13 @@ Done (tested, committed):
 - 5.1b `internal/broker/sim`: simulated broker (order + first fill in one transaction, idempotent client order id, ask/bid + slippage, fees, partial fills, limit orders, WorstPrice cap for stops, no shorting, no leverage, closed-market/stale-price rejection). Tests pass.
 - 5.2 `internal/risk`: limits, sizing, named entry checks (min risk target is informational). Tests pass.
 
+- 5.3 `internal/simulation` Engine + Pricer: entries via risk + AI verdict; stop (bid or bar low) / target / end_of_day / overnight_carry / daily_loss / session_end exits; snapshots every 5 min; restart reconcile; pause/resume/emergency-stop/stop.
+- 5.4 Config (RISK_*, SIM_*), app wiring (signal → AI gate → engine; poller sync → scanner → engine.Tick; 1-minute sim loop), API (/simulation[/start|pause|resume|emergency-stop|stop], /account, /portfolio, /positions, /orders, /trades, /risk, /risk/events; token on POSTs, audited), OpenAPI v0.5.0, `scripts/sim.sh` + `make sim-*`.
+- 5.5 Dashboard Simulation card (equity, P&L, halt/paused alerts, positions, recent trades, risk events). Vitest 11/11.
+- Decisions D-023..D-026.
+
 ## In progress
-5.3 done: `internal/simulation` Engine + Pricer (entries via risk + AI verdict, stop/target/EOD/overnight/daily-loss exits, snapshots, restart reconcile, session controls). Tests pass. Next: 5.4 config + app wiring + API (see NEXT_SESSION.md).
+Nothing — next is Phase 6.
 
 ## Remaining
 Phase 1: only Jason's confirmation of defaults D-001…D-005 and merging the branch into main when Jason is ready.
@@ -69,7 +75,7 @@ Phases 2–9: see ROADMAP.md.
 - Real Alpaca (`make market-check`) and real Ollama (`make ai-check`) not yet run; both need Jason's Mac.
 
 ## Decisions made
-DECISIONS.md D-001 … D-022. D-001 to D-005 are defaults awaiting Jason's confirmation.
+DECISIONS.md D-001 … D-026. D-024 (risk-per-trade floor) needs Jason's confirmation. D-001 to D-005 are defaults awaiting Jason's confirmation.
 
 ## Files created or modified
 CLAUDE.md, PROJECT.md, ROADMAP.md, PROGRESS.md, DECISIONS.md, NEXT_SESSION.md, README.md, Makefile, docker-compose.yml, .gitignore, .env.example, docs/openapi.yaml, backend/** , frontend/** , scripts/.gitkeep
