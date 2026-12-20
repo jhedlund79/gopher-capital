@@ -126,3 +126,16 @@ func (db *DB) RecordAudit(ctx context.Context, e AuditEvent) error {
 	}
 	return nil
 }
+
+// LatestVersion returns the highest migration version embedded in the binary.
+func LatestVersion() int {
+	entries, _ := migrationsFS.ReadDir("migrations")
+	latest := 0
+	for _, e := range entries {
+		var v int
+		if _, err := fmt.Sscanf(e.Name(), "%d_", &v); err == nil && v > latest {
+			latest = v
+		}
+	}
+	return latest
+}

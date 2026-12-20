@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
 )
 
 // TestAppEndToEnd opens a real SQLite file, migrates it, and checks the
@@ -40,7 +41,7 @@ func TestAppEndToEnd(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil || rr.Code != http.StatusOK {
 		t.Fatalf("health: code=%d body=%s err=%v", rr.Code, rr.Body, err)
 	}
-	if body["database"] != "ok" || body["schema_version"] != float64(1) || body["live_trading_enabled"] != false {
+	if body["database"] != "ok" || body["schema_version"] != float64(storage.LatestVersion()) || body["live_trading_enabled"] != false {
 		t.Errorf("unexpected health body: %v", body)
 	}
 

@@ -12,7 +12,9 @@ var (
 	early = Session{Date: "2026-11-27", Open: utc(2026, 11, 27, 14, 30), Close: utc(2026, 11, 27, 18, 0), EarlyClose: true}
 )
 
-func utc(y int, m time.Month, d, h, min int) time.Time { return time.Date(y, m, d, h, min, 0, 0, time.UTC) }
+func utc(y int, m time.Month, d, h, min int) time.Time {
+	return time.Date(y, m, d, h, min, 0, 0, time.UTC)
+}
 
 func TestTimeframeDuration(t *testing.T) {
 	for tf, want := range map[Timeframe]time.Duration{"1Min": time.Minute, "5Min": 5 * time.Minute, "1Hour": time.Hour, "1Day": 24 * time.Hour} {

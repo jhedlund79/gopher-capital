@@ -33,7 +33,7 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done. Full detail per pha
 | 2.1 Market data migration | ✅ |
 | 2.2 Market types, calendar, validation | ✅ |
 | 2.3 Read-only Alpaca client | ✅ |
-| 2.4 sqlc + market data storage + sync/cache service | 🟨 |
-| 2.5 Config + app wiring | ⬜ |
+| 2.4 sqlc + market data storage + sync/cache service | ✅ |
+| 2.5 Config + app wiring | 🟨 |
 | 2.6 Market API endpoints | ⬜ |
 | 2.7 `make market-check` real-API verification command | ⬜ |

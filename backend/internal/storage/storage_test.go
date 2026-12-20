@@ -20,7 +20,7 @@ func TestOpenMigratesAndIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	db := openTemp(t)
 	v, dirty, err := db.SchemaVersion(ctx)
-	if err != nil || dirty || v != 1 {
+	if err != nil || dirty || v != LatestVersion() || v < 2 {
 		t.Fatalf("version=%d dirty=%v err=%v", v, dirty, err)
 	}
 	// Re-running migrations on an up-to-date database is a no-op.

@@ -22,8 +22,10 @@ Done:
 - 2.2 `internal/market`: types, read-only `Provider` interface, `Calendar` (open/closed, holidays, early closes, next/previous session, expected bar starts), validation (bar sanity, forming bars, gaps/coverage, staleness, quote crossed/stale). Tests pass.
 - 2.3 `internal/market/alpaca`: GET-only client with rate limiter (180/min), retries on 429/5xx, pagination, error mapping (401/403/404), v3→v2 calendar fallback. Tests against hand-made fixtures that follow the documented schemas, plus a test asserting only GET requests and no order/position paths.
 
+- 2.4 sqlc wired (`backend/sqlc.yaml`, queries in `internal/storage/queries/market.sql`, generated `internal/storage/sqlcdb`). `storage.MarketStore` implements `market.Store` (fixed-width UTC timestamps so TEXT sorts; calendar coverage merging). `market.Service`: SyncCalendar / Calendar (fetch once, then cached), SyncSymbols, SyncBars (incremental from newest stored bar, skips forming bars, drops invalid bars), RefreshQuotes (+validation), SessionReport. Tests on temp SQLite pass.
+
 ## In progress
-- 2.4 sqlc queries + storage for market data, then `market.Service` (sync calendar/symbols/bars/quotes with caching).
+- 2.5 Config (ALPACA_DATA_URL, ALPACA_TRADING_URL paper-only, MARKET_SYMBOLS, MARKET_TIMEFRAME) and app wiring.
 
 ## Remaining
 Phase 1: only Jason's confirmation of defaults D-001…D-005 and merging the branch into main when Jason is ready.
@@ -46,4 +48,4 @@ CLAUDE.md, PROJECT.md, ROADMAP.md, PROGRESS.md, DECISIONS.md, NEXT_SESSION.md, R
 - Docker Compose: both images build, backend container healthy, dashboard on 127.0.0.1:3000, `/api` proxied through nginx, token guard works.
 
 ## Exact next task
-2.4: add `backend/sqlc.yaml` + `internal/storage/queries/market.sql`, generate into `internal/storage/sqlcdb`, then write `internal/market/service.go` (SyncCalendar, SyncSymbols, SyncBars with incremental caching, LatestQuotes) with tests on a temp SQLite DB.
+2.5: add Alpaca/market settings to `internal/config` (+tests, .env.example), build the Alpaca client and `market.Service` in `internal/app` when keys are present.

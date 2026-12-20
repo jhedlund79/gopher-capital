@@ -26,7 +26,7 @@ Architecture decision log. Newest last. Entries marked **[DEFAULT — confirm wi
 ## D-007 Migrations embedded and applied at startup — 2026-12-20
 - golang-migrate with an `iofs` source over `embed.FS`; the server migrates up on boot, so a fresh checkout just runs. A dirty migration state stops startup with a clear error.
 
-## D-008 sqlc deferred until Phase 2 — 2026-12-20
+## D-008 sqlc deferred until Phase 2 — 2026-12-20 (done: wired in Phase 2.4)
 - Phase 1 has only a handful of trivial queries. sqlc (config + generated code) is introduced in Phase 2 when market-data queries make it worthwhile. Plan still calls for sqlc; this only changes timing.
 
 ## D-009 Config from environment, optional `.env` — 2026-12-20
@@ -55,3 +55,7 @@ Architecture decision log. Newest last. Entries marked **[DEFAULT — confirm wi
 
 ## D-016 Calendar coverage table — 2026-12-20
 - `market_calendar_coverage` records which date ranges were fetched, so "no session on this date" (holiday) is distinguishable from "never fetched" (unknown → treat market as closed and refuse to trade).
+
+## D-017 Only complete, valid bars are stored — 2026-12-20
+- A bar still forming at sync time is skipped and fetched on the next sync, so the database never holds a partial candle. Bars failing sanity checks (non-positive prices, inconsistent OHLC, off-minute timestamps) are dropped and reported. Missing bars are reported as coverage warnings, not errors, because IEX legitimately has no bar for minutes without IEX trades.
+- Staleness is an error only while the session is open: newest complete bar older than 3 bar lengths (configurable).
