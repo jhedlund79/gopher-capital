@@ -12,6 +12,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
 )
 
 // backtestStore adapts storage.BacktestStore to backtest.Store.
@@ -48,13 +49,21 @@ func (b backtestStore) Get(ctx context.Context, id string) (json.RawMessage, err
 func (a *App) backtestConfig() backtest.Config {
 	c := a.cfg
 	return backtest.Config{
-		Strategy: a.strats.Current(), Timeframe: market.Timeframe(c.MarketTimeframe), Limits: a.engine.Limits(),
+		Strategies: a.strats.All(), Default: enabledIDs(a.strats.Enabled()), Timeframe: market.Timeframe(c.MarketTimeframe), Limits: a.engine.Limits(),
 		Execution: sim.Config{SlippageBps: c.SimSlippageBps, CommissionCents: money.Nearest(c.SimCommission),
 			SellFeeBps: c.SimSellFeeBps, Fractional: c.SimFractionalShares},
 		StartingCapital: money.FromDollars(int64(c.SimulationStartingCapital)), EODExitMinutes: c.SimEODExitMinutes,
 		FallbackSpreadBps: c.SimFallbackSpreadBps, Logger: a.log.With("component", "backtest"),
 		Regime: a.regimeForBacktest(),
 	}
+}
+
+func enabledIDs(sts []strategy.Strategy) []string {
+	ids := make([]string, 0, len(sts))
+	for _, s := range sts {
+		ids = append(ids, s.ID())
+	}
+	return ids
 }
 
 // prepareBacktest downloads the calendar and bars a run needs (read-only

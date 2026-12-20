@@ -63,3 +63,25 @@ describe('ScannerPanel', () => {
     expect(await screen.findByText('No signals recorded yet.')).toBeInTheDocument()
   })
 })
+
+describe('ScannerPanel with two strategies', () => {
+  it('shows a strategy column and tags signals', async () => {
+    const two: ScanResult = {
+      ...scan,
+      strategies: [{ id: 'momentum', params_hash: 'a' }, { id: 'orb', params_hash: 'b' }],
+      symbols: [
+        { ...scan.symbols[0], strategy_id: 'momentum' },
+        { ...scan.symbols[0], strategy_id: 'orb' },
+      ],
+    }
+    const sigs: Signal[] = [{ ...signals[0], strategy_id: 'orb' }]
+    vi.stubGlobal('fetch', vi.fn((url: string) =>
+      Promise.resolve(new Response(JSON.stringify(url.includes('/signals') ? { signals: sigs } : { scan: two }), { status: 200 })),
+    ))
+    render(<ScannerPanel />)
+    expect(await screen.findByText('Intraday momentum + Opening-range breakout on stored bars', { exact: false })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Strategy' })).toBeInTheDocument()
+    expect(await screen.findAllByText('ORB')).toHaveLength(2)
+    expect(screen.getByTitle('Intraday momentum')).toHaveTextContent('Momentum')
+  })
+})

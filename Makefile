@@ -63,9 +63,9 @@ sim-resume:    ## Resume entries
 sim-emergency-stop: ## Pause, cancel all orders and close all positions
 	./scripts/sim.sh emergency-stop
 
-backtest:      ## Replay history: FROM=YYYY-MM-DD TO=YYYY-MM-DD SYMBOLS=SPY,AAPL PROFILE=conservative FETCH=1 (downloads bars first) — all optional
+backtest:      ## Replay history: FROM=YYYY-MM-DD TO=YYYY-MM-DD SYMBOLS=SPY,AAPL PROFILE=conservative STRATEGIES=momentum,orb FETCH=1 (downloads bars first) — all optional
 	cd backend && go build -o bin/backtest ./cmd/backtest
-	./backend/bin/backtest -from "$(FROM)" -to "$(TO)" -symbols "$(SYMBOLS)" -name "$(NAME)" -profile "$(PROFILE)" $(if $(FETCH),-fetch,)
+	./backend/bin/backtest -from "$(FROM)" -to "$(TO)" -symbols "$(SYMBOLS)" -name "$(NAME)" -profile "$(PROFILE)" -strategies "$(STRATEGIES)" $(if $(FETCH),-fetch,)
 
 env-sync:      ## Add settings missing from .env (suggested values) and generate API_TOKEN if empty; never changes existing values
 	./scripts/env-sync.sh

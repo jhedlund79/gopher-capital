@@ -81,11 +81,32 @@ export async function mockApi(page: Page, opts: { autoToken?: boolean } = {}) {
         price: 100.2, status: 'order_submitted' }] })
       case p === '/backtests': return json(backtestList())
       case p.startsWith('/backtests/'): return json(backtestResult())
-      case p === '/scanner': return json({ scan: null })
+      case p === '/scanner': return json({ scan: scanFixture() })
       case p === '/ai/status': return json(ai)
       case p === '/ai/analyses': return json({ analyses: [] })
       case p === '/ai/models/stats': return json({ models: [] })
       default: return json({ error: 'not found' }, 404)
     }
   })
+}
+
+/** A two-strategy scan: one row per symbol and strategy. */
+function scanFixture() {
+  const row = (symbol: string, strategy: string, action: string, ind: Record<string, number>, failed: string[]) => ({
+    symbol, strategy_id: strategy, new_signal: action !== 'NONE',
+    evaluation: { symbol, price: ind.close, action, score: action === 'NONE' ? 0 : 0.71, indicators: ind,
+      entry_checks: failed.map((name) => ({ name, passed: false, detail: '' })), exit_checks: [] },
+  })
+  return {
+    ran_at: '2026-12-21T15:05:00Z', live: true, session_date: '2026-12-21', strategy_id: 'momentum', params_hash: '3f9a2c1d7e', timeframe: '5Min',
+    strategies: [{ id: 'momentum', params_hash: '3f9a2c1d7e' }, { id: 'orb', params_hash: '51be0a7c22' }],
+    symbols: [
+      row('SPY', 'momentum', 'NONE', { close: 601.42, rsi: 58.1, relative_volume: 1.1, momentum: 0.0011, vwap: 600.9 }, ['relative_volume', 'momentum']),
+      row('SPY', 'orb', 'NONE', { close: 601.42, range_high: 602.1, range_low: 599.8, volume_ratio: 0.9 }, ['breakout', 'volume_confirm']),
+      row('NVDA', 'momentum', 'ENTER_LONG', { close: 141.88, rsi: 63.4, relative_volume: 2.6, momentum: 0.0042, vwap: 140.7 }, []),
+      row('NVDA', 'orb', 'NONE', { close: 141.88, range_high: 141.2, range_low: 139.9, volume_ratio: 2.1 }, ['first_breakout']),
+      row('AAPL', 'momentum', 'NONE', { close: 251.1, rsi: 47.9, relative_volume: 0.8, momentum: -0.0006, vwap: 251.6 }, ['trend', 'above_vwap', 'rsi_band']),
+      row('AAPL', 'orb', 'ENTER_LONG', { close: 251.1, range_high: 250.6, range_low: 249.4, volume_ratio: 1.9 }, []),
+    ],
+  }
 }

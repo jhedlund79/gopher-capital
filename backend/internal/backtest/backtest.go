@@ -23,6 +23,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/performance"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/regime"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/scanner"
@@ -48,7 +49,13 @@ type Scratch interface {
 
 // Config holds everything that defines a run besides the date range.
 type Config struct {
-	Strategy        strategy.Strategy
+	// Strategy is the single strategy to replay when Strategies is empty
+	// (kept for older callers).
+	Strategy strategy.Strategy
+	// Strategies are the strategies a request may select from, in
+	// evaluation order; Default are the IDs used when a request selects none.
+	Strategies      []strategy.Strategy
+	Default         []string
 	Timeframe       market.Timeframe
 	Limits          risk.Limits
 	Execution       sim.Config
@@ -90,6 +97,9 @@ type Request struct {
 	To      string   `json:"to"`   // inclusive
 	// StartingCapitalCents overrides the configured starting capital (0 = default).
 	StartingCapitalCents money.Cents `json:"starting_capital_cents,omitempty"`
+	// Strategies selects which strategies to replay together (empty = the
+	// currently enabled ones). One shared book and risk engine either way.
+	Strategies []string `json:"strategies,omitempty"`
 	// ScaleLimits scales the dollar risk limits (exposure, position value,
 	// risk per trade, daily loss) by StartingCapital / configured capital, so
 	// a larger account trades proportionally larger.
@@ -144,7 +154,54 @@ func (r Request) Validate() error {
 			return fmt.Errorf("invalid symbol %q", s)
 		}
 	}
+	if len(r.Strategies) > 5 {
+		return errors.New("at most 5 strategies")
+	}
+	seen := map[string]bool{}
+	for _, id := range r.Strategies {
+		if id == "" || len(id) > 40 || seen[id] {
+			return fmt.Errorf("invalid or duplicate strategy %q", id)
+		}
+		seen[id] = true
+	}
 	return nil
+}
+
+// selectStrategies resolves the request's strategy selection.
+func selectStrategies(cfg Config, ids []string) ([]strategy.Strategy, error) {
+	avail := cfg.Strategies
+	if len(avail) == 0 && cfg.Strategy != nil {
+		avail = []strategy.Strategy{cfg.Strategy}
+	}
+	if len(avail) == 0 {
+		return nil, errors.New("strategy required")
+	}
+	if len(ids) == 0 {
+		ids = cfg.Default
+	}
+	if len(ids) == 0 {
+		return avail[:1], nil
+	}
+	var out []strategy.Strategy
+	for _, id := range ids {
+		found := false
+		for _, s := range avail {
+			if s.ID() == id {
+				found = true
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("unknown strategy %q", id)
+		}
+	}
+	for _, s := range avail { // evaluation order is fixed, not request order
+		for _, id := range ids {
+			if s.ID() == id {
+				out = append(out, s)
+			}
+		}
+	}
+	return out, nil
 }
 
 func validSymbol(s string) bool {
@@ -187,6 +244,7 @@ type Metrics struct {
 	RejectionReasons map[string]int         `json:"rejection_reasons"`
 	ExitReasons      map[string]int         `json:"exit_reasons"`
 	BySymbol         map[string]money.Cents `json:"pnl_by_symbol_cents"`
+	ByStrategy       []performance.Group    `json:"by_strategy"` // closed trades by the strategy that opened them
 	Sessions         int                    `json:"sessions"`
 	HaltedDays       int                    `json:"halted_days"`
 	BuyHoldReturnPct float64                `json:"buy_hold_return_pct"` // equal-weight, no costs
@@ -203,16 +261,18 @@ type Result struct {
 	Request     Request          `json:"request"`
 	Timeframe   market.Timeframe `json:"timeframe"`
 	Feed        market.Feed      `json:"feed"`
-	StrategyID  string           `json:"strategy_id"`
+	StrategyID  string           `json:"strategy_id"` // IDs joined with "+" when several ran together
 	StrategyVer int              `json:"strategy_version"`
 	ParamsHash  string           `json:"params_hash"`
-	Params      any              `json:"params"`
-	Limits      risk.Limits      `json:"limits"`
-	Assumptions map[string]any   `json:"assumptions"`
-	Metrics     Metrics          `json:"metrics"`
-	Trades      []broker.Trade   `json:"trades"`
-	Equity      []EquityPoint    `json:"equity"`
-	Warnings    []string         `json:"warnings"`
+	Params      any              `json:"params"` // the params struct, or id → params when several ran
+	// Strategies lists each replayed strategy with its version and params.
+	Strategies  []StrategyRun  `json:"strategies"`
+	Limits      risk.Limits    `json:"limits"`
+	Assumptions map[string]any `json:"assumptions"`
+	Metrics     Metrics        `json:"metrics"`
+	Trades      []broker.Trade `json:"trades"`
+	Equity      []EquityPoint  `json:"equity"`
+	Warnings    []string       `json:"warnings"`
 	// Diagnostics explains what the scanner saw per symbol.
 	Diagnostics map[string]SymbolDiag `json:"diagnostics"`
 	// BuyHold is each stock's own move; Benchmark is an equal-weight
@@ -223,6 +283,15 @@ type Result struct {
 	Fingerprint string             `json:"fingerprint"` // hash of inputs + data, for reproducibility checks
 }
 
+// StrategyRun identifies one strategy replayed in a run.
+type StrategyRun struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Version    int    `json:"version"`
+	ParamsHash string `json:"params_hash"`
+	Params     any    `json:"params"`
+}
+
 // Summary is the list view of a run.
 type Summary struct {
 	ID         string    `json:"id"`
@@ -231,6 +300,7 @@ type Summary struct {
 	From       string    `json:"from"`
 	To         string    `json:"to"`
 	Symbols    []string  `json:"symbols"`
+	StrategyID string    `json:"strategy_id"`
 	ParamsHash string    `json:"params_hash"`
 	Profile    string    `json:"profile,omitempty"`
 	Metrics    Metrics   `json:"metrics"`
@@ -239,15 +309,12 @@ type Summary struct {
 // Summary returns the list view.
 func (r Result) Summary() Summary {
 	return Summary{ID: r.ID, Name: r.Name, CreatedAt: r.CreatedAt, From: r.Request.From, To: r.Request.To,
-		Symbols: r.Request.Symbols, ParamsHash: r.ParamsHash, Profile: r.Request.Profile, Metrics: r.Metrics}
+		Symbols: r.Request.Symbols, StrategyID: r.StrategyID, ParamsHash: r.ParamsHash, Profile: r.Request.Profile, Metrics: r.Metrics}
 }
 
 // Run executes a backtest. newScratch opens an empty book.
 func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scratch, error), cfg Config, req Request) (Result, error) {
 	began := time.Now()
-	if cfg.Strategy == nil {
-		return Result{}, errors.New("strategy required")
-	}
 	if cfg.QuoteSpreadBps == 0 {
 		cfg.QuoteSpreadBps = 10
 	}
@@ -255,6 +322,10 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
 	if err := req.Validate(); err != nil {
+		return Result{}, err
+	}
+	strats, err := selectStrategies(cfg, req.Strategies)
+	if err != nil {
 		return Result{}, err
 	}
 	from, _ := time.ParseInLocation(time.DateOnly, req.From, market.Exchange)
@@ -291,8 +362,8 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 		cfg.RunID = NewRunID()
 	}
 	res := Result{ID: cfg.RunID, Name: req.Name, CreatedAt: time.Now().UTC(), Request: req, Timeframe: cfg.Timeframe,
-		Feed: src.Feed(), StrategyID: cfg.Strategy.ID(), StrategyVer: cfg.Strategy.Version(), ParamsHash: cfg.Strategy.ParamsHash(),
-		Params: cfg.Strategy.Params(), Limits: cfg.Limits, Warnings: []string{}}
+		Feed: src.Feed(), Limits: cfg.Limits, Warnings: []string{}}
+	describeStrategies(&res, strats)
 	res.Assumptions = map[string]any{
 		"quote_model":      fmt.Sprintf("bid/ask = last completed bar close ± %.1f bps half spread; decisions at bar close", cfg.QuoteSpreadBps/2),
 		"slippage_bps":     cfg.Execution.SlippageBps,
@@ -350,8 +421,10 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 		return Result{}, err
 	}
 	defer scratch.Close()
-	if err := scratch.EnsureStrategy(ctx, cfg.Strategy, strategy.ParamsToJSON(cfg.Strategy.Params())); err != nil {
-		return Result{}, err
+	for _, st := range strats {
+		if err := scratch.EnsureStrategy(ctx, st, strategy.ParamsToJSON(st.Params())); err != nil {
+			return Result{}, err
+		}
 	}
 	rp.now = sessions[0].Open
 	days := int(math.Ceil(sessions[len(sessions)-1].Close.Sub(sessions[0].Open).Hours()/24)) + 1
@@ -373,7 +446,7 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 	if cfg.AIGate != nil {
 		m.AIGate = &AIGateStats{}
 	}
-	sc := scanner.New(rp, scratch, func() strategy.Strategy { return cfg.Strategy }, scanner.Config{
+	sc := scanner.New(rp, scratch, func() []strategy.Strategy { return strats }, scanner.Config{
 		Timeframe: cfg.Timeframe, HistorySessions: cfg.HistorySessions,
 		OnNewSignal: func(ctx context.Context, sig strategy.Signal, _ strategy.Evaluation, _ []market.Bar, _ market.Session) {
 			if sig.Action == strategy.ActionEnterLong {
@@ -456,6 +529,7 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 		final = v.Account.Cash
 	}
 	computeMetrics(m, cfg.StartingCapital, final, res.Trades, res.Equity)
+	m.ByStrategy = performance.ByStrategy(res.Trades)
 	if v.Account != nil {
 		m.Fees = v.Account.Fees
 	}
@@ -499,6 +573,24 @@ func aiAssumption(gated bool) string {
 		return "stored local-AI reviews replayed as a gate (no model is called); signals without a stored review are decided by strategy and risk rules"
 	}
 	return "not replayed: entries decided by strategy and risk rules only"
+}
+
+// describeStrategies records which strategies ran. A single strategy keeps
+// the original shape (StrategyID/ParamsHash/Params of that strategy).
+func describeStrategies(res *Result, strats []strategy.Strategy) {
+	ids, hashes := make([]string, 0, len(strats)), make([]string, 0, len(strats))
+	params := map[string]any{}
+	for _, st := range strats {
+		res.Strategies = append(res.Strategies, StrategyRun{ID: st.ID(), Name: st.Name(), Version: st.Version(),
+			ParamsHash: st.ParamsHash(), Params: st.Params()})
+		ids, hashes = append(ids, st.ID()), append(hashes, st.ParamsHash())
+		params[st.ID()] = st.Params()
+	}
+	res.StrategyID, res.StrategyVer, res.ParamsHash = strings.Join(ids, "+"), strats[0].Version(), strings.Join(hashes, "+")
+	res.Params = params
+	if len(strats) == 1 {
+		res.Params = strats[0].Params()
+	}
 }
 
 // ScaleLimits multiplies the dollar limits by f (counts and prices are kept).

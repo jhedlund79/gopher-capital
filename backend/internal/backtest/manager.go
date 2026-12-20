@@ -121,6 +121,11 @@ func (m *Manager) Start(req Request, fetch bool) (Job, error) {
 	if _, _, err := m.resolve(m.cfg.Config(), req.Profile); err != nil {
 		return Job{}, err
 	}
+	if len(req.Strategies) > 0 && m.cfg.Config != nil {
+		if _, err := selectStrategies(m.cfg.Config(), req.Strategies); err != nil {
+			return Job{}, err
+		}
+	}
 	job, ctx, err := m.begin("run", req, nil, fetch)
 	if err != nil {
 		return Job{}, err

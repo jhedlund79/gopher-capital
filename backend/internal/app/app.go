@@ -95,7 +95,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.buildAlerts()
 	a.buildBacktest()
 	a.buildReports()
-	a.scanner = scanner.New(a.market, db.Strategies(), a.strats.Current, scanner.Config{
+	a.scanner = scanner.New(a.market, db.Strategies(), a.strats.Enabled, scanner.Config{
 		Timeframe: market.Timeframe(cfg.MarketTimeframe), Logger: log.With("component", "scanner"),
 		OnNewSignal: a.onSignal,
 	})

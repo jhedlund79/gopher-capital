@@ -5,6 +5,7 @@ import { DailyPnlChart } from '@/components/charts'
 import { EquityCurve } from '@/components/EquityCurve'
 import { SessionPicker } from '@/components/SessionPicker'
 import { Empty, Kpi, Pnl } from '@/components/sim'
+import { StrategyResultsTable } from '@/components/StrategyResults'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -15,6 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { navigate } from '@/hooks/useHashRoute'
 import { usePolling } from '@/hooks/usePolling'
 import { etShort, exchangeTime, human, usd } from '@/lib/format'
+import { strategyLabel } from '@/lib/strategies'
 import { tokenOf, useApiToken } from '@/lib/token'
 import { exportUrl, generateFinalReport, getDailyReports, getFinalReport } from '@/services/api'
 import type { DailySummary, FinalReport } from '@/types/api'
@@ -47,7 +49,7 @@ function DayCard({ d }: { d: DailySummary }) {
                 <button type="button" onClick={() => navigate(`/journal?trade=${t.id}`)}
                   className="hover:bg-muted/50 flex w-full items-center gap-3 px-3 py-2 text-left text-sm">
                   <span className="w-14 font-mono font-medium">{t.symbol}</span>
-                  <span className="text-muted-foreground flex-1 text-xs">{t.qty} sh · {t.entry_price.toFixed(2)} → {t.exit_price.toFixed(2)} · {human(t.exit_reason)}</span>
+                  <span className="text-muted-foreground flex-1 text-xs">{t.qty} sh · {t.entry_price.toFixed(2)} → {t.exit_price.toFixed(2)} · {human(t.exit_reason)}{t.strategy ? ` · ${strategyLabel(t.strategy)}` : ''}</span>
                   <Pnl cents={t.net_pnl_cents} />
                 </button>
               </li>
@@ -172,6 +174,11 @@ function Final({ r, stored, storedAt }: { r: FinalReport; stored: boolean; store
           ]} />
         </Section>
       </div>
+      {r.strategy.by_strategy && r.strategy.by_strategy.length > 0 && (
+        <Section title="Results by strategy" desc="Signals and closed trades per strategy. All entries went through the same risk engine and, when enabled, the same AI review.">
+          <StrategyResultsTable rows={r.strategy.by_strategy} signals />
+        </Section>
+      )}
       {st.days.length > 0 && (
         <Section title="Daily performance">
           <DailyPnlChart days={st.days} height={180} />

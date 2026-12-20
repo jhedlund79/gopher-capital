@@ -30,16 +30,17 @@ func main() {
 	name := flag.String("name", "", "optional run name")
 	fetch := flag.Bool("fetch", false, "download missing calendar and bars from Alpaca first")
 	profile := flag.String("profile", "", "risk profile: conservative, balanced or aggressive (default: current settings)")
+	strats := flag.String("strategies", "", "comma-separated strategy IDs to replay together, e.g. momentum,orb (default: the enabled ones)")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	if err := run(ctx, os.Stdout, *envFile, *from, *to, *symbols, *name, *profile, *fetch); err != nil {
+	if err := run(ctx, os.Stdout, *envFile, *from, *to, *symbols, *name, *profile, *strats, *fetch); err != nil {
 		fmt.Fprintln(os.Stderr, "FAILED:", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, w io.Writer, envFile, from, to, symbols, name, profile string, fetch bool) error {
+func run(ctx context.Context, w io.Writer, envFile, from, to, symbols, name, profile, strats string, fetch bool) error {
 	cfg, err := config.Load(envFile)
 	if err != nil {
 		return err
@@ -64,6 +65,11 @@ func run(ctx context.Context, w io.Writer, envFile, from, to, symbols, name, pro
 			}
 		}
 	}
+	for _, s := range strings.Split(strats, ",") {
+		if s = strings.ToLower(strings.TrimSpace(s)); s != "" {
+			req.Strategies = append(req.Strategies, s)
+		}
+	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	a, err := app.New(ctx, cfg, log)
 	if err != nil {
@@ -78,13 +84,17 @@ func run(ctx context.Context, w io.Writer, envFile, from, to, symbols, name, pro
 		return err
 	}
 	m := res.Metrics
-	fmt.Fprintf(w, "\nRun %s  (%d sessions, %.1fs, fingerprint %s)\n", res.ID, m.Sessions, float64(res.DurationMs)/1000, res.Fingerprint)
+	fmt.Fprintf(w, "\nStrategy %s\n", res.StrategyID)
+	fmt.Fprintf(w, "Run %s  (%d sessions, %.1fs, fingerprint %s)\n", res.ID, m.Sessions, float64(res.DurationMs)/1000, res.Fingerprint)
 	fmt.Fprintf(w, "  Equity       %s -> %s   net %s (%+.2f%%)\n", m.StartingCapital, m.FinalEquity, m.NetPnL, m.ReturnPct)
 	fmt.Fprintf(w, "  Trades       %d   wins %d   losses %d   win rate %.0f%%\n", m.Trades, m.Wins, m.Losses, m.WinRate*100)
 	fmt.Fprintf(w, "  Avg win/loss %s / %s   expectancy %s   profit factor %.2f\n", m.AvgWin, m.AvgLoss, m.Expectancy, m.ProfitFactor)
 	fmt.Fprintf(w, "  Max drawdown %s (%.2f%%)   fees %s\n", m.MaxDrawdown, m.MaxDrawdownPct, m.Fees)
 	fmt.Fprintf(w, "  Entry signals %d   rejected by risk %d %v\n", m.Signals, m.EntriesRejected, m.RejectionReasons)
 	fmt.Fprintf(w, "  Exits        %v\n", m.ExitReasons)
+	for _, g := range m.ByStrategy {
+		fmt.Fprintf(w, "  %-12s %d trades   net %s   win rate %.0f%%\n", g.Key, g.Trades, g.NetPnL, g.WinRate*100)
+	}
 	fmt.Fprintf(w, "  Buy & hold   %s (%+.2f%%) for the same symbols, equal weight, no costs\n", m.BuyHoldPnL, m.BuyHoldReturnPct)
 	fmt.Fprintln(w, "\n  Symbol  move      bars   scans  usable  entry signals  blocked by risk / skipped / most-failed entry rules")
 	for _, sym := range req.Symbols {

@@ -5,6 +5,8 @@ import { ApiTokenField } from '@/components/ApiTokenField'
 import { ComparisonDetail, ComparisonsTable } from '@/components/BacktestCompare'
 import { EquityCurve } from '@/components/EquityCurve'
 import { Empty, Kpi, Pnl, TradesTable } from '@/components/sim'
+import { StrategyPicker } from '@/components/StrategyPicker'
+import { StrategyResultsTable } from '@/components/StrategyResults'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -16,8 +18,10 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { usePolling } from '@/hooks/usePolling'
+import { useStrategyChoice } from '@/hooks/useStrategyChoice'
 import { etShort, human, usd } from '@/lib/format'
 import { variantLabel } from '@/lib/profiles'
+import { rowsFromGroups, strategyLabel, strategyName } from '@/lib/strategies'
 import { rememberManualToken, tokenOf, useApiToken } from '@/lib/token'
 import { cn } from '@/lib/utils'
 import { cancelBacktest, getBacktest, getBacktests, startBacktest, startComparison } from '@/services/api'
@@ -45,6 +49,7 @@ function NewRun({ list, onStarted }: { list: BacktestList; onStarted: (job: Back
   const [fetchHistory, setFetchHistory] = useState(list.can_fetch)
   const [capital, setCapital] = useState(String((list.default_capital_cents || 100000) / 100))
   const [scale, setScale] = useState(true)
+  const strategies = useStrategyChoice()
   const capitalCents = Math.round(Number(capital.replace(/[$,\s]/g, '')) * 100)
   const capitalOK = Number.isFinite(capitalCents) && capitalCents >= 10_000 && capitalCents <= 1_000_000_000
   const custom = capitalOK && capitalCents !== list.default_capital_cents
@@ -69,7 +74,8 @@ function NewRun({ list, onStarted }: { list: BacktestList; onStarted: (job: Back
     setError('')
     try {
       const syms = symbols.split(/[\s,]+/).map((s) => s.trim().toUpperCase()).filter(Boolean)
-      const base = { name: name.trim(), symbols: syms, from, to, fetch: fetchHistory, starting_capital_cents: capitalCents, scale_limits: custom && scale }
+      const base = { name: name.trim(), symbols: syms, from, to, fetch: fetchHistory, starting_capital_cents: capitalCents, scale_limits: custom && scale,
+        ...(strategies.selected.length ? { strategies: strategies.selected } : {}) }
       const job = mode === 'compare'
         ? await startComparison({ ...base, variants: variantOptions.map((v) => v.id).filter((v) => variants.includes(v)),
           oos_pct: Number(oos), ai_compare: aiCompare }, token)
@@ -89,7 +95,7 @@ function NewRun({ list, onStarted }: { list: BacktestList; onStarted: (job: Back
         <CardTitle>New backtest</CardTitle>
         <CardDescription>
           {mode === 'single'
-            ? 'Replays historical 5-minute bars through the strategy, risk limits and simulated broker. The local AI is not replayed.'
+            ? 'Replays historical 5-minute bars through the selected strategies, risk limits and simulated broker. The local AI is not replayed.'
             : 'Replays the same data once per variant and shows the results side by side, optionally with a walk-forward split and an AI-gate check.'}
         </CardDescription>
         <CardAction>
@@ -136,6 +142,15 @@ function NewRun({ list, onStarted }: { list: BacktestList; onStarted: (job: Back
                 </span>
               </span>
             </label>
+          </div>
+          <div className="space-y-2 md:col-span-2 xl:col-span-3">
+            <Label id="bt-strategies-label">Strategies</Label>
+            <StrategyPicker id="bt-strategies" all={strategies.all} selected={strategies.selected} onChange={strategies.setSelected} />
+            <p className="text-muted-foreground text-xs">
+              {strategies.selected.length > 1
+                ? 'Selected strategies trade one shared account; every entry passes the same risk rules, and results are split by strategy.'
+                : 'Pick one strategy to test it alone, or several to see how they combine. "Live" marks the strategies enabled in Settings.'}
+            </p>
           </div>
           {mode === 'single' ? (
             <div className="space-y-2 md:col-span-2 xl:col-span-3">
@@ -299,7 +314,10 @@ function RunsTable({ runs, selected, onSelect }: { runs: BacktestSummary[]; sele
                 {r.name || r.id}
                 {r.profile && <Badge variant="outline" className="text-[11px]">{variantLabel(r.profile)}</Badge>}
               </div>
-              <div className="text-muted-foreground text-xs">{etShort(r.created_at)}</div>
+              <div className="text-muted-foreground text-xs">
+                {etShort(r.created_at)}
+                {r.strategy_id && <> · {strategyLabel(r.strategy_id)}</>}
+              </div>
             </TableCell>
             <TableCell className="text-xs tabular-nums">{r.from} → {r.to}</TableCell>
             <TableCell className="text-right text-xs tabular-nums">
@@ -462,7 +480,10 @@ function RunDetail({ id }: { id: string }) {
           </p>
         </div>
         <div className="flex gap-2">
-          <Badge variant="outline" className="font-mono">{r.strategy_id} v{r.strategy_version}</Badge>
+          <Badge variant="outline" title={strategyName(r.strategy_id)}>
+            {strategyLabel(r.strategy_id)}
+            {(r.strategies?.length ?? 1) === 1 && <span className="text-muted-foreground font-mono">v{r.strategy_version}</span>}
+          </Badge>
           <Badge variant="outline" className="font-mono" title="Same data, parameters and assumptions give the same fingerprint">
             #{r.fingerprint}
           </Badge>
@@ -508,6 +529,17 @@ function RunDetail({ id }: { id: string }) {
           </CardContent>
         </Card>
       </div>
+      {(r.strategies?.length ?? 0) > 1 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>By strategy</CardTitle>
+            <CardDescription>Closed trades split by the strategy that opened them. Both shared one account and one risk engine.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <StrategyResultsTable rows={rowsFromGroups(m.by_strategy)} empty="No closed trades in this run." />
+          </CardContent>
+        </Card>
+      )}
       {r.diagnostics && (
         <Card>
           <CardHeader>

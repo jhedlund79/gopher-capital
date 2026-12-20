@@ -97,6 +97,8 @@ export interface Signal {
 
 export interface SymbolScan {
   symbol: string
+  /** Strategy this row evaluated (one row per symbol and enabled strategy). */
+  strategy_id?: string
   evaluation?: Evaluation
   signal?: Signal
   new_signal: boolean
@@ -109,6 +111,8 @@ export interface ScanResult {
   session_date: string
   strategy_id: string
   params_hash: string
+  /** Every strategy evaluated by the scan, in evaluation order. */
+  strategies?: { id: string; params_hash: string }[]
   timeframe: string
   symbols: SymbolScan[]
   error?: string
@@ -252,6 +256,8 @@ export interface Trade {
   fees_cents: number
   exit_reason: string
   closed_at: string
+  /** Strategy whose signal opened the position ('' / absent if unknown). */
+  strategy?: string
 }
 
 export interface RiskEvent {
@@ -322,6 +328,8 @@ export interface BacktestRequest {
   starting_capital_cents?: number
   scale_limits?: boolean
   profile?: string // conservative | balanced | aggressive; omitted = current settings
+  /** Strategies replayed together (empty = the enabled ones). */
+  strategies?: string[]
 }
 
 export interface BacktestMetrics {
@@ -345,6 +353,7 @@ export interface BacktestMetrics {
   rejection_reasons: Record<string, number>
   exit_reasons: Record<string, number>
   pnl_by_symbol_cents: Record<string, number>
+  by_strategy?: PerfGroup[]
   sessions: number
   halted_days: number
   buy_hold_return_pct?: number
@@ -370,6 +379,7 @@ export interface BacktestSummary {
   from: string
   to: string
   symbols: string[]
+  strategy_id?: string
   params_hash: string
   profile?: string
   metrics: BacktestMetrics
@@ -506,6 +516,7 @@ export interface BacktestResult {
   strategy_id: string
   strategy_version: number
   params_hash: string
+  strategies?: { id: string; name: string; version: number; params_hash: string }[]
   assumptions: Record<string, string | number | boolean>
   metrics: BacktestMetrics
   trades: Trade[]
@@ -582,6 +593,8 @@ export interface PerfStats {
   by_symbol: PerfGroup[]
   by_exit_reason: PerfGroup[]
   by_entry_hour: PerfGroup[]
+  /** Closed trades by the strategy that opened them. */
+  by_strategy?: PerfGroup[]
   equity: EquityPt[]
   drawdown: EquityPt[]
   generated_at: string
@@ -654,7 +667,14 @@ export interface FinalReport {
   generated_at: string
   complete: boolean
   stats: PerfStats
-  strategy: { strategies: string[] | null; entry_signals: number; exit_signals: number; executed: number; signal_outcomes: Record<string, number> }
+  strategy: {
+    strategies: string[] | null
+    entry_signals: number
+    exit_signals: number
+    executed: number
+    signal_outcomes: Record<string, number>
+    by_strategy?: StrategyResult[]
+  }
   ai: {
     models: ModelStats[] | null
     analyses: number
@@ -729,12 +749,25 @@ export interface BackupInfo {
   created_at: string
 }
 
+export interface StrategyResult {
+  strategy: string
+  entry_signals: number
+  exit_signals: number
+  executed: number
+  trades: number
+  wins: number
+  win_rate: number
+  net_pnl_cents: number
+}
+
 export interface StrategyInfo {
   id: string
   name: string
   description: string
   version: number
   active: boolean
+  /** Signals from this strategy are generated and passed to the risk engine. */
+  enabled?: boolean
   params: Record<string, number | boolean | string>
   defaults: Record<string, number | boolean | string>
   params_hash?: string

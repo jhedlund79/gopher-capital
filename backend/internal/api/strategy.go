@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -12,11 +13,14 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
 )
 
-// Strategies manages the active strategy.
+// Strategies manages the built-in strategies, their parameters and which
+// of them are enabled.
 type Strategies interface {
-	Current() strategy.Strategy
-	Defaults() any
+	All() []strategy.Strategy
+	IsEnabled(id string) bool
+	DefaultsFor(id string) any
 	UpdateParams(ctx context.Context, id string, changes map[string]json.RawMessage) (strategy.Strategy, error)
+	SetEnabled(ctx context.Context, id string, on bool) (strategy.Strategy, error)
 }
 
 // Signals lists recorded signals.
@@ -45,6 +49,7 @@ func (s *server) registerStrategy(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("GET /api/v1/strategies", s.listStrategies)
 	mux.HandleFunc("PUT /api/v1/strategies/{id}/params", s.updateStrategyParams)
+	mux.HandleFunc("PUT /api/v1/strategies/{id}/enabled", s.setStrategyEnabled)
 	mux.HandleFunc("GET /api/v1/signals", s.listSignals)
 	mux.HandleFunc("GET /api/v1/scanner", s.lastScan)
 	mux.HandleFunc("POST /api/v1/scanner/run", s.runScan)
@@ -56,7 +61,8 @@ type StrategyView struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Version     int    `json:"version"`
-	Active      bool   `json:"active"`
+	Active      bool   `json:"active"`  // same as enabled (kept for older clients)
+	Enabled     bool   `json:"enabled"` // signals from this strategy are generated and traded
 	Params      any    `json:"params"`
 	Defaults    any    `json:"defaults"`
 	ParamsHash  string `json:"params_hash"`
@@ -64,12 +70,45 @@ type StrategyView struct {
 }
 
 func (s *server) strategyView(st strategy.Strategy) StrategyView {
-	return StrategyView{ID: st.ID(), Name: st.Name(), Description: st.Description(), Version: st.Version(), Active: true,
-		Params: st.Params(), Defaults: s.o.Strategy.Strategies.Defaults(), ParamsHash: st.ParamsHash(), WarmupBars: st.WarmupBars()}
+	on := s.o.Strategy.Strategies.IsEnabled(st.ID())
+	return StrategyView{ID: st.ID(), Name: st.Name(), Description: st.Description(), Version: st.Version(), Active: on, Enabled: on,
+		Params: st.Params(), Defaults: s.o.Strategy.Strategies.DefaultsFor(st.ID()), ParamsHash: st.ParamsHash(), WarmupBars: st.WarmupBars()}
 }
 
 func (s *server) listStrategies(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"strategies": []StrategyView{s.strategyView(s.o.Strategy.Strategies.Current())}})
+	all := s.o.Strategy.Strategies.All()
+	out := make([]StrategyView, 0, len(all))
+	for _, st := range all {
+		out = append(out, s.strategyView(st))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"strategies": out})
+}
+
+// setStrategyEnabled turns a strategy on or off. Every entry from any
+// strategy still passes the same risk engine.
+func (s *server) setStrategyEnabled(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var body struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body); err != nil || body.Enabled == nil {
+		writeError(w, http.StatusBadRequest, `body must be {"enabled": true|false}`)
+		return
+	}
+	st, err := s.o.Strategy.Strategies.SetEnabled(r.Context(), id, *body.Enabled)
+	if err != nil {
+		code := http.StatusBadRequest
+		if errors.Is(err, strategy.ErrLastEnabled) {
+			code = http.StatusConflict
+		}
+		writeError(w, code, err.Error())
+		return
+	}
+	if s.o.Auditor != nil {
+		details, _ := json.Marshal(map[string]any{"strategy": id, "enabled": *body.Enabled})
+		s.o.Auditor.Record(r.Context(), "strategy", "enabled_changed", string(details))
+	}
+	writeJSON(w, http.StatusOK, s.strategyView(st))
 }
 
 func (s *server) updateStrategyParams(w http.ResponseWriter, r *http.Request) {

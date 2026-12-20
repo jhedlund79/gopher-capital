@@ -1,6 +1,7 @@
 import { TrendingDown, TrendingUp } from 'lucide-react'
 import type { ReactNode } from 'react'
 
+import { StrategyBadge } from '@/components/StrategyBadge'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -106,6 +107,7 @@ export function TradesTable({ items }: { items: Trade[] }) {
         <TableRow>
           <TableHead>Closed</TableHead>
           <TableHead>Symbol</TableHead>
+          <TableHead>Strategy</TableHead>
           <TableHead className="text-right">Qty</TableHead>
           <TableHead className="text-right">Entry</TableHead>
           <TableHead className="text-right">Exit</TableHead>
@@ -119,6 +121,9 @@ export function TradesTable({ items }: { items: Trade[] }) {
           <TableRow key={t.id} className="cursor-pointer" onClick={() => (window.location.hash = `/journal?trade=${t.id}`)} title="Open in the trade journal">
             <TableCell className="text-muted-foreground text-xs">{etShort(t.closed_at)}</TableCell>
             <TableCell className="font-mono font-medium">{t.symbol}</TableCell>
+            <TableCell>
+              <StrategyBadge id={t.strategy} />
+            </TableCell>
             <TableCell className="text-right tabular-nums">{shares(t.qty)}</TableCell>
             <TableCell className="text-right tabular-nums">{t.entry_price.toFixed(2)}</TableCell>
             <TableCell className="text-right tabular-nums">{t.exit_price.toFixed(2)}</TableCell>

@@ -32,6 +32,16 @@ func (a *App) backtestVariant(base backtest.Config, name string) (backtest.Confi
 		return backtest.Config{}, "", fmt.Errorf("profile %s: %w", name, err)
 	}
 	base.Strategy = st
+	// Profiles tune the momentum strategy; other strategies keep their
+	// current parameters.
+	strats := make([]strategy.Strategy, len(base.Strategies))
+	for i, s := range base.Strategies {
+		strats[i] = s
+		if s.ID() == st.ID() {
+			strats[i] = st
+		}
+	}
+	base.Strategies = strats
 	base.Limits = p.Risk.Apply(base.Limits)
 	return base, p.Name, nil
 }

@@ -170,6 +170,9 @@ type Trade struct {
 	ExitReason   string       `json:"exit_reason"`
 	OpenedAt     time.Time    `json:"opened_at"`
 	ClosedAt     time.Time    `json:"closed_at"`
+	// Strategy is the ID of the strategy whose signal opened the position
+	// (derived from the entry order's signal UID when trades are loaded).
+	Strategy string `json:"strategy,omitempty"`
 }
 
 // Account is the cash side of the book.

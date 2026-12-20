@@ -91,6 +91,7 @@ type Stats struct {
 	BySymbol        []Group       `json:"by_symbol"`
 	ByExitReason    []Group       `json:"by_exit_reason"`
 	ByHour          []Group       `json:"by_entry_hour"` // New York hour the position was opened
+	ByStrategy      []Group       `json:"by_strategy"`   // strategy whose signal opened the position
 	Equity          []EquityPoint `json:"equity"`
 	Drawdown        []EquityPoint `json:"drawdown"` // equity minus running peak (≤ 0)
 	GeneratedAt     time.Time     `json:"generated_at"`
@@ -135,7 +136,7 @@ func Compute(in Input) Stats {
 	var grossWin, grossLoss money.Cents
 	var holdMin float64
 	streakW, streakL := 0, 0
-	bySym, byReason, byHour := map[string]*Group{}, map[string]*Group{}, map[string]*Group{}
+	bySym, byReason, byHour, byStrat := map[string]*Group{}, map[string]*Group{}, map[string]*Group{}, map[string]*Group{}
 	add := func(m map[string]*Group, k string, t broker.Trade) {
 		g := m[k]
 		if g == nil {
@@ -178,6 +179,7 @@ func Compute(in Input) Stats {
 		add(bySym, t.Symbol, t)
 		add(byReason, t.ExitReason, t)
 		add(byHour, t.OpenedAt.In(newYork).Format("15:00"), t)
+		add(byStrat, StrategyKey(t), t)
 	}
 	st.Unrealized = st.NetPnL - st.Realized
 	if st.Trades > 0 {
@@ -201,6 +203,7 @@ func Compute(in Input) Stats {
 		st.Slippage += f.Slippage
 	}
 	st.BySymbol, st.ByExitReason, st.ByHour = groups(bySym, true), groups(byReason, true), groups(byHour, false)
+	st.ByStrategy = groups(byStrat, true)
 
 	// Equity curve, drawdown.
 	peak := in.StartingCapital
@@ -322,4 +325,34 @@ func sharpe(r []float64) float64 {
 		return 0
 	}
 	return round2(mean / sd * math.Sqrt(252))
+}
+
+// UnknownStrategy labels trades whose opening signal is not known.
+const UnknownStrategy = "unattributed"
+
+// StrategyKey is the per-strategy grouping key of a trade.
+func StrategyKey(t broker.Trade) string {
+	if t.Strategy == "" {
+		return UnknownStrategy
+	}
+	return t.Strategy
+}
+
+// ByStrategy groups closed trades by the strategy that opened them, best
+// net P&L first.
+func ByStrategy(trades []broker.Trade) []Group {
+	m := map[string]*Group{}
+	for _, t := range trades {
+		g := m[StrategyKey(t)]
+		if g == nil {
+			g = &Group{Key: StrategyKey(t)}
+			m[g.Key] = g
+		}
+		g.Trades++
+		g.NetPnL += t.NetPnL
+		if t.NetPnL > 0 {
+			g.Wins++
+		}
+	}
+	return groups(m, true)
 }

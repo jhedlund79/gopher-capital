@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 import { TradeChart } from '@/components/charts'
 import { SymbolNewsCard } from '@/components/NewsPanel'
 import { Empty, Kpi, Pnl } from '@/components/sim'
+import { StrategyBadge } from '@/components/StrategyBadge'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -12,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { navigate, useHashParams } from '@/hooks/useHashRoute'
 import { usePolling } from '@/hooks/usePolling'
 import { etShort, human, usd } from '@/lib/format'
+import { strategyLabel, strategyName } from '@/lib/strategies'
 import { cn } from '@/lib/utils'
 import { getAllTrades, getJournal } from '@/services/api'
 import type { Journal, Trade } from '@/types/api'
@@ -28,6 +30,7 @@ function TradeList({ trades, selected }: { trades: Trade[]; selected?: number })
               <div className="flex items-baseline gap-2">
                 <span className="font-mono text-sm font-semibold">{t.symbol}</span>
                 <span className="text-muted-foreground text-xs">{t.qty} sh</span>
+                {t.strategy && <span className="text-muted-foreground ml-auto text-[11px] tracking-wide uppercase">{strategyLabel(t.strategy)}</span>}
               </div>
               <div className="text-muted-foreground truncate text-xs">{etShort(t.closed_at)} · {human(t.exit_reason)}</div>
             </div>
@@ -70,7 +73,10 @@ function Detail({ j }: { j: Journal }) {
             {t.qty} shares · {etShort(t.opened_at)} <ArrowRight className="inline size-3" /> {etShort(t.closed_at)}
           </p>
         </div>
-        <Badge variant="outline" className="capitalize">{human(t.exit_reason)}</Badge>
+        <div className="flex items-center gap-2">
+          {(t.strategy || j.signal?.strategy_id) && <StrategyBadge id={t.strategy || j.signal?.strategy_id} />}
+          <Badge variant="outline" className="capitalize">{human(t.exit_reason)}</Badge>
+        </div>
       </div>
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Kpi label="Net P&L" value={<Pnl cents={t.net_pnl_cents} />} sub={`Gross ${usd(t.gross_pnl_cents, true)} · fees ${usd(t.fees_cents)}`} />
@@ -92,7 +98,7 @@ function Detail({ j }: { j: Journal }) {
           <CardHeader>
             <CardTitle className="flex items-center gap-2"><Target className="size-4" /> Why it entered</CardTitle>
             <CardDescription>
-              {j.signal ? `${j.signal.strategy_id} signal at ${j.signal.price.toFixed(2)}, score ${j.signal.score.toFixed(2)}` : 'No linked signal'}
+              {j.signal ? `${strategyName(j.signal.strategy_id)} signal at ${j.signal.price.toFixed(2)}, score ${j.signal.score.toFixed(2)}` : 'No linked signal'}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
