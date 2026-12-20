@@ -595,13 +595,14 @@ export interface SettingsValues {
   risk: RiskSettings
   ai: AIRuntime
   alerts: AlertSettings
+  screener: ScreenerConfig
 }
 
 export interface SettingsView {
   values: SettingsValues
   defaults: SettingsValues
-  overridden: Record<'symbols' | 'risk' | 'ai' | 'alerts', boolean>
-  bounds: { MaxExposure: number; MaxSymbols: number }
+  overridden: Record<'symbols' | 'risk' | 'ai' | 'alerts' | 'screener', boolean>
+  bounds: { MaxExposure: number; MaxSymbols: number; MaxUniverse?: number }
   alert_events: string[]
   live_trading_enabled: boolean
   trading_mode: string
@@ -633,4 +634,47 @@ export interface StrategyInfo {
   defaults: Record<string, number | boolean | string>
   params_hash?: string
   warmup_bars?: number
+}
+
+/** Daily screener settings (dollars are filters, not accounting values). */
+export interface ScreenerConfig {
+  enabled: boolean
+  max_picks: number
+  min_price: number
+  max_price: number
+  max_change_pct: number
+  sources: ('most_active' | 'gainers')[] | null
+  exclude: string[] | null
+}
+
+export interface ScreenerPick {
+  symbol: string
+  rank: number
+  score: number
+  price: number
+  volume?: number
+  trade_count?: number
+  percent_change?: number
+  reasons: string[]
+}
+
+export interface ScreenerResult {
+  date: string
+  phase: 'premarket' | 'open' | 'manual'
+  ran_at: string
+  data_as_of?: string
+  candidates: number
+  picks: ScreenerPick[]
+  rejected: { symbol: string; reason: string }[]
+  errors?: string[]
+  config: ScreenerConfig
+}
+
+export interface ScreenerView {
+  available: boolean
+  config: ScreenerConfig
+  last: ScreenerResult | null
+  universe: { pinned: string[]; picks: string[]; positions: string[]; effective: string[] }
+  next_run?: string
+  running: boolean
 }

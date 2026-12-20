@@ -447,6 +447,55 @@ components:
         limits: { type: object, additionalProperties: true }
         execution: { type: object, additionalProperties: true }
         feed: { type: string }
+    ScreenerConfig:
+      type: object
+      description: Daily screener settings (also the `screener` section of PUT /settings).
+      properties:
+        enabled: { type: boolean }
+        max_picks: { type: integer, minimum: 0, maximum: 25 }
+        min_price: { type: number, description: Dollars (filter only) }
+        max_price: { type: number, description: Dollars; 0 = no maximum }
+        max_change_pct: { type: number, description: Skip stocks that moved more than this percent; 0 = no limit }
+        sources: { type: array, items: { type: string, enum: [most_active, gainers] } }
+        exclude: { type: array, items: { type: string } }
+    ScreenerPick:
+      type: object
+      properties:
+        symbol: { type: string }
+        rank: { type: integer }
+        score: { type: number }
+        price: { type: number }
+        volume: { type: integer }
+        trade_count: { type: integer }
+        percent_change: { type: number }
+        reasons: { type: array, items: { type: string } }
+    ScreenerResult:
+      type: object
+      properties:
+        date: { type: string, description: Exchange date (YYYY-MM-DD) the picks apply to }
+        phase: { type: string, enum: [premarket, open, manual] }
+        ran_at: { type: string, format: date-time }
+        data_as_of: { type: string, format: date-time }
+        candidates: { type: integer }
+        picks: { type: array, items: { $ref: "#/components/schemas/ScreenerPick" } }
+        rejected: { type: array, items: { type: object, properties: { symbol: { type: string }, reason: { type: string } } } }
+        errors: { type: array, items: { type: string } }
+        config: { $ref: "#/components/schemas/ScreenerConfig" }
+    ScreenerView:
+      type: object
+      properties:
+        available: { type: boolean, description: False without Alpaca market data }
+        config: { $ref: "#/components/schemas/ScreenerConfig" }
+        last: { oneOf: [{ $ref: "#/components/schemas/ScreenerResult" }, { type: "null" }] }
+        universe:
+          type: object
+          properties:
+            pinned: { type: array, items: { type: string } }
+            picks: { type: array, items: { type: string } }
+            positions: { type: array, items: { type: string } }
+            effective: { type: array, items: { type: string } }
+        next_run: { type: string }
+        running: { type: boolean }
 paths:
   /health:
     get:
@@ -739,3 +788,23 @@ paths:
       responses:
         "200": { description: Result, content: { application/json: { schema: { $ref: "#/components/schemas/BacktestResult" } } } }
         "404": { description: Unknown run, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /screener:
+    get:
+      summary: Daily screener settings, last result and the effective symbol universe (watchlist + today's picks + open positions)
+      operationId: getScreener
+      responses:
+        "200": { description: Screener, content: { application/json: { schema: { $ref: "#/components/schemas/ScreenerView" } } } }
+  /screener/run:
+    post:
+      summary: Run the screener now (read-only Alpaca screener data); picks are added to today's universe
+      operationId: runScreener
+      security: [{ bearerToken: [] }]
+      responses:
+        "200":
+          description: Result
+          content:
+            application/json:
+              schema: { type: object, properties: { result: { $ref: "#/components/schemas/ScreenerResult" }, screener: { $ref: "#/components/schemas/ScreenerView" } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: Screener turned off or already running, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: No Alpaca market data configured, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }

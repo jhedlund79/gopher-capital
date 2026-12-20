@@ -38,7 +38,7 @@ function failedChecks(s: SymbolScan): string {
   return failed.length ? `fails: ${failed.join(', ')}` : ''
 }
 
-function ScanTable({ scan }: { scan: ScanResult }) {
+function ScanTable({ scan, picks }: { scan: ScanResult; picks?: string[] }) {
   return (
     <Table>
       <TableHeader>
@@ -59,7 +59,14 @@ function ScanTable({ scan }: { scan: ScanResult }) {
           const vsVwap = ind.vwap ? ind.close / ind.vwap - 1 : undefined
           return (
             <TableRow key={s.symbol}>
-              <TableCell className="font-mono font-medium">{s.symbol}</TableCell>
+              <TableCell className="font-mono font-medium">
+                <span className="inline-flex items-center gap-2">
+                  {s.symbol}
+                  {picks?.includes(s.symbol) && (
+                    <Badge variant="outline" className="px-1.5 py-0 font-sans text-[10px] font-normal" title="Added by today's screener">screener</Badge>
+                  )}
+                </span>
+              </TableCell>
               <TableCell className="text-right tabular-nums">{num(ind.close)}</TableCell>
               <TableCell className="text-right tabular-nums">{num(ind.rsi, 1)}</TableCell>
               <TableCell className="text-right tabular-nums">{num(ind.relative_volume)}</TableCell>
@@ -96,7 +103,8 @@ function SignalList({ signals }: { signals: Signal[] }) {
   )
 }
 
-export function ScannerPanel({ pollMs = 15_000 }: { pollMs?: number }) {
+/** picks, when given, tags symbols that today's screener added. */
+export function ScannerPanel({ pollMs = 15_000, picks }: { pollMs?: number; picks?: string[] }) {
   const scan = usePolling(getLastScan, pollMs)
   const signals = usePolling(getSignals, pollMs)
 
@@ -133,7 +141,7 @@ export function ScannerPanel({ pollMs = 15_000 }: { pollMs?: number }) {
             <AlertDescription>{scan.data.scan.error}</AlertDescription>
           </Alert>
         )}
-        {scan.kind === 'ready' && scan.data.scan && scan.data.scan.symbols.length > 0 && <ScanTable scan={scan.data.scan} />}
+        {scan.kind === 'ready' && scan.data.scan && scan.data.scan.symbols.length > 0 && <ScanTable scan={scan.data.scan} picks={picks} />}
         <div className="space-y-2">
           <h3 className="text-sm font-medium">Recent signals</h3>
           {signals.kind === 'ready' ? <SignalList signals={signals.data.signals} /> : <Skeleton className="h-10 w-full" />}

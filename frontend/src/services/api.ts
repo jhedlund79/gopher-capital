@@ -28,6 +28,8 @@ import type {
   Signal,
   SimulationView,
   Trade,
+  ScreenerResult,
+  ScreenerView,
 } from '@/types/api'
 
 const BASE = '/api/v1'
@@ -203,5 +205,9 @@ export const getAlerts = (after = 0, signal?: AbortSignal) => getJSON<{ alerts: 
 export const sendTestAlert = (token: string) => postJSON<{ alerts: AlertItem[] }>('/alerts/test', token, {})
 
 export const getBackups = (signal?: AbortSignal) => getJSON<{ backups: BackupInfo[] }>('/backups', signal)
+
+export const getScreener = (signal?: AbortSignal) => getJSON<ScreenerView>('/screener', signal)
+
+export const runScreener = (token: string) => postJSON<{ result: ScreenerResult; screener: ScreenerView }>('/screener/run', token, {})
 
 export const runBackup = (token: string) => postJSON<{ backup: BackupInfo }>('/backups', token, {})

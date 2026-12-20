@@ -165,11 +165,12 @@ const final = {
 }
 
 const risk = { max_open_positions: 2, max_exposure_cents: 50000, max_position_value_cents: 25000, risk_per_trade_min_cents: 300, risk_per_trade_max_cents: 500, daily_loss_limit_cents: 1000, max_trades_per_day: 3 }
+const screenerCfg = { enabled: true, max_picks: 10, min_price: 5, max_price: 0, max_change_pct: 40, sources: ['most_active', 'gainers'], exclude: ['TQQQ', 'SOXL'] }
 const settings = {
   values: { symbols: ['SPY', 'QQQ', 'IWM', 'AAPL', 'MSFT', 'NVDA', 'AMZN', 'META', 'GOOGL', 'AMD', 'TSLA'], risk, ai: { mode: 'gate', model: 'qwen3.8:27b', min_confidence: 0.6 },
-    alerts: { desktop: true, ntfy_server: 'https://ntfy.sh', ntfy_topic: '', events: [] } },
-  defaults: { symbols: ['SPY'], risk, ai: { mode: 'gate', model: 'qwen3.8:27b', min_confidence: 0.6 }, alerts: { desktop: true, ntfy_server: 'https://ntfy.sh', ntfy_topic: '', events: [] } },
-  overridden: { symbols: true, risk: false, ai: false, alerts: false }, bounds: { MaxExposure: 100000, MaxSymbols: 50 },
+    alerts: { desktop: true, ntfy_server: 'https://ntfy.sh', ntfy_topic: '', events: [] }, screener: screenerCfg },
+  defaults: { symbols: ['SPY'], risk, ai: { mode: 'gate', model: 'qwen3.8:27b', min_confidence: 0.6 }, alerts: { desktop: true, ntfy_server: 'https://ntfy.sh', ntfy_topic: '', events: [] }, screener: { ...screenerCfg, exclude: [] } },
+  overridden: { symbols: true, risk: false, ai: false, alerts: false, screener: true }, bounds: { MaxExposure: 100000, MaxSymbols: 50, MaxUniverse: 60 },
   alert_events: ['trade', 'risk_halt', 'emergency', 'data_stale', 'ai_down', 'session', 'daily_summary', 'health'], live_trading_enabled: false, trading_mode: 'simulation',
 }
 
@@ -183,6 +184,30 @@ const alerts = { alerts: [
   { id: 2, time: '2026-12-21T16:40:00Z', kind: 'risk_halt', title: 'Trading halted for today', body: 'daily loss -$10.12 reached the $10.00 limit', priority: 'high', channels: ['dashboard', 'desktop'] },
 ] }
 
+const picks = [
+  { symbol: 'PLTR', rank: 1, score: 1.94, price: 78.7, volume: 61_200_000, trade_count: 410_000, percent_change: 8.4, reasons: ['#4 most active by volume (61.2M shares)', '#2 top gainer (+8.4%)'] },
+  { symbol: 'SOFI', rank: 2, score: 0.96, price: 14.32, volume: 88_400_000, trade_count: 300_000, reasons: ['#3 most active by volume (88.4M shares)'] },
+  { symbol: 'SMCI', rank: 3, score: 0.93, price: 41.05, percent_change: 6.1, reasons: ['#3 top gainer (+6.1%)'] },
+  { symbol: 'INTC', rank: 4, score: 0.9, price: 22.6, volume: 52_000_000, trade_count: 180_000, reasons: ['#6 most active by volume (52.0M shares)'] },
+  { symbol: 'RIVN', rank: 5, score: 0.86, price: 16.4, volume: 41_900_000, trade_count: 150_000, reasons: ['#8 most active by volume (41.9M shares)'] },
+]
+const screener = {
+  available: true, config: screenerCfg, running: false, next_run: 'today 09:50 ET',
+  last: { date: '2026-12-21', phase: 'premarket', ran_at: '2026-12-21T14:20:02Z', data_as_of: '2026-12-18T21:00:00Z', candidates: 74, picks,
+    rejected: [{ symbol: 'TQQQ', reason: 'on your exclude list' }, { symbol: 'SNDL', reason: 'price $1.84 is below the $5.00 minimum' },
+      { symbol: 'MOON', reason: 'moved +142%, above the 40% limit' }, { symbol: 'ABCD', reason: 'not on a listed exchange (OTC)' }], config: screenerCfg },
+  universe: { pinned: settings.values.symbols, picks: picks.map((p) => p.symbol), positions: ['NVDA'], effective: [...settings.values.symbols, ...picks.map((p) => p.symbol)] },
+}
+
+const ind = (close: number, rsi: number, rv: number, mom: number, vwap: number) => ({ close, rsi, relative_volume: rv, momentum: mom, vwap })
+const scan = { ran_at: '2026-12-21T16:55:00Z', live: true, session_date: '2026-12-21', strategy_id: 'momentum', params_hash: '3f9a2c1d7e', timeframe: '5Min',
+  symbols: [
+    { symbol: 'NVDA', new_signal: false, evaluation: { symbol: 'NVDA', price: 141.2, action: 'HOLD', score: 0.4, indicators: ind(141.2, 61.2, 1.3, 0.003, 140.6), entry_checks: [{ name: 'relative_volume', passed: false }], exit_checks: [] } },
+    { symbol: 'PLTR', new_signal: true, evaluation: { symbol: 'PLTR', price: 79.1, action: 'ENTER_LONG', score: 0.78, indicators: ind(79.1, 64.8, 2.4, 0.006, 78.2), entry_checks: [], exit_checks: [], note: 'all entry checks passed' } },
+    { symbol: 'SOFI', new_signal: false, evaluation: { symbol: 'SOFI', price: 14.3, action: 'HOLD', score: 0.2, indicators: ind(14.3, 48.1, 1.1, -0.001, 14.4), entry_checks: [{ name: 'rsi_band', passed: false }], exit_checks: [] } },
+    { symbol: 'SPY', new_signal: false, evaluation: { symbol: 'SPY', price: 601.3, action: 'HOLD', score: 0.3, indicators: ind(601.3, 55, 0.9, 0.001, 600.9), entry_checks: [{ name: 'relative_volume', passed: false }], exit_checks: [] } },
+  ] }
+
 /** Returns a fixture for a product endpoint, or undefined. */
 export function productFixture(p: string, url: URL): unknown {
   if (p === '/sessions') return { sessions: [session, { ...session, id: 'sim_old', name: 'Trial run', status: 'completed', started_at: '2026-11-01T14:00:00Z' }] }
@@ -194,6 +219,8 @@ export function productFixture(p: string, url: URL): unknown {
   if (p === '/reports/final') return { stored: false, report: final }
   if (p === '/settings') return settings
   if (p === '/strategies') return strategies
+  if (p === '/screener') return screener
+  if (p === '/scanner') return { scan }
   if (p === '/alerts') return alerts
   if (p === '/backups') return { backups: [{ name: 'microtrader-20261219-213000.db', size_bytes: 4_200_000, created_at: '2026-12-19T21:30:00Z' }] }
   return undefined

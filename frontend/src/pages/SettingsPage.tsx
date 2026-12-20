@@ -2,6 +2,7 @@ import { BellRing, Database, Download, Loader2, Lock, Plus, RotateCcw, Save, X }
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 
 import { ApiTokenField } from '@/components/ApiTokenField'
+import { ScreenerCard } from '@/components/ScreenerCard'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -30,7 +31,7 @@ import {
 } from '@/services/api'
 import type { AIRuntime, AlertSettings, RiskSettings, SettingsValues, SettingsView, StrategyInfo } from '@/types/api'
 
-type Section = 'symbols' | 'risk' | 'ai' | 'alerts'
+type Section = 'symbols' | 'risk' | 'ai' | 'alerts' | 'screener'
 
 /** Save / reset footer shared by every section. */
 function Footer({ dirty, busy, overridden, onSave, onReset, error, saved, token }: {
@@ -109,7 +110,7 @@ function SymbolsCard({ view, token, onSaved }: { view: SettingsView; token: Toke
     s.clear()
   }
   return (
-    <SectionCard title="Watchlist" desc={`Symbols the scanner evaluates and the simulation may trade (max ${view.bounds.MaxSymbols}). New symbols are backfilled right away.`}
+    <SectionCard title="Watchlist" desc={`Symbols always scanned and tradable (max ${view.bounds.MaxSymbols}), on top of the daily screener's picks. New symbols are backfilled right away.`}
       footer={<Footer dirty={dirty} busy={s.busy} overridden={view.overridden.symbols} error={s.error} saved={s.saved} token={tokenOf(token)}
         onSave={() => s.run(() => saveSettings({ symbols: list }, tokenOf(token)))} onReset={() => s.run(() => resetSettings(['symbols'], tokenOf(token)))} />}>
       <div className="flex flex-wrap gap-2" aria-label="Symbols">
@@ -404,6 +405,7 @@ export function SettingsPage() {
     <div className="space-y-6">
       {token.kind !== 'auto' && <ApiTokenField state={token} onChange={setToken} />}
       <SymbolsCard view={view} token={token} onSaved={setView} />
+      <ScreenerCard view={view} token={token} onSaved={setView} />
       <RiskCard view={view} token={token} onSaved={setView} />
       <div className="grid items-start gap-6 xl:grid-cols-2">
         <AICard view={view} token={token} onSaved={setView} />
