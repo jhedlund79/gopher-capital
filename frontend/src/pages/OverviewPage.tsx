@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Skeleton } from '@/components/ui/skeleton'
 import { PollView, friendlyError } from '@/components/LoadState'
 import { usePolling } from '@/hooks/usePolling'
+import { AutopilotBanner } from '@/pages/AutopilotPage'
 import { exchangeTime } from '@/lib/format'
 import { getRiskEvents, getSimulation, getTrades } from '@/services/api'
 
@@ -56,6 +57,7 @@ export function OverviewPage() {
           <AlertDescription>{v.session.notes || 'Open positions are still managed.'}</AlertDescription>
         </Alert>
       )}
+      <AutopilotBanner />
       {v?.session && <KpiStrip v={v} />}
       <EquityChart />
       {v?.session && (

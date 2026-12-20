@@ -821,6 +821,131 @@ components:
         regime_config: { $ref: "#/components/schemas/RegimeConfig" }
         news_config: { $ref: "#/components/schemas/NewsConfig" }
         news_available: { type: boolean }
+    AutopilotSegment:
+      type: object
+      description: Compact replay result on one window of stored history (money in integer cents).
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        sessions: { type: integer }
+        trades: { type: integer }
+        net_pnl_cents: { type: integer }
+        return_pct: { type: number }
+        win_rate: { type: number }
+        profit_factor: { type: number }
+        max_drawdown_cents: { type: integer }
+        max_drawdown_pct: { type: number }
+        starting_capital_cents: { type: integer }
+    AutopilotPair:
+      type: object
+      properties:
+        in_sample: { $ref: "#/components/schemas/AutopilotSegment" }
+        out_of_sample: { $ref: "#/components/schemas/AutopilotSegment" }
+    AutopilotCandidate:
+      type: object
+      description: A proposed change (data only, never code). Shared contract in internal/candidates.
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [params, rules] }
+        strategy_id: { type: string }
+        params: { type: object, additionalProperties: true }
+        rule_spec: { description: Declarative rule spec (lab), validated before it runs }
+        source: { type: string, examples: ["tuner:search", "tuner:ai", "lab:ai"] }
+        model: { type: string }
+        rationale: { type: string, description: Proposer's explanation (untrusted text) }
+        created_at: { type: string, format: date-time }
+    AutopilotSettings:
+      type: object
+      description: The autopilot's own knobs, each held inside hard bounds. None reaches a risk limit; unknown keys are refused.
+      properties:
+        enabled: { type: boolean }
+        paused: { type: boolean }
+        paused_reason: { type: string }
+        nightly: { type: boolean }
+        weekly: { type: boolean }
+        use_ai: { type: boolean }
+        nightly_candidates: { type: integer, minimum: 1, maximum: 24 }
+        weekly_candidates: { type: integer, minimum: 1, maximum: 60 }
+        oos_pct: { type: integer, minimum: 20, maximum: 50 }
+        min_trades: { type: integer, minimum: 3, maximum: 200 }
+        margin_pct: { type: number, minimum: 0, maximum: 100 }
+        margin_cents: { type: integer, minimum: 0, maximum: 100000 }
+        max_drawdown_worsen_pct: { type: number, minimum: 0, maximum: 50 }
+        max_step_pct: { type: number, minimum: 5, maximum: 50 }
+        cooldown_hours: { type: integer, minimum: 0, maximum: 720 }
+        monitor_sessions: { type: integer, minimum: 1, maximum: 30 }
+        rollback_drawdown_mult: { type: number, minimum: 1, maximum: 5 }
+    AutopilotChange:
+      type: object
+      description: One stored decision (promotion, rollback, manual revert or rejection).
+      properties:
+        id: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        action: { type: string, enum: [promote, rollback, revert, reject] }
+        status: { type: string, enum: [monitoring, confirmed, rolled_back, reverted, superseded, rejected, done] }
+        run_id: { type: string }
+        related_id: { type: integer }
+        source: { type: string }
+        kind: { type: string, enum: [params, rules] }
+        strategy_id: { type: string }
+        candidate: { $ref: "#/components/schemas/AutopilotCandidate" }
+        before: { type: [object, "null"] }
+        after: { type: [object, "null"] }
+        diff: { type: array, items: { type: object, properties: { key: { type: string }, from: {}, to: {} } } }
+        evidence:
+          type: object
+          properties:
+            split: { type: object }
+            baseline: { $ref: "#/components/schemas/AutopilotPair" }
+            candidate: { $ref: "#/components/schemas/AutopilotPair" }
+            live: { type: object, properties: { sessions: { type: integer }, trades: { type: integer }, net_pnl_cents: { type: integer }, max_drawdown_cents: { type: integer } } }
+            expected_per_session_cents: { type: number }
+            prior_per_session_cents: { type: number }
+        reasons: { type: array, items: { type: string } }
+        explanation: { type: string }
+        explanation_model: { type: string, description: Local model that wrote the explanation; empty = template text }
+    AutopilotRun:
+      type: object
+      properties:
+        id: { type: string }
+        trigger: { type: string, enum: [nightly, weekly, manual] }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        status: { type: string, enum: [running, done, failed, skipped, cancelled] }
+        error: { type: string }
+        outcome: { type: string }
+        split: { type: object }
+        baseline: { $ref: "#/components/schemas/AutopilotPair" }
+        candidates:
+          type: [array, "null"]
+          items:
+            type: object
+            properties:
+              candidate: { $ref: "#/components/schemas/AutopilotCandidate" }
+              diff: { type: array, items: { type: object } }
+              result: { $ref: "#/components/schemas/AutopilotPair" }
+              status: { type: string, enum: [rejected, failed, screened_out, failed_guardrails, eligible, promoted, not_applied] }
+              reasons: { type: array, items: { type: string } }
+              rank: { type: integer }
+        sources: { type: object, additionalProperties: { type: string } }
+        change_id: { type: integer }
+        duration_ms: { type: integer }
+    AutopilotStatus:
+      type: object
+      properties:
+        settings: { $ref: "#/components/schemas/AutopilotSettings" }
+        running: { $ref: "#/components/schemas/AutopilotRun" }
+        step: { type: string }
+        next_run: { type: string, format: date-time }
+        next_run_kind: { type: string, enum: [nightly, weekly] }
+        last_run: { $ref: "#/components/schemas/AutopilotRun" }
+        monitoring: { $ref: "#/components/schemas/AutopilotChange" }
+        recent: { $ref: "#/components/schemas/AutopilotChange" }
+        sources: { type: array, items: { type: string } }
+        never_tuned: { type: array, items: { type: string } }
+        bounds: { type: object, additionalProperties: { type: object, additionalProperties: { type: object, properties: { min: { type: number }, max: { type: number }, int: { type: boolean } } } } }
+        counts: { type: object, additionalProperties: { type: integer } }
 paths:
   /health:
     get:
@@ -1302,3 +1427,74 @@ paths:
       operationId: getSetupStatus
       responses:
         "200": { description: Checks, content: { application/json: { schema: { $ref: "#/components/schemas/SetupStatus" } } } }
+  /autopilot:
+    get:
+      summary: Autopilot status (settings, run in progress, next run, last run, promotion under watch, recent change, bounds)
+      operationId: getAutopilot
+      responses:
+        "200": { description: Status, content: { application/json: { schema: { $ref: "#/components/schemas/AutopilotStatus" } } } }
+  /autopilot/history:
+    get:
+      summary: Stored autopilot decisions, newest first
+      operationId: getAutopilotHistory
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200": { description: Changes, content: { application/json: { schema: { type: object, properties: { changes: { type: array, items: { $ref: "#/components/schemas/AutopilotChange" } } } } } } }
+        "400": { description: Invalid limit, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /autopilot/candidates:
+    get:
+      summary: Candidate leaderboard of the run in progress, or of the latest run
+      operationId: getAutopilotCandidates
+      responses:
+        "200": { description: Run, content: { application/json: { schema: { type: object, properties: { run: { oneOf: [{ $ref: "#/components/schemas/AutopilotRun" }, { type: "null" }] }, running: { type: boolean }, step: { type: string } } } } } }
+  /autopilot/runs:
+    get:
+      summary: Recent autopilot runs without per-candidate detail
+      operationId: getAutopilotRuns
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 20 } }
+      responses:
+        "200": { description: Runs, content: { application/json: { schema: { type: object, properties: { runs: { type: array, items: { $ref: "#/components/schemas/AutopilotRun" } } } } } } }
+  /autopilot/run:
+    post:
+      summary: Start an autopilot run now (background; audited)
+      description: Evaluates candidates on the full stored history with a walk-forward split; promotes at most one, only if every guardrail passes and the autopilot is on, not paused and out of cooldown.
+      operationId: runAutopilot
+      security: [{ bearerToken: [] }]
+      responses:
+        "202": { description: Started, content: { application/json: { schema: { type: object, properties: { run_id: { type: string } } } } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: A run is already in progress, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /autopilot/cancel:
+    post:
+      summary: Cancel the autopilot run in progress (audited)
+      operationId: cancelAutopilot
+      security: [{ bearerToken: [] }]
+      responses:
+        "200": { description: Cancelled, content: { application/json: { schema: { type: object, properties: { cancelled: { type: boolean } } } } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: No run in progress, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /autopilot/revert/{id}:
+    post:
+      summary: Undo an automatic promotion (restores the previous strategy settings; audited, alerted)
+      operationId: revertAutopilotChange
+      security: [{ bearerToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200": { description: The revert record, content: { application/json: { schema: { $ref: "#/components/schemas/AutopilotChange" } } } }
+        "400": { description: Not revertible, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "404": { description: Unknown change, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: Settings were changed since the promotion; nothing restored (marked superseded), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /autopilot/settings:
+    put:
+      summary: Update autopilot settings (partial; audited). Risk limits are not accepted here.
+      operationId: saveAutopilotSettings
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AutopilotSettings" } } } }
+      responses:
+        "200": { description: Saved settings, content: { application/json: { schema: { $ref: "#/components/schemas/AutopilotSettings" } } } }
+        "400": { description: Invalid or unknown setting, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }

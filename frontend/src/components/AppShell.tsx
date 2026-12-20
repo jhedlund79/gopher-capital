@@ -5,6 +5,7 @@ import { AlertsBell } from '@/components/AlertsBell'
 import { CommandPalette } from '@/components/CommandPalette'
 import { LiveIndicator } from '@/components/LiveIndicator'
 import { ModeBadge } from '@/components/ModeBadge'
+import { AutopilotChip } from '@/pages/AutopilotPage'
 import { RegimeChip } from '@/components/RegimeCard'
 import { ServerGate } from '@/components/ServerStatus'
 import { ThemeToggle } from '@/components/ThemeToggle'
@@ -128,6 +129,7 @@ export function AppShell({ route, children }: { route: string; children: ReactNo
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <h1 className="shrink-0 text-sm font-semibold whitespace-nowrap">{current.title}</h1>
             <ModeBadge />
+            <AutopilotChip />
           </div>
           <CommandPalette />
           <LiveIndicator />

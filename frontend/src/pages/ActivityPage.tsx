@@ -21,6 +21,7 @@ const categories: { value: string; label: string; cats: string }[] = [
   { value: 'ai', label: 'AI', cats: 'ai' },
   { value: 'risk', label: 'Risk', cats: 'risk' },
   { value: 'alerts', label: 'Alerts', cats: 'alert' },
+  { value: 'autopilot', label: 'Autopilot', cats: 'autopilot' },
   { value: 'system', label: 'System', cats: 'system,security,simulation,settings,market,scanner,backtest,report,strategy' },
 ]
 
