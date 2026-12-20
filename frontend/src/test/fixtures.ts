@@ -25,9 +25,9 @@ export const simView = {
 
 export const trades = [
   { id: 1, symbol: 'MSFT', qty: 1, entry_price: 400.12, exit_price: 398.61, net_pnl_cents: -152, fees_cents: 1,
-    exit_reason: 'end_of_day', closed_at: '2026-12-21T20:52:00Z' },
+    exit_reason: 'end_of_day', closed_at: '2026-12-21T20:52:00Z', strategy: 'momentum' },
   { id: 2, symbol: 'NVDA', qty: 1, entry_price: 140.05, exit_price: 143.35, net_pnl_cents: 329, fees_cents: 1,
-    exit_reason: 'target', closed_at: '2026-12-21T17:10:00Z' },
+    exit_reason: 'target', closed_at: '2026-12-21T17:10:00Z', strategy: 'orb' },
 ]
 
 export const fills = [
@@ -68,7 +68,7 @@ export function backtestResult() {
       const pnl = reason === 'stop' ? -310 - ((d * 37) % 120) : reason === 'target' ? 520 + ((d * 53) % 140) : ((d * 97) % 400) - 150
       const entry = 100 + ((d * 31) % 300) + 0.37
       trades.push({ id, symbol: syms[(d * 3 + id) % syms.length], qty: 1 + (d % 2), entry_price: entry, exit_price: +(entry + pnl / 100).toFixed(2),
-        fees_cents: 1, net_pnl_cents: pnl, exit_reason: reason,
+        fees_cents: 1, net_pnl_cents: pnl, exit_reason: reason, strategy: d % 3 === 0 ? 'orb' : 'momentum',
         closed_at: new Date(open + 9_000_000 + (d % 4) * 1_800_000).toISOString() })
       id++
     }
@@ -88,11 +88,20 @@ export function backtestResult() {
     signals: 41, entries_rejected: 15, rejection_reasons: { max_trades_per_day: 9, max_open_positions: 4, no_duplicate: 2 },
     exit_reasons: by((t) => t.exit_reason, () => 1), pnl_by_symbol_cents: by((t) => t.symbol, (t) => t.net_pnl_cents),
     sessions: 20, halted_days: 0,
+    by_strategy: Object.entries(by((t) => t.strategy ?? '', (t) => t.net_pnl_cents)).map(([key, pnl]) => {
+      const ts = trades.filter((t) => t.strategy === key)
+      const w = ts.filter((t) => t.net_pnl_cents > 0).length
+      return { key, trades: ts.length, wins: w, win_rate: +(w / ts.length).toFixed(2), net_pnl_cents: pnl }
+    }).sort((a, b) => b.net_pnl_cents - a.net_pnl_cents),
   }
-  const request = { name: 'November, default params', symbols: syms, from: '2026-11-02', to: '2026-11-27' }
+  const request = { name: 'November, momentum + ORB', symbols: syms, from: '2026-11-02', to: '2026-11-27', strategies: ['momentum', 'orb'] }
   return {
     id: 'bt_4f2a9c1d7e03', name: request.name, created_at: '2026-12-20T17:55:00Z', request, timeframe: '5Min', feed: 'iex',
-    strategy_id: 'momentum', strategy_version: 1, params_hash: '9c1d7e034f2a', params: {}, limits: {},
+    strategy_id: 'momentum+orb', strategy_version: 1, params_hash: '9c1d7e034f2a+51be0a7c22d9', params: {}, limits: {},
+    strategies: [
+      { id: 'momentum', name: 'Intraday momentum', version: 1, params_hash: '9c1d7e034f2a' },
+      { id: 'orb', name: 'Opening-range breakout', version: 1, params_hash: '51be0a7c22d9' },
+    ],
     assumptions: {
       quote_model: 'bid/ask = last completed bar close ± 5.0 bps half spread; decisions at bar close', slippage_bps: 5, sell_fee_bps: 0.3,
       commission_cents: 0, partial_fills: false, ai: 'not replayed: entries decided by strategy and risk rules only',
@@ -119,9 +128,9 @@ export function backtestList() {
     default_symbols: ['SPY', 'QQQ', 'IWM', 'AAPL', 'MSFT', 'NVDA', 'AMZN', 'META', 'GOOGL', 'AMD', 'TSLA'],
     runs: [
       { id: r.id, name: r.name, created_at: r.created_at, from: r.request.from, to: r.request.to, symbols: r.request.symbols,
-        params_hash: r.params_hash, metrics: r.metrics },
+        strategy_id: r.strategy_id, params_hash: r.params_hash, metrics: r.metrics },
       { id: 'bt_0b7713aa9e41', name: '', created_at: '2026-12-20T16:20:00Z', from: '2026-10-01', to: '2026-10-31', symbols: ['SPY', 'QQQ'],
-        params_hash: r.params_hash, metrics: older },
+        strategy_id: 'momentum', params_hash: '9c1d7e034f2a', metrics: older },
     ],
   }
 }

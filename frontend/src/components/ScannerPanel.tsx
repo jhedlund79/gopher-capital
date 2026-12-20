@@ -1,12 +1,14 @@
 import { ArrowDownRight, ArrowUpRight, CircleAlert, Minus } from 'lucide-react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { StrategyBadge } from '@/components/StrategyBadge'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { usePolling } from '@/hooks/usePolling'
 import { ago, exchangeTime, human } from '@/lib/format'
+import { strategyName } from '@/lib/strategies'
 import { getLastScan, getSignals } from '@/services/api'
 import type { ScanResult, Signal, StrategyAction, SymbolScan } from '@/types/api'
 
@@ -35,15 +37,20 @@ export function ActionBadge({ action }: { action: StrategyAction }) {
 
 function failedChecks(s: SymbolScan): string {
   const failed = s.evaluation?.entry_checks.filter((c) => !c.passed).map((c) => c.name.replaceAll('_', ' ')) ?? []
-  return failed.length ? `fails: ${failed.join(', ')}` : ''
+  const ind = s.evaluation?.indicators ?? {}
+  // Opening-range rows have no RSI/VWAP: show the range they break out of.
+  const range = ind.range_high !== undefined && ind.range_low !== undefined ? `range ${ind.range_low.toFixed(2)}–${ind.range_high.toFixed(2)}` : ''
+  return [range, failed.length ? `fails: ${failed.join(', ')}` : ''].filter(Boolean).join(' · ')
 }
 
 function ScanTable({ scan }: { scan: ScanResult }) {
+  const multi = (scan.strategies?.length ?? 1) > 1
   return (
     <Table>
       <TableHeader>
         <TableRow>
           <TableHead>Symbol</TableHead>
+          {multi && <TableHead>Strategy</TableHead>}
           <TableHead className="text-right">Price</TableHead>
           <TableHead className="text-right">RSI</TableHead>
           <TableHead className="text-right">Rel. vol</TableHead>
@@ -58,11 +65,18 @@ function ScanTable({ scan }: { scan: ScanResult }) {
           const ind = s.evaluation?.indicators ?? {}
           const vsVwap = ind.vwap ? ind.close / ind.vwap - 1 : undefined
           return (
-            <TableRow key={s.symbol}>
+            <TableRow key={`${s.symbol}|${s.strategy_id ?? ''}`}>
               <TableCell className="font-mono font-medium">{s.symbol}</TableCell>
+              {multi && (
+                <TableCell>
+                  <StrategyBadge id={s.strategy_id} />
+                </TableCell>
+              )}
               <TableCell className="text-right tabular-nums">{num(ind.close)}</TableCell>
               <TableCell className="text-right tabular-nums">{num(ind.rsi, 1)}</TableCell>
-              <TableCell className="text-right tabular-nums">{num(ind.relative_volume)}</TableCell>
+              <TableCell className="text-right tabular-nums" title={ind.volume_ratio !== undefined ? 'Bar volume vs today’s average' : undefined}>
+                {num(ind.relative_volume ?? ind.volume_ratio)}
+              </TableCell>
               <TableCell className="text-right tabular-nums">{pct(ind.momentum)}</TableCell>
               <TableCell className="text-right tabular-nums">{pct(vsVwap)}</TableCell>
               <TableCell>{s.evaluation ? <ActionBadge action={s.evaluation.action} /> : <span className="text-xs">Skipped</span>}</TableCell>
@@ -86,6 +100,7 @@ function SignalList({ signals }: { signals: Signal[] }) {
           <span className="flex items-center gap-3">
             <span className="w-14 font-mono font-medium">{s.symbol}</span>
             <ActionBadge action={s.action} />
+            <StrategyBadge id={s.strategy_id} />
           </span>
           <span className="tabular-nums">{s.price.toFixed(2)}</span>
           <span className="text-muted-foreground text-xs">{exchangeTime(s.bar_start)}</span>
@@ -105,7 +120,9 @@ export function ScannerPanel({ pollMs = 15_000 }: { pollMs?: number }) {
       <CardHeader>
         <CardTitle>Scanner</CardTitle>
         <CardDescription>
-          Momentum strategy on stored bars
+          {scan.kind === 'ready' && scan.data.scan
+            ? `${(scan.data.scan.strategies?.map((x) => x.id) ?? [scan.data.scan.strategy_id]).map(strategyName).join(' + ')} on stored bars`
+            : 'Strategy on stored bars'}
           {scan.kind === 'ready' && scan.data.scan && ` · session ${scan.data.scan.session_date} · ran ${ago(scan.data.scan.ran_at)}`}
         </CardDescription>
         {scan.kind === 'ready' && scan.data.scan && (

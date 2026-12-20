@@ -18,7 +18,7 @@ function tradeList() {
       const entry = 100 + ((id * 37) % 300)
       out.push({ id, account_id: 'a', symbol: symbols[id % symbols.length], qty: 1 + (id % 3), entry_order_id: `o${id}e`, exit_order_id: `o${id}x`,
         entry_price: entry, exit_price: +(entry + pnl / 100).toFixed(2), gross_pnl_cents: pnl + 2, fees_cents: 2, net_pnl_cents: pnl,
-        exit_reason: reasons[id % reasons.length], opened_at: open.toISOString(), closed_at: new Date(open.getTime() + (20 + (id % 5) * 15) * 60_000).toISOString() })
+        exit_reason: reasons[id % reasons.length], strategy: id % 3 === 0 ? 'orb' : 'momentum', opened_at: open.toISOString(), closed_at: new Date(open.getTime() + (20 + (id % 5) * 15) * 60_000).toISOString() })
       id++
     }
   }
@@ -77,7 +77,7 @@ function perf() {
     fees_cents: trades.length * 2, slippage_cents: trades.length * 9, avg_hold_minutes: 48, max_win_streak: 4, max_loss_streak: 3, trading_days: days.length,
     positive_days: days.filter((d) => d.pnl_cents > 0).length, negative_days: days.filter((d) => d.pnl_cents < 0).length, daily_sharpe: 1.84,
     days, by_symbol: group((t) => t.symbol), by_exit_reason: group((t) => t.exit_reason),
-    by_entry_hour: group((t) => `${new Date(t.opened_at).getUTCHours() - 5}:00`), equity, drawdown, generated_at: '2026-12-20T18:00:00Z',
+    by_entry_hour: group((t) => `${new Date(t.opened_at).getUTCHours() - 5}:00`), by_strategy: group((t) => t.strategy), equity, drawdown, generated_at: '2026-12-20T18:00:00Z',
   }
 }
 const stats = perf()
@@ -155,7 +155,8 @@ function daily() {
 
 const final = {
   session, generated_at: '2026-12-20T18:00:00Z', complete: false, stats,
-  strategy: { strategies: ['momentum@v1/3f9a2c1d'], entry_signals: 61, exit_signals: 12, executed: 27, signal_outcomes: { executed: 27, ai_reviewed: 18, rejected_risk: 9, ignored: 7 } },
+  strategy: { strategies: ['momentum@v1/3f9a2c1d', 'orb@v1/51be0a7c'], entry_signals: 61, exit_signals: 12, executed: 27, signal_outcomes: { executed: 27, ai_reviewed: 18, rejected_risk: 9, ignored: 7 },
+    by_strategy: stats.by_strategy.map((g, i) => ({ strategy: g.key, entry_signals: [38, 23][i] ?? 0, exit_signals: [9, 3][i] ?? 0, executed: g.trades, trades: g.trades, wins: g.wins, win_rate: g.win_rate, net_pnl_cents: g.net_pnl_cents })) },
   ai: { models: [{ model: 'qwen3.8:27b', prompt_version: 'candidate-review-v1', analyses: 61, valid_rate: 0.98, avg_latency_ms: 4300, avg_confidence: 0.66, buys: 34, sells: 0, holds: 22, no_actions: 4 }],
     analyses: 61, invalid: 1, vetoes: 18, approved: 34, approved_trades: 27, approved_trades_wins: 15, approved_trades_pnl_cents: stats.net_pnl_cents },
   risk: { rejections: 27, rejections_by_rule: { ai_gate: 18, max_trades_per_day: 5, max_open_positions: 4 }, halts: [], halted_days: 1 },
@@ -173,10 +174,14 @@ const settings = {
   alert_events: ['trade', 'risk_halt', 'emergency', 'data_stale', 'ai_down', 'session', 'daily_summary', 'health'], live_trading_enabled: false, trading_mode: 'simulation',
 }
 
-const strategies = { strategies: [{ id: 'momentum', name: 'Momentum v1', description: 'Long-only intraday momentum with EMA trend, RSI band, relative volume and VWAP filters.', version: 1, active: true,
+const strategies = { strategies: [{ id: 'momentum', name: 'Intraday momentum', description: 'Long-only intraday momentum with EMA trend, RSI band, relative volume and VWAP filters.', version: 1, active: true, enabled: true,
   params: { ema_fast: 9, ema_slow: 21, rsi_period: 14, rsi_min: 50, rsi_max: 70, rsi_exit: 80, atr_period: 14, momentum_bars: 6, momentum_min: 0.002, relvol_lookback: 10, relvol_min: 1.5, require_above_vwap: true, min_price: 5, no_entry_first_minutes: 15, no_entry_last_minutes: 30, stop_atr: 1.5, target_atr: 3, exit_below_ema_fast: true, exit_below_vwap: true, exit_minutes_before_close: 10 },
   defaults: { ema_fast: 9, ema_slow: 21, rsi_period: 14, rsi_min: 50, rsi_max: 70, rsi_exit: 80, atr_period: 14, momentum_bars: 6, momentum_min: 0.002, relvol_lookback: 10, relvol_min: 1.5, require_above_vwap: true, min_price: 5, no_entry_first_minutes: 15, no_entry_last_minutes: 30, stop_atr: 1.5, target_atr: 3, exit_below_ema_fast: true, exit_below_vwap: true, exit_minutes_before_close: 10 },
-  params_hash: '3f9a2c1d7e', warmup_bars: 30 }] }
+  params_hash: '3f9a2c1d7e', warmup_bars: 30 },
+{ id: 'orb', name: 'Opening-range breakout', description: 'Long-only opening-range breakout: buys the first close above the opening range plus a buffer, optionally on a volume surge, before a cutoff time. Stop at the range low (or an ATR multiple), target a multiple of the risk, flat before the close.', version: 1, active: true, enabled: true,
+  params: { range_minutes: 15, breakout_buffer_pct: 0.001, volume_confirm: true, volume_mult: 1.5, max_range_pct: 0.04, stop_mode: 'range', stop_atr: 1.5, atr_period: 14, target_r: 2.5, entry_cutoff_minutes: 120, min_price: 5, exit_minutes_before_close: 10 },
+  defaults: { range_minutes: 15, breakout_buffer_pct: 0.001, volume_confirm: true, volume_mult: 1.5, max_range_pct: 0.04, stop_mode: 'range', stop_atr: 1.5, atr_period: 14, target_r: 2, entry_cutoff_minutes: 120, min_price: 5, exit_minutes_before_close: 10 },
+  params_hash: '51be0a7c22', warmup_bars: 15 }] }
 
 const alerts = { alerts: [
   { id: 1, time: '2026-12-21T15:01:00Z', kind: 'trade', title: 'Bought NVDA', body: '2 NVDA at $140.05', priority: 'default', channels: ['dashboard', 'desktop'] },

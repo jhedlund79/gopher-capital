@@ -2,6 +2,7 @@ import { BellRing, Database, Download, Loader2, Lock, Plus, RotateCcw, Save, X }
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 
 import { ApiTokenField } from '@/components/ApiTokenField'
+import { StrategySettings } from '@/components/StrategySettings'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -21,14 +22,12 @@ import {
   getAIStatus,
   getBackups,
   getSettings,
-  getStrategies,
   resetSettings,
   runBackup,
   saveSettings,
-  saveStrategyParams,
   sendTestAlert,
 } from '@/services/api'
-import type { AIRuntime, AlertSettings, RiskSettings, SettingsValues, SettingsView, StrategyInfo } from '@/types/api'
+import type { AIRuntime, AlertSettings, RiskSettings, SettingsValues, SettingsView } from '@/types/api'
 
 type Section = 'symbols' | 'risk' | 'ai' | 'alerts'
 
@@ -220,64 +219,6 @@ function AICard({ view, token, onSaved }: { view: SettingsView; token: TokenStat
   )
 }
 
-function StrategyCard({ token }: { token: TokenState }) {
-  const res = usePolling(getStrategies, 120_000)
-  const st: StrategyInfo | undefined = res.kind === 'ready' ? res.data.strategies[0] : undefined
-  const [form, setForm] = useState<Record<string, string | boolean>>({})
-  const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState('')
-  useEffect(() => {
-    if (st) setForm(Object.fromEntries(Object.entries(st.params).map(([k, v]) => [k, typeof v === 'boolean' ? v : String(v)])))
-  }, [st])
-  if (!st) return <Skeleton className="h-64" />
-  const changes = Object.fromEntries(
-    Object.entries(form)
-      .map(([k, v]) => [k, typeof v === 'boolean' ? v : Number(v)] as const)
-      .filter(([k, v]) => v !== st.params[k]),
-  )
-  const save = async (body: Record<string, unknown>) => {
-    setBusy(true)
-    setMsg('')
-    try {
-      await saveStrategyParams(st.id, body, tokenOf(token))
-      setMsg('Saved. New signals use these parameters.')
-    } catch (e) {
-      setMsg(e instanceof Error ? e.message : String(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <SectionCard title={`Strategy: ${st.name}`} desc={`${st.description} Changing parameters changes the signal fingerprint, so backtests and live results stay comparable.`}
-      badge={<Badge variant="outline" className="font-mono">v{st.version} · {st.params_hash?.slice(0, 8)}</Badge>}
-      footer={
-        <CardFooter className="flex flex-wrap items-center gap-2 border-t pt-4">
-          <Button size="sm" disabled={!Object.keys(changes).length || busy || !tokenOf(token)} onClick={() => save(changes)}>
-            {busy ? <Loader2 className="animate-spin" /> : <Save />} Save
-          </Button>
-          <Button size="sm" variant="ghost" disabled={busy || !tokenOf(token) || JSON.stringify(st.params) === JSON.stringify(st.defaults)} onClick={() => save(st.defaults)}>
-            <RotateCcw /> Restore defaults
-          </Button>
-          <span className="text-muted-foreground ml-auto text-xs">{msg || (Object.keys(changes).length ? 'Unsaved changes' : '')}</span>
-        </CardFooter>
-      }>
-      <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
-        {Object.entries(form).map(([k, v]) => (
-          <div key={k} className="space-y-1">
-            <Label htmlFor={`p-${k}`} className="text-xs">{human(k)}</Label>
-            {typeof v === 'boolean' ? (
-              <div className="flex h-9 items-center"><Switch id={`p-${k}`} checked={v} onCheckedChange={(c) => setForm({ ...form, [k]: c })} /></div>
-            ) : (
-              <Input id={`p-${k}`} type="number" step="any" value={v} onChange={(e) => setForm({ ...form, [k]: e.target.value })} className="h-9 tabular-nums" />
-            )}
-            {String(st.defaults[k]) !== String(v) && <p className="text-muted-foreground text-[11px]">default {String(st.defaults[k])}</p>}
-          </div>
-        ))}
-      </div>
-    </SectionCard>
-  )
-}
-
 function AlertsCard({ view, token, onSaved }: { view: SettingsView; token: TokenState; onSaved: (v: SettingsView) => void }) {
   const [a, setA] = useState<AlertSettings>({ ...view.values.alerts, events: view.values.alerts.events ?? [] })
   const [browser, setBrowser] = useState(browserNotifyEnabled)
@@ -409,7 +350,7 @@ export function SettingsPage() {
         <AICard view={view} token={token} onSaved={setView} />
         <BackupsCard token={token} />
       </div>
-      <StrategyCard token={token} />
+      <StrategySettings token={token} />
       <AlertsCard view={view} token={token} onSaved={setView} />
       <Card>
         <CardHeader>

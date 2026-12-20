@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import { BarList, DailyPnlChart, DrawdownChart } from '@/components/charts'
 import { EquityCurve } from '@/components/EquityCurve'
 import { SessionPicker } from '@/components/SessionPicker'
+import { StrategyResultsTable } from '@/components/StrategyResults'
 import { Empty, Kpi, Pnl } from '@/components/sim'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -13,6 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { navigate } from '@/hooks/useHashRoute'
 import { usePolling } from '@/hooks/usePolling'
 import { etShort, human, usd } from '@/lib/format'
+import { rowsFromGroups, strategyLabel } from '@/lib/strategies'
 import { exportUrl, getPerformance } from '@/services/api'
 import type { PerfStats, Trade } from '@/types/api'
 
@@ -63,7 +65,7 @@ function TradeLine({ label, t }: { label: string; t?: Trade }) {
       <span className="min-w-0 flex-1">
         <span className="text-muted-foreground block text-[11px] font-medium tracking-wide uppercase">{label}</span>
         <span className="font-mono font-medium">{t.symbol}</span>
-        <span className="text-muted-foreground ml-2 text-xs">{etShort(t.closed_at)} · {human(t.exit_reason)}</span>
+        <span className="text-muted-foreground ml-2 text-xs">{etShort(t.closed_at)} · {human(t.exit_reason)}{t.strategy ? ` · ${strategyLabel(t.strategy)}` : ''}</span>
       </span>
       <Pnl cents={t.net_pnl_cents} />
     </button>
@@ -186,6 +188,17 @@ export function PerformancePage() {
           )}
         </CardContent>
       </Card>
+      {st.by_strategy && (
+        <Card>
+          <CardHeader>
+            <CardTitle>By strategy</CardTitle>
+            <CardDescription>Closed trades grouped by the strategy whose signal opened them. Every entry passed the same risk engine.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <StrategyResultsTable rows={rowsFromGroups(st.by_strategy)} />
+          </CardContent>
+        </Card>
+      )}
       <div className="grid gap-6 lg:grid-cols-3">
         {(
           [

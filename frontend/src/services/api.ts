@@ -198,6 +198,9 @@ export const getStrategies = (signal?: AbortSignal) => getJSON<{ strategies: Str
 export const saveStrategyParams = (id: string, params: Record<string, unknown>, token: string) =>
   sendJSON<unknown>('PUT', `/strategies/${encodeURIComponent(id)}/params`, token, params)
 
+export const setStrategyEnabled = (id: string, enabled: boolean, token: string) =>
+  sendJSON<StrategyInfo>('PUT', `/strategies/${encodeURIComponent(id)}/enabled`, token, { enabled })
+
 export const getAlerts = (after = 0, signal?: AbortSignal) => getJSON<{ alerts: AlertItem[] }>(`/alerts${q({ after })}`, signal)
 
 export const sendTestAlert = (token: string) => postJSON<{ alerts: AlertItem[] }>('/alerts/test', token, {})

@@ -42,7 +42,9 @@ test('falls back to a token box when automatic sign-in is unavailable', async ({
 
 test('backtesting page shows runs, metrics, curve and trades', async ({ page }) => {
   await page.goto('/#/backtest')
-  await expect(page.getByRole('heading', { name: 'November, default params' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'November, momentum + ORB' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Strategies' }).getByRole('button', { name: /Opening-range breakout/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('backtest-detail').getByRole('table', { name: 'Results by strategy' })).toBeVisible()
   await expect(page.getByTestId('backtest-detail').getByTestId('equity-chart')).toBeVisible()
   await expect(page.getByText('Profit factor')).toBeVisible()
   const run = page.getByRole('button', { name: 'Run backtest' })
