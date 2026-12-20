@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 
+import { autopilotFixture } from './autopilotMocks'
 import { presetFixture, type ProfileId } from './presetMocks'
 import { marketContextFixture } from './marketContextMocks'
 import { liveFixture, mockLiveEvents } from './liveMocks'
@@ -100,6 +101,8 @@ export async function mockApi(page: Page, opts: { autoToken?: boolean } = {}) {
       return json(presetFixture('/profiles', activeProfile))
     }
     if (route.request().method() === 'POST') return json({ error: 'invalid or missing API token' }, 401)
+    const ap = autopilotFixture(p)
+    if (ap !== undefined) return json(ap)
     const preset = presetFixture(p, activeProfile)
     if (preset !== undefined) return json(preset)
     const mctx = marketContextFixture(p)

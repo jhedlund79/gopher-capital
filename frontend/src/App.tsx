@@ -5,6 +5,7 @@ import { LiveEventsProvider } from '@/hooks/useLiveEvents'
 import { ActivityPage } from '@/pages/ActivityPage'
 import { AIModelsPage } from '@/pages/AIModelsPage'
 import { AIPage } from '@/pages/AIPage'
+import { AutopilotPage } from '@/pages/AutopilotPage'
 import { BacktestPage } from '@/pages/BacktestPage'
 import { ControlsPage } from '@/pages/ControlsPage'
 import { JournalPage } from '@/pages/JournalPage'
@@ -20,6 +21,7 @@ const pages: Record<string, () => React.JSX.Element> = {
   '/trading': TradingPage,
   '/scanner': ScannerPage,
   '/backtest': BacktestPage,
+  '/autopilot': AutopilotPage,
   '/ai': AIPage,
   '/ai-models': AIModelsPage,
   '/controls': ControlsPage,

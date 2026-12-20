@@ -36,6 +36,10 @@ import type {
   ScreenerView,
   SetupStatus,
   SyncReport,
+  AutopilotStatus,
+  AutopilotChange,
+  AutopilotCandidates,
+  AutopilotSettings,
 } from '@/types/api'
 
 const BASE = '/api/v1'
@@ -248,3 +252,24 @@ export const getSetupStatus = (signal?: AbortSignal) => getJSON<SetupStatus>('/s
 
 /** Syncs calendar, bars and quotes for the watchlist (POST /market/sync). */
 export const syncMarketData = (token: string) => postJSON<SyncReport>('/market/sync', token, {})
+
+// --- Autopilot (automatic strategy tuning with guardrails) ---
+
+export const getAutopilot = (signal?: AbortSignal) => getJSON<AutopilotStatus>('/autopilot', signal)
+
+export const getAutopilotHistory = (signal?: AbortSignal, limit = 100) =>
+  getJSON<{ changes: AutopilotChange[] }>(`/autopilot/history${q({ limit })}`, signal)
+
+export const getAutopilotCandidates = (signal?: AbortSignal) => getJSON<AutopilotCandidates>('/autopilot/candidates', signal)
+
+/** Starts an autopilot run now. The API token is required. */
+export const runAutopilot = (token: string) => postJSON<{ run_id: string }>('/autopilot/run', token, {})
+
+/** Cancels the autopilot run in progress. The API token is required. */
+export const cancelAutopilot = (token: string) => postJSON<{ cancelled: boolean }>('/autopilot/cancel', token, {})
+
+/** Undoes an automatic promotion. The API token is required (audited). */
+export const revertAutopilotChange = (id: number, token: string) => postJSON<AutopilotChange>(`/autopilot/revert/${id}`, token, {})
+
+export const saveAutopilotSettings = (patch: Partial<AutopilotSettings>, token: string) =>
+  sendJSON<AutopilotSettings>('PUT', '/autopilot/settings', token, patch)

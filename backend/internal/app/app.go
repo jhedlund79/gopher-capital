@@ -15,6 +15,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/alerts"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/api"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/autopilot"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/backtest"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/alpacapaper"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
@@ -67,8 +68,9 @@ type App struct {
 	liveKick chan struct{} // wakes livePump
 	shadow   *shadowRunner // shadow model reviews for the AI leaderboard (shadow.go)
 
-	paper  *alpacapaper.Client // nil unless the Alpaca paper broker is active (safeguards.go)
-	guards *safeguards.Manager // kill switch, reconciliation, pre-trade checks (safeguards.go)
+	paper     *alpacapaper.Client  // nil unless the Alpaca paper broker is active (safeguards.go)
+	guards    *safeguards.Manager  // kill switch, reconciliation, pre-trade checks (safeguards.go)
+	autopilot *autopilot.Autopilot // automatic strategy tuning with guardrails (autopilot.go)
 }
 
 // New opens the database (running migrations) and builds the HTTP server.
@@ -114,6 +116,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 	a.buildBacktest()
 	a.buildReports()
+	if err := a.buildAutopilot(ctx, nil, nil); err != nil {
+		db.Close()
+		return nil, err
+	}
 	a.scanner = scanner.New(a.market, db.Strategies(), a.strats.Enabled, scanner.Config{
 		Timeframe: market.Timeframe(cfg.MarketTimeframe), Logger: log.With("component", "scanner"),
 		OnNewSignal: a.onSignal,
@@ -173,6 +179,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Leaderboard:   &api.LeaderboardOptions{Board: a.Leaderboard},
 		Setup:         a.setupCheck,
 		Safeguards:    &api.SafeguardsOptions{Manager: a.guards},
+		Autopilot:     &api.AutopilotOptions{Service: a.autopilot, Base: a.btCtx},
 	})
 	if handler, err = a.withFrontend(handler); err != nil {
 		db.Close()
@@ -370,6 +377,7 @@ func (a *App) Run(ctx context.Context) error {
 	go a.livePump(ctx)
 	go a.shadow.Run(ctx)
 	go a.safeguardLoop(ctx)
+	go a.autopilot.Loop(ctx)
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- a.server.Serve(ln) }()

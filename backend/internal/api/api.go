@@ -58,6 +58,8 @@ type Options struct {
 	// Safeguards serves /api/v1/safeguards (kill switch, reconciliation,
 	// live readiness). Optional.
 	Safeguards *SafeguardsOptions
+	// Autopilot, when set, serves /api/v1/autopilot.
+	Autopilot *AutopilotOptions
 }
 
 // symbols returns the live universe, or static when no provider is set.
@@ -94,6 +96,7 @@ func NewHandler(o Options) http.Handler {
 	s.registerLeaderboard(mux)
 	s.registerSetup(mux)
 	s.registerSafeguards(mux)
+	s.registerAutopilot(mux)
 	// Unknown /api/v1 routes return JSON 404s rather than the default text.
 	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")

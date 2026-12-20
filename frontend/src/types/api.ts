@@ -940,3 +940,178 @@ export interface SetupStatus {
   checked_at: string
   steps: SetupStep[]
 }
+
+// ---- Autopilot (GET /autopilot, /autopilot/history, /autopilot/candidates) ----
+
+export type CandidateKind = 'params' | 'rules'
+
+export interface AutopilotCandidate {
+  id: string
+  kind: CandidateKind
+  strategy_id: string
+  params?: Record<string, unknown>
+  rule_spec?: unknown
+  source: string
+  model?: string
+  /** The proposer's own explanation (untrusted text). */
+  rationale?: string
+  created_at: string
+}
+
+export interface AutopilotSegment {
+  from: string
+  to: string
+  sessions: number
+  trades: number
+  net_pnl_cents: number
+  return_pct: number
+  win_rate: number
+  profit_factor: number
+  max_drawdown_cents: number
+  max_drawdown_pct: number
+  starting_capital_cents: number
+}
+
+export interface AutopilotPair {
+  in_sample?: AutopilotSegment
+  out_of_sample?: AutopilotSegment
+}
+
+export interface AutopilotSplit {
+  symbols: string[]
+  in_from: string
+  in_to: string
+  out_from: string
+  out_to: string
+  in_sessions: number
+  out_sessions: number
+}
+
+export interface AutopilotLive {
+  sessions: number
+  trades: number
+  net_pnl_cents: number
+  max_drawdown_cents: number
+}
+
+export interface AutopilotEvidence {
+  split?: AutopilotSplit
+  baseline: AutopilotPair
+  candidate: AutopilotPair
+  live?: AutopilotLive
+  expected_per_session_cents: number
+  prior_per_session_cents: number
+}
+
+export interface AutopilotParamDiff {
+  key: string
+  from: unknown
+  to: unknown
+}
+
+export type AutopilotAction = 'promote' | 'rollback' | 'revert' | 'reject'
+export type AutopilotChangeStatus = 'monitoring' | 'confirmed' | 'rolled_back' | 'reverted' | 'superseded' | 'rejected' | 'done'
+
+export interface AutopilotChange {
+  id: number
+  created_at: string
+  updated_at: string
+  action: AutopilotAction
+  status: AutopilotChangeStatus
+  run_id?: string
+  related_id?: number
+  source: string
+  kind: CandidateKind
+  strategy_id: string
+  candidate: AutopilotCandidate
+  before: Record<string, unknown> | null
+  after: Record<string, unknown> | null
+  diff: AutopilotParamDiff[]
+  evidence: AutopilotEvidence
+  reasons: string[]
+  explanation: string
+  /** '' (absent) = template text, otherwise the local model that wrote it. */
+  explanation_model?: string
+}
+
+export type AutopilotScoredStatus =
+  | 'rejected'
+  | 'failed'
+  | 'screened_out'
+  | 'failed_guardrails'
+  | 'eligible'
+  | 'promoted'
+  | 'not_applied'
+
+export interface AutopilotScored {
+  candidate: AutopilotCandidate
+  diff: AutopilotParamDiff[]
+  result: AutopilotPair
+  status: AutopilotScoredStatus
+  reasons: string[]
+  rank?: number
+}
+
+export interface AutopilotRun {
+  id: string
+  trigger: 'nightly' | 'weekly' | 'manual'
+  started_at: string
+  finished_at?: string
+  status: 'running' | 'done' | 'failed' | 'skipped' | 'cancelled'
+  error?: string
+  outcome: string
+  split?: AutopilotSplit
+  baseline: AutopilotPair
+  candidates: AutopilotScored[] | null
+  sources: Record<string, string>
+  change_id?: number
+  duration_ms: number
+}
+
+export interface AutopilotSettings {
+  enabled: boolean
+  paused: boolean
+  paused_reason?: string
+  nightly: boolean
+  weekly: boolean
+  use_ai: boolean
+  nightly_candidates: number
+  weekly_candidates: number
+  oos_pct: number
+  min_trades: number
+  margin_pct: number
+  margin_cents: number
+  max_drawdown_worsen_pct: number
+  max_step_pct: number
+  cooldown_hours: number
+  monitor_sessions: number
+  rollback_drawdown_mult: number
+}
+
+export interface AutopilotBound {
+  min: number
+  max: number
+  int?: boolean
+}
+
+export interface AutopilotStatus {
+  settings: AutopilotSettings
+  running?: AutopilotRun
+  step?: string
+  next_run?: string
+  next_run_kind?: 'nightly' | 'weekly'
+  last_run?: AutopilotRun
+  monitoring?: AutopilotChange
+  /** Newest automatic promotion or rollback in the last 72 hours. */
+  recent?: AutopilotChange
+  sources: string[]
+  never_tuned: string[]
+  bounds: Record<string, Record<string, AutopilotBound>>
+  counts: Partial<Record<AutopilotAction, number>>
+}
+
+export interface AutopilotCandidates {
+  run: AutopilotRun | null
+  running: boolean
+  step?: string
+}

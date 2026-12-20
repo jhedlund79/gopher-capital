@@ -9,7 +9,7 @@ test.skip(!dir, 'set SCREENS to capture screenshots')
 test.use({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: scale })
 
 for (const scheme of ['light', 'dark'] as const) {
-  for (const [name, path] of [['overview', '/'], ['trading', '/#/trading'], ['scanner', '/#/scanner'], ['backtest', '/#/backtest'], ['ai', '/#/ai'], ['ai-models', '/#/ai-models'], ['controls', '/#/controls'], ['performance', '/#/performance'], ['journal', '/#/journal?trade=5'], ['reports', '/#/reports'], ['activity', '/#/activity'], ['settings', '/#/settings']]) {
+  for (const [name, path] of [['overview', '/'], ['trading', '/#/trading'], ['scanner', '/#/scanner'], ['backtest', '/#/backtest'], ['ai', '/#/ai'], ['ai-models', '/#/ai-models'], ['autopilot', '/#/autopilot'], ['controls', '/#/controls'], ['performance', '/#/performance'], ['journal', '/#/journal?trade=5'], ['reports', '/#/reports'], ['activity', '/#/activity'], ['settings', '/#/settings']]) {
     test(`${scheme} ${name}`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme })
       await mockApi(page)

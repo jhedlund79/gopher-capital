@@ -6,6 +6,7 @@ import { AppLogo } from '@/components/AppLogo'
 import { CommandPalette } from '@/components/CommandPalette'
 import { LiveIndicator } from '@/components/LiveIndicator'
 import { ModeBadge } from '@/components/ModeBadge'
+import { AutopilotChip } from '@/pages/AutopilotPage'
 import { RegimeChip } from '@/components/RegimeCard'
 import { ServerGate } from '@/components/ServerStatus'
 import { RiskSwitch } from '@/components/RiskSwitch'
@@ -183,6 +184,7 @@ export function AppShell({ route, children }: { route: string; children: ReactNo
                             <span>{r.title}</span>
                           </a>
                         </SidebarMenuButton>
+                        {r.path === '/autopilot' && <AutopilotChip />}
                       </SidebarMenuItem>
                     ))}
                 </SidebarMenu>
