@@ -4,7 +4,7 @@ _Last updated: 2026-12-20_
 
 ## Current phase
 Phase 5 — Risk and Simulation Engine: **complete in code** (2026-12-20); a real forward run needs market data on Jason's Mac (Phase 8).
-Phase 4 — Local AI: complete in code (2026-12-20); pending Jason's `make ai-check` against a real Ollama model. Next: Phase 5 (risk + simulation engine).
+Phase 4 — Local AI: complete; `make ai-check` passed on Jason's iMac 2026-12-20 with `qwen3.8:27b` (19 GB, 3/3 valid, ~4.3 s warm, ~25 s cold, fully on GPU). Next: Phase 5 (risk + simulation engine).
 Phase 3 — Strategy and Scanner: complete (2026-12-20).
 Phase 2 — Market Data: complete; `make market-check` passed against the real Alpaca API on Jason's Mac (2026-12-20). His .env had used `ALPACA_SECRET`, which is now also accepted as an alias.
 Phase 1 — Foundation: complete (pushed to GitHub branch `claude/project-thread-u7m99b`; no PR yet, per Jason).
@@ -72,7 +72,7 @@ Phases 2–9: see ROADMAP.md.
 
 ## Known bugs / limitations
 - No Playwright yet (planned for Phase 6 when there are real pages).
-- Real Ollama (`make ai-check`) not yet verified on Jason's Mac (model setup in progress). Real Alpaca verified 2026-12-20.
+- Real Alpaca and real Ollama both verified on Jason's Mac 2026-12-20. Ollama was installed via Homebrew and is not auto-started at login (`brew services start ollama`).
 
 ## Decisions made
 DECISIONS.md D-001 … D-026. D-024 confirmed by Jason ($3 is a target only). D-001 to D-005 are defaults awaiting Jason's confirmation.
