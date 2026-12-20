@@ -34,7 +34,17 @@ type Session struct {
 	EndedAt         *time.Time    `json:"ended_at,omitempty"`
 	Notes           string        `json:"notes,omitempty"`
 	CreatedAt       time.Time     `json:"created_at"`
+	// Continuous sessions have no planned end (production mode, D-046).
+	Continuous bool `json:"continuous"`
 }
+
+// ContinuousDays is the duration stored for a continuous session: about
+// 100 years, so every "has the session ended?" rule keeps working
+// unchanged while the session in practice never ends on its own.
+const ContinuousDays = 36500
+
+// IsContinuous reports whether a stored duration marks a continuous session.
+func IsContinuous(durationDays int) bool { return durationDays >= ContinuousDays }
 
 // Snapshot is a point-in-time portfolio valuation.
 type Snapshot struct {

@@ -338,8 +338,20 @@ func (e *Engine) reconcile(ctx context.Context) ([]string, error) {
 	return problems, nil
 }
 
-// Start creates and starts a new session with a fresh virtual account.
+// Start creates and starts a new session with a fresh virtual account,
+// running for the configured number of days.
 func (e *Engine) Start(ctx context.Context, name string) (Session, error) {
+	return e.start(ctx, name, e.cfg.DurationDays)
+}
+
+// StartContinuous starts a session with no planned end: it runs day after
+// day (daily loss state, reports and account limits roll over per
+// exchange date) until it is stopped (D-046).
+func (e *Engine) StartContinuous(ctx context.Context, name string) (Session, error) {
+	return e.start(ctx, name, ContinuousDays)
+}
+
+func (e *Engine) start(ctx context.Context, name string, days int) (Session, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.session != nil {
@@ -347,8 +359,8 @@ func (e *Engine) Start(ctx context.Context, name string) (Session, error) {
 	}
 	now := e.m.Now().UTC()
 	s := Session{ID: newID("sim_"), Name: name, Status: StatusRunning, StartingCapital: e.cfg.StartingCapital,
-		DurationDays: e.cfg.DurationDays, Feed: string(e.m.Feed()), StartedAt: now,
-		EndsAt: now.AddDate(0, 0, e.cfg.DurationDays), CreatedAt: now}
+		DurationDays: days, Feed: string(e.m.Feed()), StartedAt: now,
+		EndsAt: now.AddDate(0, 0, days), CreatedAt: now, Continuous: IsContinuous(days)}
 	acct := broker.Account{ID: newID("acct_"), SessionID: s.ID, StartingCash: e.cfg.StartingCapital, Cash: e.cfg.StartingCapital}
 	if err := e.store.CreateSession(ctx, s, acct); err != nil {
 		return Session{}, err

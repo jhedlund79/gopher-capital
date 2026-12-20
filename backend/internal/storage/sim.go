@@ -222,7 +222,8 @@ func (t simTx) InsertTrade(ctx context.Context, tr broker.Trade) (int64, error) 
 func sessionFromRow(r sqlcdb.SimulationSession) simulation.Session {
 	s := simulation.Session{ID: r.ID, Name: r.Name, Status: simulation.SessionStatus(r.Status),
 		StartingCapital: money.Cents(r.StartingCapitalCents), DurationDays: int(r.DurationDays), Feed: r.MarketDataFeed,
-		StartedAt: mustTS(r.StartedAt.String), EndsAt: mustTS(r.EndsAt.String), Notes: r.Notes, CreatedAt: mustTS(r.CreatedAt)}
+		StartedAt: mustTS(r.StartedAt.String), EndsAt: mustTS(r.EndsAt.String), Notes: r.Notes, CreatedAt: mustTS(r.CreatedAt),
+		Continuous: simulation.IsContinuous(int(r.DurationDays))}
 	if r.EndedAt.Valid && r.EndedAt.String != "" {
 		t := mustTS(r.EndedAt.String)
 		s.EndedAt = &t

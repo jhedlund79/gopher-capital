@@ -342,3 +342,30 @@ func TestEntryFilterBlocksEntriesNotExits(t *testing.T) {
 		t.Fatalf("exit: %+v", out)
 	}
 }
+
+func TestContinuousSessionKeepsRunning(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "c.db")
+	ev := newEnv(t, path, nil)
+	s, err := ev.e.StartContinuous(ctx, "live-like")
+	if err != nil || !s.Continuous || s.DurationDays != simulation.ContinuousDays {
+		t.Fatalf("%+v %v", s, err)
+	}
+	ev.m.set(open1.AddDate(0, 0, 400).Add(time.Hour))
+	if err := ev.e.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	v, _ := ev.e.Status(ctx)
+	if v.Session == nil || v.Session.Status != simulation.StatusRunning || !v.Session.Continuous {
+		t.Fatalf("continuous session ended: %+v", v.Session)
+	}
+	// The flag survives a restart (it is derived from the stored duration).
+	ev2 := newEnv(t, path, nil)
+	if err := ev2.e.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	v, _ = ev2.e.Status(ctx)
+	if v.Session == nil || !v.Session.Continuous {
+		t.Fatalf("after restart: %+v", v.Session)
+	}
+}

@@ -71,6 +71,9 @@ func (s *server) audit(r *http.Request, category, action string, details map[str
 func (s *server) simStart(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name string `json:"name"`
+		// Continuous: no planned end (production mode); otherwise the
+		// configured SIMULATION_DURATION_DAYS.
+		Continuous bool `json:"continuous"`
 	}
 	if r.ContentLength > 0 {
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
@@ -78,12 +81,16 @@ func (s *server) simStart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	sess, err := s.engine().Start(r.Context(), strings.TrimSpace(body.Name))
+	start := s.engine().Start
+	if body.Continuous {
+		start = s.engine().StartContinuous
+	}
+	sess, err := start(r.Context(), strings.TrimSpace(body.Name))
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
-	s.audit(r, "simulation", "start", map[string]any{"session": sess.ID})
+	s.audit(r, "simulation", "start", map[string]any{"session": sess.ID, "continuous": sess.Continuous})
 	writeJSON(w, http.StatusCreated, map[string]any{"session": sess})
 }
 

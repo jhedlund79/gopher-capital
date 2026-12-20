@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Control the running simulation from the terminal.
 # Usage: scripts/sim.sh status|start|pause|resume|emergency-stop|stop [reason]
+#   CONTINUOUS=1 with start: no planned end (production mode); otherwise SIMULATION_DURATION_DAYS.
 # Reads APP_HOST, APP_PORT and API_TOKEN from .env (or the environment).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -19,5 +20,10 @@ if [[ "$action" == "status" ]]; then
 fi
 token="$(val API_TOKEN)"
 if [[ -z "$token" ]]; then echo "API_TOKEN is not set in .env" >&2; exit 1; fi
-body="$(printf '{"reason":"%s"}' "${2:-requested from terminal}")"
+if [[ "$action" == "start" ]]; then
+  continuous=false; [[ "${CONTINUOUS:-}" == "1" ]] && continuous=true
+  body="$(printf '{"name":"%s","continuous":%s}' "${2:-}" "$continuous")"
+else
+  body="$(printf '{"reason":"%s"}' "${2:-requested from terminal}")"
+fi
 curl -fsS -X POST -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d "$body" "$base/$action"; echo

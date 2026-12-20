@@ -187,3 +187,8 @@ AI-designed strategies are declarative RuleSpec JSON over a fixed feature whitel
 - Cash: the local ledger is the session's virtual capital, not the Alpaca account, so the check is on movements. A baseline pairs Alpaca cash with local cash when nothing is in flight; afterwards both must move by the same amount within $1 + 2 cents per fill (local fees are estimates). Deposits, withdrawals, paper-account resets, real fees or outside trades show up as drift.
 - Problems feed the existing rule: two mismatching checks in a row halt entries until cleared. Clearing a halt re-baselines cash from the balances at that moment (the person has looked at the account). The latest drift is shown in the reconciliation state (`cash_drift_cents`).
 
+## D-046 Continuous sessions — 2026-12-20
+- Production use is ongoing, not a 30-day run. `POST /api/v1/simulation/start {"continuous": true}` (or `CONTINUOUS=1 make sim-start`) starts a session with no planned end. It is stored as a duration of 36,500 days (`simulation.ContinuousDays`) so every existing end-of-session rule and the schema (duration_days > 0) stay unchanged; `continuous` in the session JSON is derived from that.
+- Everything that matters day to day already rolls over per exchange date: daily loss state, trade counts, daily reports, account-level weekly/drawdown limits (D-043). The 30-day final report is generated only when a session ends (on Stop for a continuous one).
+- The 30-day simulation (Phase 8) still uses the configured `SIMULATION_DURATION_DAYS`.
+
