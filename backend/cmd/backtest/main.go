@@ -29,16 +29,17 @@ func main() {
 	symbols := flag.String("symbols", "", "comma-separated symbols (default: MARKET_SYMBOLS)")
 	name := flag.String("name", "", "optional run name")
 	fetch := flag.Bool("fetch", false, "download missing calendar and bars from Alpaca first")
+	profile := flag.String("profile", "", "risk profile: conservative, balanced or aggressive (default: current settings)")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	if err := run(ctx, os.Stdout, *envFile, *from, *to, *symbols, *name, *fetch); err != nil {
+	if err := run(ctx, os.Stdout, *envFile, *from, *to, *symbols, *name, *profile, *fetch); err != nil {
 		fmt.Fprintln(os.Stderr, "FAILED:", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, w io.Writer, envFile, from, to, symbols, name string, fetch bool) error {
+func run(ctx context.Context, w io.Writer, envFile, from, to, symbols, name, profile string, fetch bool) error {
 	cfg, err := config.Load(envFile)
 	if err != nil {
 		return err
@@ -54,7 +55,7 @@ func run(ctx context.Context, w io.Writer, envFile, from, to, symbols, name stri
 		}
 		from = t.AddDate(0, 0, -30).Format(time.DateOnly)
 	}
-	req := backtest.Request{Name: name, From: from, To: to, Symbols: cfg.MarketSymbols}
+	req := backtest.Request{Name: name, From: from, To: to, Symbols: cfg.MarketSymbols, Profile: strings.ToLower(strings.TrimSpace(profile))}
 	if symbols != "" {
 		req.Symbols = nil
 		for _, s := range strings.Split(symbols, ",") {

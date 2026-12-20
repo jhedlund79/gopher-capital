@@ -16,6 +16,9 @@ import type {
   BacktestList,
   BacktestRequest,
   BacktestResult,
+  Comparison,
+  CompareRequest,
+  ProfilesView,
   Bar,
   Fill,
   Order,
@@ -108,6 +111,22 @@ export const getBacktest = (id: string, signal?: AbortSignal) =>
 /** Starts a background backtest. The API token is required. */
 export const startBacktest = (req: BacktestRequest & { fetch: boolean }, token: string) =>
   postJSON<BacktestJob>('/backtests', token, req)
+
+/** Starts a background comparison (profiles side by side, walk-forward, AI gate). The API token is required. */
+export const startComparison = (req: CompareRequest & { fetch: boolean }, token: string) =>
+  postJSON<BacktestJob>('/backtests/compare', token, req)
+
+export const getComparison = (id: string, signal?: AbortSignal) =>
+  getJSON<Comparison>(`/backtests/comparisons/${encodeURIComponent(id)}`, signal)
+
+/** Cancels the running backtest or comparison. The API token is required. */
+export const cancelBacktest = (token: string) => postJSON<{ current: BacktestJob | null }>('/backtests/cancel', token, {})
+
+export const getProfiles = (signal?: AbortSignal) => getJSON<ProfilesView>('/profiles', signal)
+
+/** Applies a risk profile (risk limits + strategy parameters). The API token is required. */
+export const applyProfile = (id: string, token: string) =>
+  postJSON<ProfilesView>(`/profiles/${encodeURIComponent(id)}/apply`, token, {})
 
 /** Sends a simulation control request. The API token is required. */
 export async function controlSimulation(action: SimAction, token: string, reason = 'dashboard'): Promise<void> {

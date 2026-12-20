@@ -46,6 +46,7 @@ type Options struct {
 	Symbols  func() []string
 	Insights *InsightsOptions
 	Screener *ScreenerOptions
+	Profiles *ProfilesOptions
 }
 
 // symbols returns the live universe, or static when no provider is set.
@@ -76,6 +77,7 @@ func NewHandler(o Options) http.Handler {
 	s.registerBacktest(mux)
 	s.registerInsights(mux)
 	s.registerScreener(mux)
+	s.registerProfiles(mux)
 	// Unknown /api/v1 routes return JSON 404s rather than the default text.
 	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")

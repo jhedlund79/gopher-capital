@@ -74,3 +74,47 @@ func (s *BacktestStore) Get(ctx context.Context, id string) (json.RawMessage, er
 	}
 	return json.RawMessage(r), nil
 }
+
+// ComparisonRecord is one stored backtest comparison (JSON forms of
+// backtest.ComparisonSummary and backtest.Comparison).
+type ComparisonRecord struct {
+	ID        string
+	Name      string
+	CreatedAt time.Time
+	From, To  string
+	Summary   json.RawMessage
+	Result    json.RawMessage
+}
+
+// SaveComparison stores a comparison.
+func (s *BacktestStore) SaveComparison(ctx context.Context, r ComparisonRecord) error {
+	return s.q.InsertBacktestComparison(ctx, sqlcdb.InsertBacktestComparisonParams{
+		ID: r.ID, Name: r.Name, CreatedAt: fmtNanos(r.CreatedAt), FromDate: r.From, ToDate: r.To,
+		Summary: string(r.Summary), Result: string(r.Result),
+	})
+}
+
+// ListComparisons returns comparison summaries, newest first.
+func (s *BacktestStore) ListComparisons(ctx context.Context, limit int) ([]json.RawMessage, error) {
+	rows, err := s.q.ListBacktestComparisonSummaries(ctx, int64(limit))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]json.RawMessage, len(rows))
+	for i, r := range rows {
+		out[i] = json.RawMessage(r)
+	}
+	return out, nil
+}
+
+// GetComparison returns a comparison's full result.
+func (s *BacktestStore) GetComparison(ctx context.Context, id string) (json.RawMessage, error) {
+	r, err := s.q.GetBacktestComparisonResult(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrBacktestNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(r), nil
+}

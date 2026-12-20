@@ -141,6 +141,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			},
 			Backup: a.Backup, Backups: func() ([]storage.BackupInfo, error) { return storage.ListBackups(a.cfg.BackupDir) },
 		},
+		Profiles: &api.ProfilesOptions{Current: a.currentProfileValues, Bounds: a.settings.Bounds(), Apply: a.applyProfile},
 	})
 	a.server = &http.Server{
 		Addr:              cfg.Addr(),

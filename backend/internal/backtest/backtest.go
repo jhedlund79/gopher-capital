@@ -63,6 +63,18 @@ type Config struct {
 	RunID string
 	// Progress, if set, is called after each replayed session.
 	Progress func(done, total int)
+	// AIGate, if set, replays stored local-AI reviews: for each entry signal
+	// it returns the stored verdict by signal UID (found=false when no review
+	// was stored). It must never call a model. Signals without a stored
+	// review are decided by the strategy and risk rules alone.
+	AIGate func(uid string) (allowed bool, reason string, found bool)
+}
+
+// AIGateStats counts how stored AI reviews affected a gated run.
+type AIGateStats struct {
+	Reviewed int `json:"reviewed"` // entry signals with a stored review
+	Vetoed   int `json:"vetoed"`   // of those, entries the review blocked
+	Missing  int `json:"missing"`  // entry signals with no stored review (strategy decides)
 }
 
 // Request selects what to replay.
@@ -77,6 +89,9 @@ type Request struct {
 	// risk per trade, daily loss) by StartingCapital / configured capital, so
 	// a larger account trades proportionally larger.
 	ScaleLimits bool `json:"scale_limits,omitempty"`
+	// Profile selects a risk-appetite preset (conservative, balanced,
+	// aggressive); empty uses the current settings and strategy parameters.
+	Profile string `json:"profile,omitempty"`
 }
 
 // Capital limits for a backtest request.
@@ -112,6 +127,9 @@ func (r Request) Validate() error {
 	}
 	if r.StartingCapitalCents != 0 && (r.StartingCapitalCents < MinCapital || r.StartingCapitalCents > MaxCapital) {
 		return fmt.Errorf("starting capital must be between %s and %s", MinCapital, MaxCapital)
+	}
+	if len(r.Profile) > 32 {
+		return errors.New("profile name is too long")
 	}
 	if len(r.Name) > 100 {
 		return errors.New("name is limited to 100 characters")
@@ -168,6 +186,8 @@ type Metrics struct {
 	HaltedDays       int                    `json:"halted_days"`
 	BuyHoldReturnPct float64                `json:"buy_hold_return_pct"` // equal-weight, no costs
 	BuyHoldPnL       money.Cents            `json:"buy_hold_pnl_cents"`
+	// AIGate is set only for runs that replayed stored AI reviews.
+	AIGate *AIGateStats `json:"ai_gate,omitempty"`
 }
 
 // Result is a complete, reproducible run record.
@@ -207,13 +227,14 @@ type Summary struct {
 	To         string    `json:"to"`
 	Symbols    []string  `json:"symbols"`
 	ParamsHash string    `json:"params_hash"`
+	Profile    string    `json:"profile,omitempty"`
 	Metrics    Metrics   `json:"metrics"`
 }
 
 // Summary returns the list view.
 func (r Result) Summary() Summary {
 	return Summary{ID: r.ID, Name: r.Name, CreatedAt: r.CreatedAt, From: r.Request.From, To: r.Request.To,
-		Symbols: r.Request.Symbols, ParamsHash: r.ParamsHash, Metrics: r.Metrics}
+		Symbols: r.Request.Symbols, ParamsHash: r.ParamsHash, Profile: r.Request.Profile, Metrics: r.Metrics}
 }
 
 // Run executes a backtest. newScratch opens an empty book.
@@ -273,7 +294,7 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 		"sell_fee_bps":     cfg.Execution.SellFeeBps,
 		"commission_cents": cfg.Execution.CommissionCents,
 		"partial_fills":    false,
-		"ai":               "not replayed: entries decided by strategy and risk rules only",
+		"ai":               aiAssumption(cfg.AIGate != nil),
 		"starting_capital": cfg.StartingCapital,
 		"eod_exit_minutes": cfg.EODExitMinutes,
 		"stop_check":       "bid and completed bar lows since entry (exit no better than the stop)",
@@ -285,7 +306,7 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 	rp := &replay{cal: cal, bars: map[string][]market.Bar{}, tf: cfg.Timeframe, tfDur: tfDur, feed: src.Feed(),
 		validation: src.ValidationConfig(), halfSpread: cfg.QuoteSpreadBps / 2 / 10000}
 	h := sha256.New()
-	fmt.Fprintf(h, "%s|%s|%v|%s|%s|%+v|%+v|%v|%d|", req.From, req.To, req.Symbols, cfg.Timeframe, res.ParamsHash, cfg.Limits, cfg.Execution, cfg.QuoteSpreadBps, cfg.StartingCapital)
+	fmt.Fprintf(h, "%s|%s|%v|%s|%s|%+v|%+v|%v|%d|%v|", req.From, req.To, req.Symbols, cfg.Timeframe, res.ParamsHash, cfg.Limits, cfg.Execution, cfg.QuoteSpreadBps, cfg.StartingCapital, cfg.AIGate != nil)
 	histFrom := sessions[0].Open.AddDate(0, 0, -30)
 	for _, sym := range req.Symbols {
 		bars, err := src.StoredBars(ctx, sym, cfg.Timeframe, histFrom, sessions[len(sessions)-1].Close.Add(time.Hour))
@@ -332,13 +353,32 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 	m := &res.Metrics
 	diag := diagnostics{}
 	m.RejectionReasons, m.ExitReasons, m.BySymbol = map[string]int{}, map[string]int{}, map[string]money.Cents{}
+	if cfg.AIGate != nil {
+		m.AIGate = &AIGateStats{}
+	}
 	sc := scanner.New(rp, scratch, func() strategy.Strategy { return cfg.Strategy }, scanner.Config{
 		Timeframe: cfg.Timeframe, HistorySessions: cfg.HistorySessions,
 		OnNewSignal: func(ctx context.Context, sig strategy.Signal, _ strategy.Evaluation, _ []market.Bar, _ market.Session) {
 			if sig.Action == strategy.ActionEnterLong {
 				m.Signals++
 			}
-			out := eng.HandleSignal(ctx, sig, true, "backtest: AI not replayed")
+			allowed, why := true, "backtest: AI not replayed"
+			if cfg.AIGate != nil && sig.Action == strategy.ActionEnterLong {
+				ok, reason, found := cfg.AIGate(sig.UID)
+				switch {
+				case !found:
+					m.AIGate.Missing++
+					why = "backtest: no stored AI review"
+				case !ok:
+					m.AIGate.Reviewed++
+					m.AIGate.Vetoed++
+					allowed, why = false, "stored AI review: "+reason
+				default:
+					m.AIGate.Reviewed++
+					why = "stored AI review: " + reason
+				}
+			}
+			out := eng.HandleSignal(ctx, sig, allowed, why)
 			if out.Status == "rejected_risk" || out.Status == "order_rejected" {
 				m.EntriesRejected++
 				reason := strings.SplitN(out.Reason, ":", 2)[0]
@@ -435,6 +475,13 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 	}
 	res.DurationMs = time.Since(began).Milliseconds()
 	return res, nil
+}
+
+func aiAssumption(gated bool) string {
+	if gated {
+		return "stored local-AI reviews replayed as a gate (no model is called); signals without a stored review are decided by strategy and risk rules"
+	}
+	return "not replayed: entries decided by strategy and risk rules only"
 }
 
 // ScaleLimits multiplies the dollar limits by f (counts and prices are kept).

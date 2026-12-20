@@ -1,22 +1,26 @@
-import { ArrowRight, Download, FlaskConical, Play } from 'lucide-react'
+import { ArrowRight, Download, FlaskConical, GitCompareArrows, Loader2, Play, Square } from 'lucide-react'
 import { useCallback, useState, type FormEvent } from 'react'
 
 import { ApiTokenField } from '@/components/ApiTokenField'
+import { ComparisonDetail, ComparisonsTable } from '@/components/BacktestCompare'
 import { EquityCurve } from '@/components/EquityCurve'
 import { Empty, Kpi, Pnl, TradesTable } from '@/components/sim'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { usePolling } from '@/hooks/usePolling'
 import { etShort, human, usd } from '@/lib/format'
+import { variantLabel } from '@/lib/profiles'
 import { rememberManualToken, tokenOf, useApiToken } from '@/lib/token'
 import { cn } from '@/lib/utils'
-import { getBacktest, getBacktests, startBacktest } from '@/services/api'
+import { cancelBacktest, getBacktest, getBacktests, startBacktest, startComparison } from '@/services/api'
 import type { BacktestJob, BacktestList, BacktestMetrics, BacktestResult, BacktestSummary } from '@/types/api'
 
 const isoDate = (d: Date) =>
@@ -49,6 +53,15 @@ function NewRun({ list, onStarted }: { list: BacktestList; onStarted: (job: Back
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const running = list.current?.status === 'running' || list.current?.status === 'preparing'
+  const [mode, setMode] = useState<'single' | 'compare'>('single')
+  const [profile, setProfile] = useState('current')
+  const profiles = list.profiles ?? []
+  const [variants, setVariants] = useState<string[]>(() => profiles.map((p) => p.id))
+  const [oos, setOos] = useState('30')
+  const [aiCompare, setAICompare] = useState(true)
+  const variantOptions = [{ id: 'current', name: 'Current settings', summary: 'Your saved risk limits and strategy parameters' }, ...profiles]
+  const replays = variants.length * (oos === '0' ? 1 : 2) + (aiCompare ? 2 : 0)
+  const compareOK = mode === 'single' || variants.length > 0 || aiCompare
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -56,8 +69,11 @@ function NewRun({ list, onStarted }: { list: BacktestList; onStarted: (job: Back
     setError('')
     try {
       const syms = symbols.split(/[\s,]+/).map((s) => s.trim().toUpperCase()).filter(Boolean)
-      const job = await startBacktest({ name: name.trim(), symbols: syms, from, to, fetch: fetchHistory,
-        starting_capital_cents: capitalCents, scale_limits: custom && scale }, token)
+      const base = { name: name.trim(), symbols: syms, from, to, fetch: fetchHistory, starting_capital_cents: capitalCents, scale_limits: custom && scale }
+      const job = mode === 'compare'
+        ? await startComparison({ ...base, variants: variantOptions.map((v) => v.id).filter((v) => variants.includes(v)),
+          oos_pct: Number(oos), ai_compare: aiCompare }, token)
+        : await startBacktest({ ...base, profile: profile === 'current' ? undefined : profile }, token)
       rememberManualToken(tokenState)
       onStarted(job)
     } catch (err) {
@@ -72,8 +88,16 @@ function NewRun({ list, onStarted }: { list: BacktestList; onStarted: (job: Back
       <CardHeader>
         <CardTitle>New backtest</CardTitle>
         <CardDescription>
-          Replays historical 5-minute bars through the current strategy, risk limits and simulated broker. The local AI is not replayed.
+          {mode === 'single'
+            ? 'Replays historical 5-minute bars through the strategy, risk limits and simulated broker. The local AI is not replayed.'
+            : 'Replays the same data once per variant and shows the results side by side, optionally with a walk-forward split and an AI-gate check.'}
         </CardDescription>
+        <CardAction>
+          <ToggleGroup type="single" variant="outline" size="sm" value={mode} onValueChange={(v) => v && setMode(v as typeof mode)} aria-label="Backtest mode">
+            <ToggleGroupItem value="single" className="data-[state=on]:bg-foreground data-[state=on]:text-background px-3"><Play /> Single run</ToggleGroupItem>
+            <ToggleGroupItem value="compare" className="data-[state=on]:bg-foreground data-[state=on]:text-background px-3"><GitCompareArrows /> Compare</ToggleGroupItem>
+          </ToggleGroup>
+        </CardAction>
       </CardHeader>
       <CardContent>
         <form onSubmit={submit} className="grid gap-4 md:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr]">
@@ -113,6 +137,61 @@ function NewRun({ list, onStarted }: { list: BacktestList; onStarted: (job: Back
               </span>
             </label>
           </div>
+          {mode === 'single' ? (
+            <div className="space-y-2 md:col-span-2 xl:col-span-3">
+              <Label htmlFor="bt-profile">Risk profile</Label>
+              <Select value={profile} onValueChange={setProfile}>
+                <SelectTrigger id="bt-profile" className="w-full sm:w-80"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {variantOptions.map((v) => <SelectItem key={v.id} value={v.id}>{v.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <p className="text-muted-foreground text-xs">{variantOptions.find((v) => v.id === profile)?.summary}</p>
+            </div>
+          ) : (
+            <div className="grid gap-4 rounded-lg border p-4 md:col-span-2 xl:col-span-3 xl:grid-cols-[2fr_1fr_1fr]" data-testid="compare-options">
+              <fieldset className="space-y-2">
+                <legend className="mb-2 text-sm font-medium">Variants (side by side)</legend>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {variantOptions.map((v) => (
+                    <label key={v.id} className="hover:bg-muted/30 flex items-start gap-2 rounded-md border p-2.5 text-sm">
+                      <input type="checkbox" className="accent-foreground mt-0.5 size-4" checked={variants.includes(v.id)}
+                        disabled={!variants.includes(v.id) && variants.length >= 4}
+                        onChange={(e) => setVariants(e.target.checked ? [...variants, v.id] : variants.filter((x) => x !== v.id))} />
+                      <span>
+                        <span className="font-medium">{v.name}</span>
+                        <span className="text-muted-foreground block text-xs leading-snug">{v.summary}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <div className="space-y-2">
+                <Label htmlFor="bt-oos">Walk-forward split</Label>
+                <Select value={oos} onValueChange={setOos}>
+                  <SelectTrigger id="bt-oos" className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="0">Off: whole period</SelectItem>
+                    {['20', '30', '40', '50'].map((v) => <SelectItem key={v} value={v}>Hold out the last {v}%</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <p className="text-muted-foreground text-xs">
+                  Variants are compared on the earlier part, then checked on the held-out sessions they never saw.
+                </p>
+              </div>
+              <div className="space-y-2">
+                <span className="text-sm font-medium">AI check</span>
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" className="accent-foreground mt-0.5 size-4" checked={aiCompare} onChange={(e) => setAICompare(e.target.checked)} />
+                  <span>
+                    AI gate vs strategy only
+                    <span className="text-muted-foreground block text-xs">Uses stored local-AI reviews only; never calls a model. Marked unavailable if none exist.</span>
+                  </span>
+                </label>
+                <p className="text-muted-foreground text-xs tabular-nums">Up to {replays} replays · runs one at a time, cancellable</p>
+              </div>
+            </div>
+          )}
           <div className="flex items-end md:col-span-2 xl:col-span-3">
             <ApiTokenField state={tokenState} onChange={setToken} />
           </div>
@@ -124,8 +203,9 @@ function NewRun({ list, onStarted }: { list: BacktestList; onStarted: (job: Back
               Download missing history from Alpaca first
               {!list.can_fetch && <span className="text-xs">(needs Alpaca keys in .env)</span>}
             </label>
-            <Button type="submit" disabled={busy || running || !token || !capitalOK}>
-              <Play /> {running ? 'A backtest is running' : busy ? 'Starting…' : 'Run backtest'}
+            <Button type="submit" disabled={busy || running || !token || !capitalOK || !compareOK}>
+              {mode === 'compare' ? <GitCompareArrows /> : <Play />}{' '}
+              {running ? 'A backtest is running' : busy ? 'Starting…' : mode === 'compare' ? 'Run comparison' : 'Run backtest'}
             </Button>
           </div>
         </form>
@@ -140,8 +220,15 @@ function NewRun({ list, onStarted }: { list: BacktestList; onStarted: (job: Back
 }
 
 function JobStatus({ job }: { job: BacktestJob }) {
-  const frac = job.sessions_total > 0 ? job.sessions_done / job.sessions_total : 0
+  const [tokenState] = useApiToken()
+  const [cancelling, setCancelling] = useState(false)
+  const steps = job.steps_total ?? 0
+  const stepFrac = job.sessions_total > 0 ? job.sessions_done / job.sessions_total : 0
+  const frac = steps > 0 ? ((job.steps_done ?? 0) + stepFrac) / steps : stepFrac
   const active = job.status === 'running' || job.status === 'preparing'
+  if (job.status === 'cancelled') {
+    return <p className="text-muted-foreground text-sm" data-testid="backtest-cancelled">The last {job.kind === 'compare' ? 'comparison' : 'backtest'} was cancelled.</p>
+  }
   if (job.status === 'failed') {
     return (
       <Alert variant="destructive">
@@ -154,12 +241,30 @@ function JobStatus({ job }: { job: BacktestJob }) {
   return (
     <Card className="py-4" data-testid="backtest-progress">
       <CardContent className="space-y-2 px-6">
-        <div className="flex items-center justify-between text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <span className="font-medium">
-            {job.status === 'preparing' ? 'Downloading history…' : `Replaying ${job.request.from} → ${job.request.to}`}
+            {job.status === 'preparing' ? 'Downloading history…'
+              : job.kind === 'compare' ? `Comparing ${job.compare?.variants.map(variantLabel).join(', ') || 'AI gate'}`
+              : `Replaying ${job.request.from} → ${job.request.to}${job.request.profile ? ` · ${variantLabel(job.request.profile)}` : ''}`}
           </span>
-          <span className="text-muted-foreground tabular-nums">
-            {job.sessions_total > 0 ? `${job.sessions_done} / ${job.sessions_total} sessions` : 'starting'}
+          <span className="flex items-center gap-3">
+            <span className="text-muted-foreground tabular-nums">
+              {steps > 0 && `${Math.min((job.steps_done ?? 0) + 1, steps)} of ${steps}: ${job.step ?? ''} · `}
+              {job.sessions_total > 0 ? `${job.sessions_done} / ${job.sessions_total} sessions` : 'starting'}
+            </span>
+            <Button size="sm" variant="outline" className="h-7" disabled={cancelling || !tokenOf(tokenState)}
+              onClick={async () => {
+                setCancelling(true)
+                try {
+                  await cancelBacktest(tokenOf(tokenState))
+                } catch {
+                  /* finished meanwhile */
+                } finally {
+                  setCancelling(false)
+                }
+              }}>
+              {cancelling ? <Loader2 className="animate-spin" /> : <Square />} Cancel
+            </Button>
           </span>
         </div>
         <div className="bg-muted h-1.5 overflow-hidden rounded-full">
@@ -190,7 +295,10 @@ function RunsTable({ runs, selected, onSelect }: { runs: BacktestSummary[]; sele
           <TableRow key={r.id} data-state={r.id === selected ? 'selected' : undefined} className="cursor-pointer"
             onClick={() => onSelect(r.id)}>
             <TableCell>
-              <div className="font-medium">{r.name || r.id}</div>
+              <div className="flex items-center gap-2 font-medium">
+                {r.name || r.id}
+                {r.profile && <Badge variant="outline" className="text-[11px]">{variantLabel(r.profile)}</Badge>}
+              </div>
               <div className="text-muted-foreground text-xs">{etShort(r.created_at)}</div>
             </TableCell>
             <TableCell className="text-xs tabular-nums">{r.from} → {r.to}</TableCell>
@@ -349,6 +457,7 @@ function RunDetail({ id }: { id: string }) {
           <p className="text-muted-foreground text-sm">
             {r.request.from} → {r.request.to} · {m.sessions} sessions · {r.timeframe} {r.feed.toUpperCase()} bars ·{' '}
             {r.assumptions.limits_scaled ? 'risk limits scaled to capital · ' : ''}
+            {r.request.profile ? `${variantLabel(r.request.profile)} profile · ` : ''}
             <span className="font-mono">{r.request.symbols.join(' ')}</span>
           </p>
         </div>
@@ -445,15 +554,22 @@ function RunDetail({ id }: { id: string }) {
   )
 }
 
+type Selection = { kind: 'run' | 'compare'; id: string }
+
 export function BacktestPage() {
   const list = usePolling(getBacktests, 3_000)
-  const [selected, setSelected] = useState<string>()
+  const [selected, setSelected] = useState<Selection>()
   const [started, setStarted] = useState<BacktestJob>()
   const data = list.kind === 'ready' ? list.data : undefined
   // Until the next poll reports it, show the job we just started.
   const job = started && data?.current?.id !== started.id ? started : (data?.current ?? null)
-  // Selection defaults to the newest run, so a finished run shows up by itself.
-  const shown = selected ?? data?.runs[0]?.id
+  const comparisons = data?.comparisons ?? []
+  // Selection defaults to the newest result of the latest job's kind, so a
+  // finished run or comparison shows up by itself.
+  const fallback: Selection | undefined = job?.kind === 'compare' && comparisons[0]
+    ? { kind: 'compare', id: comparisons[0].id }
+    : data?.runs[0] ? { kind: 'run', id: data.runs[0].id } : comparisons[0] ? { kind: 'compare', id: comparisons[0].id } : undefined
+  const shown = selected ?? fallback
   const onStarted = (j: BacktestJob) => {
     setStarted(j)
     setSelected(undefined)
@@ -465,20 +581,37 @@ export function BacktestPage() {
       {list.kind === 'error' && <p className="text-muted-foreground text-sm">{list.message}</p>}
       {data && <NewRun list={{ ...data, current: job }} onStarted={onStarted} />}
       {job && <JobStatus job={job} />}
+      {data && comparisons.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <GitCompareArrows className="size-4" /> Comparisons
+            </CardTitle>
+            <CardDescription>Risk profiles and settings side by side, with walk-forward and AI-gate checks. Newest first.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ComparisonsTable items={comparisons} selected={shown?.kind === 'compare' ? shown.id : undefined}
+              onSelect={(id) => setSelected({ kind: 'compare', id })} />
+          </CardContent>
+        </Card>
+      )}
       {data && (
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <FlaskConical className="size-4" /> Runs
             </CardTitle>
-            <CardDescription>Saved backtests, newest first. Select one to see its details.</CardDescription>
+            <CardDescription>Saved backtests, newest first (each replay of a comparison is saved here too). Select one to see its details.</CardDescription>
           </CardHeader>
           <CardContent>
-            <RunsTable runs={data.runs} selected={shown} onSelect={setSelected} />
+            <RunsTable runs={data.runs} selected={shown?.kind === 'run' ? shown.id : undefined} onSelect={(id) => setSelected({ kind: 'run', id })} />
           </CardContent>
         </Card>
       )}
-      {shown && <RunDetail key={shown} id={shown} />}
+      {shown?.kind === 'run' && <RunDetail key={shown.id} id={shown.id} />}
+      {shown?.kind === 'compare' && (
+        <ComparisonDetail key={shown.id} id={shown.id} onOpenRun={(id) => setSelected({ kind: 'run', id })} />
+      )}
     </div>
   )
 }
