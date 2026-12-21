@@ -210,3 +210,7 @@ AI-designed strategies are declarative RuleSpec JSON over a fixed feature whitel
 - `ACCOUNT_TYPE` (cash | margin, default **cash**) declares the account the app plans to trade in. FINRA Regulatory Notice 26-10 replaced the PDT rule with an intraday margin standard, so a cash account is no longer about avoiding day-trade counts; it is about no borrowing, no margin calls and settled-cash-only buys (T+1, no good-faith or free-riding violations), which suits a ~$1,000 account.
 - With cash, a margin Alpaca paper account is traded as cash: buying power is capped at non-marginable funds and settlement is enforced. The account snapshot shows `broker_type` when this happens.
 - Readiness checklist adds `account_type` and `data_feed`. IEX stays fine for paper; the checklist marks it not met for real money and asks for `ALPACA_DATA_FEED=sip` (paid plan). Nothing switches automatically.
+
+## D-050 Paper soak before any live broker — 2026-12-21
+- Jason chose "Paper soak first": run on Alpaca paper (TRADING_MODE=paper, PAPER_BROKER_ENABLED=true, BROKER_PROTECTIVE_STOPS=true) for a few weeks before deciding on the real-money broker (must-have 12). No live order code is written until he decides after the soak.
+- What to watch during the soak: reconciliation halts (none expected), cash drift, protective stop placements and fills, fill calibration reaching 30 fills, loss-limit and breaker trips, heartbeat gaps.
