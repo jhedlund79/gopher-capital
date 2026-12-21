@@ -1,0 +1,166 @@
+package simulation_test
+
+import (
+	"context"
+	"math"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/simulation"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
+)
+
+func risingStop(c *simulation.Config) { c.Limits.RisingStop = true }
+
+// step moves time to the start of the next bar + 1s after a completed bar.
+func (ev *env) step(t *testing.T, o, h, l, c float64) {
+	t.Helper()
+	start := ev.m.Now().Truncate(5 * time.Minute)
+	if !ev.m.Now().Equal(start) && ev.m.Now().Sub(start) > 5*time.Second {
+		start = start.Add(5 * time.Minute)
+	}
+	ev.m.bars["AAPL"] = append(ev.m.bars["AAPL"], market.Bar{Symbol: "AAPL", Timeframe: "5Min", Start: start, Open: o, High: h, Low: l, Close: c, Volume: 100})
+	ev.m.set(start.Add(5*time.Minute + time.Second))
+	ev.m.quote("AAPL", c-0.01, c+0.01)
+	if err := ev.e.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (ev *env) position(t *testing.T) (broker.Position, bool) {
+	t.Helper()
+	v, err := ev.e.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Valuation.Positions) == 0 {
+		return broker.Position{}, false
+	}
+	return v.Valuation.Positions[0].Position, true
+}
+
+func (ev *env) lastExit(t *testing.T) broker.Trade {
+	t.Helper()
+	v, _ := ev.e.Status(context.Background())
+	tr, err := ev.db.Simulation().Trades(context.Background(), v.Account.ID, 10)
+	if err != nil || len(tr) != 1 {
+		t.Fatalf("trades %+v %v", tr, err)
+	}
+	return tr[0]
+}
+
+func enterAAPL(t *testing.T, mod func(*simulation.Config)) *env {
+	ev := newEnv(t, "", mod)
+	mustStart(t, ev)
+	ev.m.quote("AAPL", 99.99, 100.00)
+	out := ev.e.HandleSignal(context.Background(), signal("u1", "AAPL", strategy.ActionEnterLong, ev.m.Now(), 99.00, 110.00), true, "ok")
+	if out.Status != "order_submitted" {
+		t.Fatalf("%+v", out)
+	}
+	return ev
+}
+
+func TestRisingStopFollowsPriceUpOnly(t *testing.T) {
+	ev := enterAAPL(t, risingStop)
+	ev.step(t, 100, 100.9, 99.5, 100.6) // +0.6R: not yet
+	if p, _ := ev.position(t); p.Stop != 9900 {
+		t.Fatalf("raised too early: %s", p.Stop)
+	}
+	ev.step(t, 100.6, 102.2, 100.5, 102) // about +2R: one R below 102
+	p, ok := ev.position(t)
+	if !ok || p.Stop < 10080 || p.Stop > 10100 {
+		t.Fatalf("stop %s", p.Stop)
+	}
+	raised := p.Stop
+	// The first bar's low (99.50) is under the raised stop but came before
+	// it: the position must survive that, and a small dip.
+	ev.step(t, 102, 102.1, 101.3, 101.5)
+	if p, ok = ev.position(t); !ok || p.Stop != raised {
+		t.Fatalf("a dip above the stop must change nothing: %v %s", ok, p.Stop)
+	}
+	ev.step(t, 101.5, 101.6, 100.7, 101.4) // trades through it and recovers
+	if _, ok = ev.position(t); ok {
+		t.Fatal("raised stop did not trigger")
+	}
+	if tr := ev.lastExit(t); tr.ExitReason != "trailing_stop" || tr.ExitPrice > raised.Dollars() || tr.NetPnL <= 0 {
+		t.Fatalf("%+v", tr)
+	}
+}
+
+func TestRisingStopOffByDefault(t *testing.T) {
+	ev := enterAAPL(t, nil)
+	ev.step(t, 100, 104, 100, 104)
+	if p, _ := ev.position(t); p.Stop != 9900 {
+		t.Fatalf("stop moved while the rule is off: %s", p.Stop)
+	}
+}
+
+func TestRisingStopExitsWhenPriceAlreadyFellBack(t *testing.T) {
+	ev := enterAAPL(t, risingStop)
+	start := ev.m.Now().Truncate(5 * time.Minute).Add(5 * time.Minute)
+	// The app was away while the price ran to 103 and came back to 100.50.
+	ev.m.bars["AAPL"] = []market.Bar{
+		{Symbol: "AAPL", Timeframe: "5Min", Start: start, Open: 100, High: 103, Low: 100, Close: 103, Volume: 1},
+		{Symbol: "AAPL", Timeframe: "5Min", Start: start.Add(5 * time.Minute), Open: 103, High: 103, Low: 100.4, Close: 100.5, Volume: 1}}
+	ev.m.set(start.Add(10*time.Minute + time.Second))
+	ev.m.quote("AAPL", 100.5, 100.52)
+	if err := ev.e.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if tr := ev.lastExit(t); tr.ExitReason != "trailing_stop" || tr.ExitPrice < 100.4 {
+		t.Fatalf("should sell at the market now: %+v", tr)
+	}
+}
+
+// history fills sessions of five-minute bars before now from a return series.
+func (ev *env) history(sym string, days int, ret func(i int) float64) {
+	px, i := 100.0, 0
+	var bars []market.Bar
+	first := open1.AddDate(0, 0, -days)
+	for d := 0; d < days; d++ {
+		for k := 0; k < 78; k++ {
+			px *= math.Exp(ret(i))
+			i++
+			bars = append(bars, market.Bar{Symbol: sym, Timeframe: "5Min", Start: first.AddDate(0, 0, d).Add(time.Duration(k) * 5 * time.Minute), Close: px, Volume: 1})
+		}
+	}
+	ev.m.bars[sym] = bars
+}
+
+func TestSimilarStockLimit(t *testing.T) {
+	ctx := context.Background()
+	wave := func(i int) float64 { return 0.001 * math.Sin(float64(i)*0.37) }
+	other := func(i int) float64 { return 0.001 * math.Cos(float64(i)*0.113) }
+	enter := func(on bool, sym string) simulation.SignalOutcome {
+		ev := newEnv(t, "", func(c *simulation.Config) { c.Limits.LimitSimilar = on })
+		mustStart(t, ev)
+		ev.history("NVDA", 9, wave)
+		ev.history("AMD", 9, func(i int) float64 { return 1.4*wave(i) + 0.1*other(i) })
+		ev.history("KO", 9, other)
+		ev.history("INV", 9, func(i int) float64 { return -wave(i) })
+		for _, s := range []string{"NVDA", "AMD", "KO", "NEW", "INV"} {
+			ev.m.quote(s, 99.98, 100.00)
+		}
+		if out := ev.e.HandleSignal(ctx, signal("a", "NVDA", strategy.ActionEnterLong, ev.m.Now(), 99, 103), true, "ok"); out.Status != "order_submitted" {
+			t.Fatalf("first entry %+v", out)
+		}
+		return ev.e.HandleSignal(ctx, signal("b", sym, strategy.ActionEnterLong, ev.m.Now(), 99, 103), true, "ok")
+	}
+	if out := enter(true, "AMD"); out.Status != "rejected_risk" || !strings.Contains(out.Reason, "similar_stock: correlation with NVDA") {
+		t.Fatalf("look-alike allowed: %+v", out)
+	}
+	if out := enter(true, "NEW"); out.Status != "rejected_risk" || !strings.Contains(out.Reason, "too little shared price history") {
+		t.Fatalf("unknown stock allowed: %+v", out)
+	}
+	for _, c := range []struct {
+		on  bool
+		sym string
+	}{{true, "KO"}, {true, "INV"}, {false, "AMD"}} {
+		if out := enter(c.on, c.sym); out.Status != "order_submitted" {
+			t.Fatalf("%+v refused: %+v", c, out)
+		}
+	}
+}

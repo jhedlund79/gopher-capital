@@ -588,7 +588,7 @@ components:
         - { $ref: "#/components/schemas/BacktestRequest" }
         - type: object
           properties:
-            variants: { type: array, maxItems: 4, items: { type: string, enum: [current, conservative, balanced, aggressive] } }
+            variants: { type: array, maxItems: 4, items: { type: string, enum: [current, conservative, balanced, aggressive, rising_stop, limit_similar] }, description: "rising_stop and limit_similar are the current settings with that one protection rule switched on" }
             oos_pct: { type: integer, description: "0 = no split; 10..50 = hold out the last N% of sessions (walk-forward / out-of-sample)" }
             ai_compare: { type: boolean, description: Also replay the current settings with stored local-AI reviews as a gate (never calls a model) }
     ComparisonSegment:

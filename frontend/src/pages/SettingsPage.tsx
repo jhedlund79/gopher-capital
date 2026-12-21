@@ -38,9 +38,9 @@ import {
   saveSettings,
   sendTestAlert,
 } from '@/services/api'
-import type { AIRuntime, AlertSettings, RiskSettings, SettingsValues, SettingsView } from '@/types/api'
+import type { AIRuntime, AlertSettings, ProtectionSettings, RiskSettings, SettingsValues, SettingsView } from '@/types/api'
 
-type Section = 'symbols' | 'risk' | 'ai' | 'alerts' | 'screener'
+type Section = 'symbols' | 'risk' | 'ai' | 'alerts' | 'screener' | 'protection'
 
 /** Save / reset footer shared by every section. */
 function Footer({ dirty, busy, overridden, onSave, onReset, error, saved, token }: {
@@ -186,6 +186,66 @@ function RiskCard({ view, token, onSaved }: { view: SettingsView; token: TokenSt
             </p>
           </div>
         ))}
+      </div>
+    </SectionCard>
+  )
+}
+
+/** One protection rule: a switch, what it does, and its numbers. */
+function ProtectionRule({ id, title, desc, on, onToggle, children }: { id: string; title: string; desc: string; on: boolean; onToggle: (on: boolean) => void; children: ReactNode }) {
+  return (
+    <div className="space-y-4 rounded-lg border p-4">
+      <div className="flex items-start justify-between gap-4">
+        <div className="space-y-1">
+          <Label htmlFor={id}>{title}</Label>
+          <p className="text-muted-foreground text-xs">{desc}</p>
+        </div>
+        <Switch id={id} checked={on} onCheckedChange={onToggle} />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">{children}</div>
+    </div>
+  )
+}
+
+function ProtectionCard({ view, token, onSaved }: { view: SettingsView; token: TokenState; onSaved: (v: SettingsView) => void }) {
+  const saved = view.values.protection
+  const [form, setForm] = useSynced(saved, (p) => ({
+    rising_stop: p.rising_stop, limit_similar: p.limit_similar,
+    start: String(p.rising_stop_start_r), distance: String(p.rising_stop_distance_r), correlation: String(p.max_correlation),
+  }))
+  const s = useSaver(token, onSaved)
+  const parsed: ProtectionSettings = {
+    rising_stop: form.rising_stop, limit_similar: form.limit_similar,
+    rising_stop_start_r: Number(form.start), rising_stop_distance_r: Number(form.distance), max_correlation: Number(form.correlation),
+  }
+  const dirty = (Object.keys(parsed) as (keyof ProtectionSettings)[]).some((k) => parsed[k] !== saved[k])
+  const change = (p: Partial<typeof form>) => (setForm({ ...form, ...p }), s.clear())
+  return (
+    <SectionCard title="Trade protection" desc="Two optional rules, both off to start with. Test them first with Compare on the Backtesting page."
+      footer={<Footer dirty={dirty} busy={s.busy} overridden={view.overridden.protection} error={s.error} saved={s.saved} token={tokenOf(token)}
+        onSave={() => s.run(() => saveSettings({ protection: parsed }, tokenOf(token)))} onReset={() => s.run(() => resetSettings(['protection'], tokenOf(token)))} />}>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <ProtectionRule id="prot-rising" title="Rising stop" on={form.rising_stop} onToggle={(v) => change({ rising_stop: v })}
+          desc="Once a trade is in profit, its stop follows the price up and never moves down.">
+          <div className="space-y-1.5">
+            <Label htmlFor="prot-start">Start after a gain of</Label>
+            <Input id="prot-start" type="number" inputMode="decimal" min={0.25} max={5} step={0.25} value={form.start} onChange={(e) => change({ start: e.target.value })} className="tabular-nums" />
+            <p className="text-muted-foreground text-xs">Times the trade&apos;s first risk (entry price minus first stop)</p>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="prot-distance">Keep the stop below by</Label>
+            <Input id="prot-distance" type="number" inputMode="decimal" min={0.25} max={5} step={0.25} value={form.distance} onChange={(e) => change({ distance: e.target.value })} className="tabular-nums" />
+            <p className="text-muted-foreground text-xs">Times the first risk. Smaller locks in more, but sells sooner</p>
+          </div>
+        </ProtectionRule>
+        <ProtectionRule id="prot-similar" title="Similar-stock limit" on={form.limit_similar} onToggle={(v) => change({ limit_similar: v })}
+          desc="Skips a buy when the stock has been moving like one already held, so two positions are not one bet.">
+          <div className="space-y-1.5">
+            <Label htmlFor="prot-corr">Highest allowed correlation</Label>
+            <Input id="prot-corr" type="number" inputMode="decimal" min={0.1} max={0.99} step={0.05} value={form.correlation} onChange={(e) => change({ correlation: e.target.value })} className="tabular-nums" />
+            <p className="text-muted-foreground text-xs">1 = always move together, 0 = unrelated. Last 15 days</p>
+          </div>
+        </ProtectionRule>
       </div>
     </SectionCard>
   )
@@ -437,6 +497,7 @@ export function SettingsPage() {
       <ScreenerCard view={view} token={token} onSaved={setView} />
       <RiskProfilesCard token={token} version={profileRev} onApplied={onProfileApplied} />
       <RiskCard view={view} token={token} onSaved={onSaved} />
+      <ProtectionCard view={view} token={token} onSaved={setView} />
       <MarketFiltersCard token={token} />
       <div className="grid items-start gap-6 xl:grid-cols-2">
         <AICard view={view} token={token} onSaved={setView} />

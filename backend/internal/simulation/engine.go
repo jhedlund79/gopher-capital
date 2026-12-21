@@ -531,6 +531,7 @@ func (e *Engine) enter(ctx context.Context, sig strategy.Signal, aiAllowed bool,
 	if e.cfg.EntryFilter != nil {
 		req.Gates = e.cfg.EntryFilter(ctx, sig.Symbol, st.Now)
 	}
+	req.Gates = append(req.Gates, e.protectionGates(ctx, sig.Symbol, st.Now)...)
 	d := e.cfg.Limits.CheckEntry(st, req)
 	if !d.Allowed {
 		e.event(ctx, "entry_rejected", sig.Symbol, sig.UID, true, d.Reason, map[string]any{"checks": d.Checks})
@@ -683,8 +684,8 @@ func (e *Engine) riskState(ctx context.Context, symbol string) (risk.State, erro
 					px = e.b.EstimateBuy(q)
 				}
 			}
-			st.ReservedCash += money.Cents(o.Remaining()) * px
-			st.Exposure += money.Cents(o.Remaining()) * px
+			st.ReservedCash += money.ValueUp(px, o.Remaining())
+			st.Exposure += money.ValueUp(px, o.Remaining())
 		}
 	}
 	return st, nil
@@ -855,7 +856,12 @@ func (e *Engine) manage(ctx context.Context, sess market.Session, now time.Time,
 		case !toClose.Before(sess.Close):
 			reason = "end_of_day"
 		default:
-			reason, worst = e.stopOrTarget(ctx, p, pv, now)
+			if reason, worst = e.stopOrTarget(ctx, p, pv, now); reason == "" {
+				var err error
+				if reason, err = e.raiseStop(ctx, p, pv, now); err != nil {
+					errs = append(errs, err)
+				}
+			}
 		}
 		if reason == "" {
 			continue
@@ -877,7 +883,7 @@ func (e *Engine) stopOrTarget(ctx context.Context, p broker.Position, pv Positio
 	}
 	if p.Stop > 0 {
 		if bid > 0 && bid <= p.Stop {
-			return "stop", p.Stop
+			return e.stopReason(ctx, p), p.Stop
 		}
 		bars, err := e.m.StoredBars(ctx, p.Symbol, e.cfg.Timeframe, p.OpenedAt, now)
 		if err == nil {
@@ -885,9 +891,14 @@ func (e *Engine) stopOrTarget(ctx context.Context, p broker.Position, pv Positio
 				if b.Start.Before(p.OpenedAt) || !market.IsComplete(b, now) {
 					continue
 				}
-				if money.Down(b.Low) <= p.Stop {
-					return "stop", p.Stop
+				if money.Down(b.Low) > p.Stop {
+					continue
 				}
+				reason := e.stopReason(ctx, p)
+				if reason != "stop" && b.Start.Before(p.UpdatedAt.Add(-sameTick)) {
+					continue // traded there before the stop was raised to it
+				}
+				return reason, p.Stop
 			}
 		}
 	}

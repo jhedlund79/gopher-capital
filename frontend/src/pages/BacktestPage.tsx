@@ -20,7 +20,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { usePolling } from '@/hooks/usePolling'
 import { useStrategyChoice } from '@/hooks/useStrategyChoice'
 import { etShort, human, usd } from '@/lib/format'
-import { variantLabel } from '@/lib/profiles'
+import { protectionVariants, variantLabel } from '@/lib/profiles'
 import { rowsFromGroups, strategyLabel, strategyName } from '@/lib/strategies'
 import { rememberManualToken, tokenOf, useApiToken } from '@/lib/token'
 import { cn } from '@/lib/utils'
@@ -64,7 +64,7 @@ function NewRun({ list, onStarted }: { list: BacktestList; onStarted: (job: Back
   const [variants, setVariants] = useState<string[]>(() => profiles.map((p) => p.id))
   const [oos, setOos] = useState('30')
   const [aiCompare, setAICompare] = useState(true)
-  const variantOptions = [{ id: 'current', name: 'Current settings', summary: 'Your saved risk limits and strategy parameters' }, ...profiles]
+  const variantOptions = [{ id: 'current', name: 'Current settings', summary: 'Your saved risk limits and strategy parameters' }, ...profiles, ...protectionVariants]
   const replays = variants.length * (oos === '0' ? 1 : 2) + (aiCompare ? 2 : 0)
   const compareOK = mode === 'single' || variants.length > 0 || aiCompare
 

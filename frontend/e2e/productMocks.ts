@@ -167,11 +167,12 @@ const final = {
 
 const risk = { max_open_positions: 2, max_exposure_cents: 50000, max_position_value_cents: 25000, risk_per_trade_min_cents: 300, risk_per_trade_max_cents: 500, daily_loss_limit_cents: 1000, max_trades_per_day: 3 }
 const screenerCfg = { enabled: true, max_picks: 10, min_price: 5, max_price: 0, max_change_pct: 40, sources: ['most_active', 'gainers'], exclude: ['TQQQ', 'SOXL'] }
+const protection = { rising_stop: false, rising_stop_start_r: 1, rising_stop_distance_r: 1, limit_similar: false, max_correlation: 0.7 }
 const settings = {
   values: { symbols: ['SPY', 'QQQ', 'IWM', 'AAPL', 'MSFT', 'NVDA', 'AMZN', 'META', 'GOOGL', 'AMD', 'TSLA'], risk, ai: { mode: 'gate', model: 'qwen3.8:27b', min_confidence: 0.6, shadow_models: ['gemma3:12b', 'llama3.2:3b'] },
-    alerts: { desktop: true, ntfy_server: 'https://ntfy.sh', ntfy_topic: '', events: [] }, screener: screenerCfg },
-  defaults: { symbols: ['SPY'], risk, ai: { mode: 'gate', model: 'qwen3.8:27b', min_confidence: 0.6 }, alerts: { desktop: true, ntfy_server: 'https://ntfy.sh', ntfy_topic: '', events: [] }, screener: { ...screenerCfg, exclude: [] } },
-  overridden: { symbols: true, risk: false, ai: false, alerts: false, screener: true }, bounds: { MaxExposure: 100000, MaxSymbols: 50, MaxUniverse: 60 },
+    alerts: { desktop: true, ntfy_server: 'https://ntfy.sh', ntfy_topic: '', events: [] }, screener: screenerCfg, protection },
+  defaults: { symbols: ['SPY'], risk, ai: { mode: 'gate', model: 'qwen3.8:27b', min_confidence: 0.6 }, alerts: { desktop: true, ntfy_server: 'https://ntfy.sh', ntfy_topic: '', events: [] }, screener: { ...screenerCfg, exclude: [] }, protection },
+  overridden: { symbols: true, risk: false, ai: false, alerts: false, screener: true, protection: false }, bounds: { MaxExposure: 100000, MaxSymbols: 50, MaxUniverse: 60 },
   alert_events: ['trade', 'risk_halt', 'emergency', 'data_stale', 'ai_down', 'session', 'daily_summary', 'health'], live_trading_enabled: false, trading_mode: 'simulation',
 }
 

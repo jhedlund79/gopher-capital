@@ -283,3 +283,13 @@ A code review of PR 2 (Jason asked for one) found seven issues; all fixed:
 - Values use cost × adjusted close ÷ adjusted close on the last rebalance day from one download, so splits and dividends need no bookkeeping. Money is integer cents.
 - Runs outside 8:00–17:00 New York on weekdays so its news reads never compete with trade reviews for the local AI. One successful update per day, retried every 10 minutes on failure; missed days are filled in later.
 - `internal/longterm/portfolio.go`, migration 000019 (adds the key), `POST /longterm/portfolio/start|stop`.
+
+## D-063 Rising stop — 2026-12-21
+- Optional and **off by default**, so the running 30-day paper run is unchanged. Settings → Trade protection, section `protection`.
+- R is the entry price minus the first stop. Once the best price since entry (the bid, or a completed bar's close) is `rising_stop_start_r` R above the entry (default 1), the stop sits `rising_stop_distance_r` R below that best price (default 1). It only moves up, in steps of at least 0.1 R because each raise replaces the stop resting at the broker. If the bid is already at or below the new stop, the position is sold at once.
+- Bars that started before the stop was raised cannot trigger it. Exits after a raise are recorded as `trailing_stop`; each raise is a `stop_raised` risk event.
+- Backtest it first: Compare has the variant `rising_stop` (current settings with only this rule on).
+
+## D-064 Similar-stock limit — 2026-12-21
+- Optional and **off by default**. Before an entry, the correlation of 30-minute returns over the last 15 days is compared with every stock held or being bought; above `max_correlation` (default 0.7) the entry is refused (`similar_stock`). With fewer than 60 shared returns it is refused too (fail safe). Exits are never affected. Compare variant: `limit_similar`.
+- **Bug fixed on the way (not optional):** while a buy was pending, `riskState` reserved cash and exposure for it as micro-shares × price without dividing by a million, so every other entry was refused until the order finished. It now uses `money.ValueUp`. Effect on the paper run once installed: a second entry in the same minutes is judged on the real numbers.

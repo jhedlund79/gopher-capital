@@ -23,6 +23,14 @@ func (a *App) backtestVariant(base backtest.Config, name string) (backtest.Confi
 	if name == "" || name == backtest.VariantCurrent {
 		return base, "Current settings", nil
 	}
+	switch name { // the current settings with one protection rule switched on
+	case backtest.VariantRisingStop:
+		base.Limits.RisingStop = true
+		return base, "Current + rising stop", nil
+	case backtest.VariantLimitSimilar:
+		base.Limits.LimitSimilar = true
+		return base, "Current + similar-stock limit", nil
+	}
 	p, ok := profiles.Get(name)
 	if !ok {
 		return backtest.Config{}, "", fmt.Errorf("unknown profile %q (choose conservative, balanced, aggressive or current)", name)

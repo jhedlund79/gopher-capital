@@ -13,6 +13,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/reports"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/screener"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/settings"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/simulation"
@@ -29,6 +30,7 @@ func (a *App) buildSettings(ctx context.Context) error {
 		AI:      ai.Runtime{Mode: ai.Mode(c.AIMode), Model: c.OllamaModel, MinConfidence: c.AIMinConfidence},
 		Alerts:  settings.Alerts{Desktop: c.AlertsDesktop, NtfyServer: c.AlertsNtfyServer, NtfyTopic: c.AlertsNtfyTopic},
 	}
+	defaults.Protection = settings.ProtectionFrom(risk.DefaultLimits())
 	defaults.Screener = screener.Defaults()
 	defaults.Screener.Enabled, defaults.Screener.MaxPicks = c.ScreenerEnabled, c.ScreenerMaxPicks
 	m, warnings, err := settings.NewManager(ctx, a.db.Insights(), defaults, settings.Bounds{
@@ -57,7 +59,7 @@ func (a *App) buildSettings(ctx context.Context) error {
 func (a *App) applySettings(old, cur settings.Values) error {
 	var errs []error
 	if a.engine != nil {
-		errs = append(errs, a.engine.SetLimits(cur.Risk.Apply(a.engine.Limits())))
+		errs = append(errs, a.engine.SetLimits(cur.Protection.Apply(cur.Risk.Apply(a.engine.Limits()))))
 	}
 	if a.analyzer != nil {
 		errs = append(errs, a.analyzer.SetRuntime(cur.AI))

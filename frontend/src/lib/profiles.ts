@@ -1,8 +1,15 @@
 import { human } from '@/lib/format'
 import type { ProfilesView } from '@/types/api'
 
-/** Display name for a backtest variant (a risk profile ID or "current"). */
-export const variantLabel = (v: string) => (v === 'current' ? 'Current settings' : human(v))
+/** Backtest variants that switch one protection rule on over the current settings. */
+export const protectionVariants = [
+  { id: 'rising_stop', name: 'Current + rising stop', summary: 'Your settings, with the stop following the price up once a trade is in profit' },
+  { id: 'limit_similar', name: 'Current + similar-stock limit', summary: 'Your settings, skipping stocks that move like one already held' },
+]
+
+/** Display name for a backtest variant (a risk profile ID, "current" or a protection variant). */
+export const variantLabel = (v: string) =>
+  v === 'current' ? 'Current settings' : (protectionVariants.find((x) => x.id === v)?.name ?? human(v))
 
 /** Display name for a risk profile ID ("custom" when no preset matches). */
 export function profileName(id: string, view?: ProfilesView): string {

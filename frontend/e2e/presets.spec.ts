@@ -42,3 +42,13 @@ test('backtest page compares presets with walk-forward and AI checks', async ({ 
     await page.getByTestId('comparison-detail').screenshot({ path: `${dir}/comparison-ai.png` })
   }
 })
+
+test('settings has the trade-protection rules, off by default', async ({ page }) => {
+  await page.goto('/#/settings')
+  const rising = page.getByRole('switch', { name: 'Rising stop' })
+  await expect(rising).not.toBeChecked()
+  await expect(page.getByRole('switch', { name: 'Similar-stock limit' })).not.toBeChecked()
+  await rising.click()
+  await expect(rising).toBeChecked()
+  if (dir) await page.locator('[data-slot=card]', { has: rising }).screenshot({ path: `${dir}/protection.png` })
+})

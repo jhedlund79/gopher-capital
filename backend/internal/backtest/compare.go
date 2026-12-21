@@ -18,6 +18,13 @@ import (
 // strategy parameters.
 const VariantCurrent = "current"
 
+// Variants that switch one protection rule on over the current settings, so
+// it can be tested before it is used (D-063, D-064).
+const (
+	VariantRisingStop   = "rising_stop"
+	VariantLimitSimilar = "limit_similar"
+)
+
 // Comparison bounds: a comparison is at most MaxVariants variants, each
 // replayed once (or twice with an out-of-sample split), plus at most two AI
 // runs, so at most 10 backtests.

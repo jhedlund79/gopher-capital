@@ -116,3 +116,41 @@ func TestScreenerSection(t *testing.T) {
 		t.Errorf("reset = %+v %v", v.Screener, err)
 	}
 }
+
+func TestProtectionSection(t *testing.T) {
+	ctx := context.Background()
+	st := &memStore{kv: map[string]string{}}
+	d := defaults()
+	d.Protection = ProtectionFrom(risk.DefaultLimits())
+	if d.Protection.RisingStop || d.Protection.LimitSimilar {
+		t.Fatal("protection rules must be off by default")
+	}
+	b := Bounds{MaxExposure: 100000, MaxSymbols: 50}
+	m, _, err := NewManager(ctx, st, d, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := d.Protection
+	p.RisingStop, p.RisingStopDistanceR = true, 1.5
+	if _, ch, err := m.Update(ctx, Patch{Protection: &p}); err != nil || len(ch) != 1 || ch[0] != "protection" {
+		t.Fatalf("update: %v %v", ch, err)
+	}
+	m2, warn, err := NewManager(ctx, st, d, b)
+	if err != nil || len(warn) != 0 || m2.Get().Protection != p || !m2.Overridden()["protection"] {
+		t.Fatalf("reload: %+v %v %v", m2.Get().Protection, warn, err)
+	}
+	for name, bad := range map[string]func(*Protection){
+		"start":       func(p *Protection) { p.RisingStopStartR = -1 },
+		"distance":    func(p *Protection) { p.RisingStopDistanceR = 0 },
+		"correlation": func(p *Protection) { p.MaxCorrelation = 1.5 },
+	} {
+		q := p
+		bad(&q)
+		if _, _, err := m2.Update(ctx, Patch{Protection: &q}); err == nil {
+			t.Errorf("bad %s accepted", name)
+		}
+	}
+	if v, err := m2.Reset(ctx, []string{"protection"}); err != nil || v.Protection != d.Protection || m2.Overridden()["protection"] {
+		t.Errorf("reset: %+v %v", v.Protection, err)
+	}
+}

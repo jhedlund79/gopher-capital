@@ -430,7 +430,7 @@ export interface BacktestList {
 // --- Comparisons (risk profiles side by side, walk-forward, AI gate) ---
 
 export interface CompareRequest extends BacktestRequest {
-  variants: string[] // current | conservative | balanced | aggressive
+  variants: string[] // current | conservative | balanced | aggressive | rising_stop | limit_similar
   oos_pct?: number // 0 = no split; 10..50
   ai_compare?: boolean
 }
@@ -741,6 +741,15 @@ export interface RiskSettings {
   max_trades_per_day: number
 }
 
+/** Optional trade-protection rules, off by default (D-063, D-064). R = entry price minus the first stop. */
+export interface ProtectionSettings {
+  rising_stop: boolean
+  rising_stop_start_r: number
+  rising_stop_distance_r: number
+  limit_similar: boolean
+  max_correlation: number
+}
+
 export interface AIRuntime {
   mode: 'off' | 'advisory' | 'gate'
   model: string
@@ -762,12 +771,13 @@ export interface SettingsValues {
   ai: AIRuntime
   alerts: AlertSettings
   screener: ScreenerConfig
+  protection: ProtectionSettings
 }
 
 export interface SettingsView {
   values: SettingsValues
   defaults: SettingsValues
-  overridden: Record<'symbols' | 'risk' | 'ai' | 'alerts' | 'screener', boolean>
+  overridden: Record<'symbols' | 'risk' | 'ai' | 'alerts' | 'screener' | 'protection', boolean>
   bounds: { MaxExposure: number; MaxSymbols: number; MaxUniverse?: number }
   alert_events: string[]
   live_trading_enabled: boolean
