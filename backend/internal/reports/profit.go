@@ -23,7 +23,11 @@ const (
 	ProfitMinTrades = 30
 	// ProfitBenchmark is what the same money would have been held in.
 	ProfitBenchmark = "SPY"
-	daysPerMonth    = 365.25 / 12
+	// ProfitFullCostCapital is the capital that carries the whole market-data
+	// cost. A smaller run (such as the first live one, at a $100 cap) carries
+	// its share, so every run faces the same percentage to beat.
+	ProfitFullCostCapital money.Cents = 100_000
+	daysPerMonth                      = 365.25 / 12
 )
 
 // ProfitItem is one line of the check.
@@ -60,8 +64,10 @@ type ProfitCheck struct {
 func (s *Service) SetMonthlyDataCost(c money.Cents) { s.dataCost = c }
 
 // ProfitCheck judges the most recently finished run of at least
-// ProfitMinDays days (not the best one, so a later losing run counts). With
-// no such run it reports on the current one as interim.
+// ProfitMinDays days (not the best one, so a later losing run counts). Runs
+// that never closed a trade are left out: a live dry run sends no orders and
+// says nothing either way. With no such run it reports on the current one as
+// interim.
 func (s *Service) ProfitCheck(ctx context.Context) (ProfitCheck, error) {
 	ss, err := s.d.Sessions(ctx)
 	if err != nil {
@@ -71,6 +77,17 @@ func (s *Service) ProfitCheck(ctx context.Context) (ProfitCheck, error) {
 	for i := range ss {
 		if ss[i].Status == simulation.StatusCompleted && ss[i].EndedAt != nil && elapsedDays(ss[i].StartedAt, *ss[i].EndedAt) >= ProfitMinDays &&
 			(pick == nil || ss[i].EndedAt.After(*pick.EndedAt)) {
+			acct, err := s.d.AccountForSession(ctx, ss[i].ID)
+			if err != nil {
+				return ProfitCheck{}, err
+			}
+			trades, err := s.d.AllTrades(ctx, acct.ID)
+			if err != nil {
+				return ProfitCheck{}, err
+			}
+			if len(trades) == 0 {
+				continue
+			}
 			pick = &ss[i]
 		}
 	}
@@ -167,11 +184,15 @@ type profitInput struct {
 
 func evaluateProfit(in profitInput) ProfitCheck {
 	months := in.length.Hours() / 24 / daysPerMonth
-	cost := money.Cents(math.Ceil(float64(in.monthlyData) * months))
+	monthly := in.monthlyData
+	if in.capital > 0 && in.capital < ProfitFullCostCapital {
+		monthly = money.Cents(math.Ceil(float64(monthly) * float64(in.capital) / float64(ProfitFullCostCapital)))
+	}
+	cost := money.Cents(math.Ceil(float64(monthly) * months))
 	c := ProfitCheck{Interim: in.interim, Days: in.days, Trades: len(in.trades), StartingCapital: in.capital,
 		NetPnL: in.net, DataCost: cost, NetAfterCosts: in.net - cost, Benchmark: ProfitBenchmark, BenchmarkPnL: in.bench}
 	if in.capital > 0 {
-		c.BreakEvenPct = float64(in.monthlyData) / float64(in.capital) * 100
+		c.BreakEvenPct = float64(monthly) / float64(in.capital) * 100
 	}
 	passed := true
 	add := func(id, title string, ok bool, detail string) {
@@ -192,8 +213,12 @@ func evaluateProfit(in profitInput) ProfitCheck {
 	add("finished", fmt.Sprintf("A finished run of at least %d days", ProfitMinDays), !in.interim && in.days >= ProfitMinDays, finished)
 	add("enough_trades", fmt.Sprintf("At least %d closed trades", ProfitMinTrades), len(in.trades) >= ProfitMinTrades,
 		fmt.Sprintf("%d closed trades. Fewer than %d says little about whether the strategy works.", len(in.trades), ProfitMinTrades))
+	share := ""
+	if monthly != in.monthlyData {
+		share = fmt.Sprintf(", this run's share of %s for a %s account", in.monthlyData, ProfitFullCostCapital)
+	}
 	add("profit", "Profit after trading costs and market data", c.NetAfterCosts > 0,
-		fmt.Sprintf("%s after spread, slippage and fees, less %s of market data (%s a month) = %s.", in.net, cost, in.monthlyData, c.NetAfterCosts))
+		fmt.Sprintf("%s after spread, slippage and fees, less %s of market data (%s a month%s) = %s.", in.net, cost, monthly, share, c.NetAfterCosts))
 	switch {
 	case in.bench == nil:
 		add("beats_benchmark", "Better than holding "+ProfitBenchmark, false, "No stored "+ProfitBenchmark+" prices for this run, so it cannot be compared. Keep "+ProfitBenchmark+" on the watchlist.")

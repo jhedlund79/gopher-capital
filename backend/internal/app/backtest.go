@@ -75,6 +75,10 @@ func (a *App) backtestConfig() backtest.Config {
 // autopilot run replays the same range many times.
 const splitCacheFor = 6 * time.Hour
 
+// splitRetryAfter is how long a failed lookup is remembered, so one autopilot
+// run does not judge some candidates on adjusted prices and others on raw ones.
+const splitRetryAfter = 10 * time.Minute
+
 type splitCache struct {
 	mu   sync.Mutex
 	list map[string]splitEntry
@@ -83,10 +87,11 @@ type splitCache struct {
 type splitEntry struct {
 	at     time.Time
 	splits []market.Split
+	err    error
 }
 
 // backtestSplits lists the splits in a replayed range (a read-only Alpaca
-// call, cached). Errors are not cached.
+// call, cached; a failure is remembered briefly).
 func (a *App) backtestSplits(ctx context.Context, symbols []string, from, to string) ([]market.Split, error) {
 	sp, ok := a.market.Splits()
 	if !ok {
@@ -96,8 +101,13 @@ func (a *App) backtestSplits(ctx context.Context, symbols []string, from, to str
 	c := &a.btSplits
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if e, ok := c.list[key]; ok && time.Since(e.at) < splitCacheFor {
-		return e.splits, nil
+	if e, ok := c.list[key]; ok {
+		if e.err != nil && time.Since(e.at) < splitRetryAfter {
+			return nil, e.err
+		}
+		if e.err == nil && time.Since(e.at) < splitCacheFor {
+			return e.splits, nil
+		}
 	}
 	f, err := time.Parse(time.DateOnly, from)
 	if err != nil {
@@ -107,17 +117,17 @@ func (a *App) backtestSplits(ctx context.Context, symbols []string, from, to str
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	list, err := sp.Splits(ctx, symbols, f, t)
-	if err != nil {
-		return nil, err
+	list, err := sp.Splits(cctx, symbols, f, t)
+	if ctx.Err() != nil {
+		return nil, ctx.Err() // cancelled by the user: says nothing about Alpaca
 	}
 	if c.list == nil || len(c.list) > 200 {
 		c.list = map[string]splitEntry{}
 	}
-	c.list[key] = splitEntry{at: time.Now(), splits: list}
-	return list, nil
+	c.list[key] = splitEntry{at: time.Now(), splits: list, err: err}
+	return list, err
 }
 
 func enabledIDs(sts []strategy.Strategy) []string {

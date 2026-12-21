@@ -54,6 +54,20 @@ func TestEvaluateProfit(t *testing.T) {
 	}
 }
 
+// A $100 live run faces the same percentage as a $1,000 one, not all of the
+// data cost.
+func TestSmallRunCarriesItsShareOfDataCost(t *testing.T) {
+	bench := money.Cents(200)
+	in := profitInput{days: 31, length: 31 * 24 * time.Hour, capital: 10000, net: 1500, trades: tradesOf(40, 90, -15), monthlyData: 9900, bench: &bench, variants: 1}
+	if c := evaluateProfit(in); !c.Passed || c.DataCost < 990 || c.DataCost > 1020 || c.BreakEvenPct != 9.9 {
+		t.Errorf("+15%%: %+v", c)
+	}
+	in.net = 900
+	if c := evaluateProfit(in); c.Passed {
+		t.Errorf("+9%% does not cover the share: %+v", c)
+	}
+}
+
 func TestLuckPct(t *testing.T) {
 	if _, ok := luckPct(tradesOf(9, 1, 2)); ok {
 		t.Error("too few trades accepted")
@@ -137,7 +151,8 @@ func TestProfitCheckUsesLatestFinishedRun(t *testing.T) {
 	if c.SessionID != "lost" || c.Passed || c.Interim || c.BenchmarkPnL == nil || *c.BenchmarkPnL != 10000 {
 		t.Fatalf("an older win must not hide the latest loss: %+v", c)
 	}
-	d.sessions = []simulation.Session{d.sessions[4]}
+	// A later run without trades (a live dry run) says nothing either way.
+	d.sessions = []simulation.Session{d.sessions[4], fin("dry", 40, 71, simulation.StatusCompleted)}
 	s.d = d
 	if c, err = s.ProfitCheck(context.Background()); err != nil || !c.Passed || c.SessionID != "won" || *c.BenchmarkPnL != 2000 {
 		t.Fatalf("winning run: %+v %v", c, err)

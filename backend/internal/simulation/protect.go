@@ -44,6 +44,61 @@ func (e *Engine) stopReason(ctx context.Context, p broker.Position) string {
 	return "stop"
 }
 
+// stopRaise is the last raise of a position's stop: when, and the stop that
+// was in force at the start of the bar it happened in.
+type stopRaise struct {
+	at     time.Time
+	before money.Cents
+}
+
+// stopDuring is the stop that was in force for all of bar b, with the exit
+// reason. A bar whose stop was raised while it formed is held to the stop it
+// began with: its low may have come before the raise. After a restart that
+// stop is unknown, so the first one is used, which held all along.
+func (e *Engine) stopDuring(ctx context.Context, p broker.Position, b market.Bar) (money.Cents, string) {
+	reason := e.stopReason(ctx, p)
+	if reason == "stop" {
+		return p.Stop, reason
+	}
+	first, err := e.initialStop(ctx, p)
+	if err != nil {
+		return 0, reason
+	}
+	r, known := e.raises[p.EntryOrderID]
+	at, before := p.UpdatedAt, first
+	if known {
+		at = r.at
+	}
+	if !b.Start.Before(at.Add(-sameTick)) {
+		return p.Stop, reason
+	}
+	if dur, err := e.cfg.Timeframe.Duration(); known && err == nil && b.Start.Add(dur).After(at) {
+		before = r.before
+	}
+	if before > first {
+		return before, reason
+	}
+	return first, "stop"
+}
+
+// noteRaise records a raise at now, keeping the stop the current bar began
+// with when it is raised more than once in the same bar.
+func (e *Engine) noteRaise(p broker.Position, now time.Time) {
+	r := stopRaise{at: now, before: p.Stop}
+	if last, ok := e.raises[p.EntryOrderID]; ok {
+		if dur, err := e.cfg.Timeframe.Duration(); err == nil {
+			bar := now.Truncate(dur)
+			if last.at.Truncate(dur).Equal(bar) && last.at.Sub(bar) > sameTick {
+				r.before = last.before
+			}
+		}
+	}
+	if e.raises == nil {
+		e.raises = map[string]stopRaise{}
+	}
+	e.raises[p.EntryOrderID] = r
+}
+
 // raiseStop follows the price up: once the best price since entry (the bid,
 // or a completed bar's close) is RisingStopStartR initial risks above the
 // entry, the stop sits RisingStopDistanceR below that best price. It only
@@ -98,6 +153,7 @@ func (e *Engine) raiseStop(ctx context.Context, p broker.Position, pv PositionVi
 	if err != nil {
 		return "", fmt.Errorf("raise stop %s: %w", p.Symbol, err)
 	}
+	e.noteRaise(p, now)
 	e.log.Info("stop raised", "symbol", p.Symbol, "from", old.String(), "to", next.String())
 	e.event(ctx, "stop_raised", p.Symbol, "", false, fmt.Sprintf("stop raised from %s to %s", old, next),
 		map[string]any{"from_cents": old, "to_cents": next, "best_price": best})

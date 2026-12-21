@@ -108,6 +108,8 @@ type Engine struct {
 	acct         string
 	b            ExecBroker
 	lastSnapshot time.Time
+	// raises remembers each position's last stop raise, by entry order.
+	raises map[string]stopRaise
 }
 
 // ErrNoSession means there is no active session.
@@ -667,7 +669,9 @@ func (e *Engine) riskState(ctx context.Context, symbol string) (risk.State, erro
 	st := risk.State{Now: now, SessionRunning: e.session.Status == StatusRunning && now.Before(e.session.EndsAt),
 		Halted: day.Halted, HaltReason: day.HaltReason, MarketOpen: open, Cash: v.Cash,
 		OpenPositions: len(v.Positions), TradesToday: trades, DayPnL: v.Equity - day.StartEquity}
+	taken := map[string]bool{} // symbols held or being bought
 	for _, p := range v.Positions {
+		taken[p.Symbol] = true
 		st.Exposure += money.Max(p.MarketValue, p.CostBasis)
 		if p.Symbol == symbol {
 			st.HasPosition = true
@@ -678,6 +682,10 @@ func (e *Engine) riskState(ctx context.Context, symbol string) (risk.State, erro
 			st.HasOpenOrder = true
 		}
 		if o.Side == broker.Buy {
+			if !taken[o.Symbol] { // a pending buy will be a position
+				taken[o.Symbol] = true
+				st.OpenPositions++
+			}
 			px := o.LimitPrice
 			if px == 0 {
 				if q, err := e.pricer.Price(ctx, o.Symbol); err == nil {
@@ -891,14 +899,11 @@ func (e *Engine) stopOrTarget(ctx context.Context, p broker.Position, pv Positio
 				if b.Start.Before(p.OpenedAt) || !market.IsComplete(b, now) {
 					continue
 				}
-				if money.Down(b.Low) > p.Stop {
-					continue
+				if low := money.Down(b.Low); low <= p.Stop {
+					if stop, reason := e.stopDuring(ctx, p, b); low <= stop {
+						return reason, stop
+					}
 				}
-				reason := e.stopReason(ctx, p)
-				if reason != "stop" && b.Start.Before(p.UpdatedAt.Add(-sameTick)) {
-					continue // traded there before the stop was raised to it
-				}
-				return reason, p.Stop
 			}
 		}
 	}

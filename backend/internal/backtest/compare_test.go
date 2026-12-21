@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 )
 
@@ -345,5 +346,35 @@ func TestSumHeldOut(t *testing.T) {
 	w := compareWarnings(Comparison{Rows: []CompareRow{{HeldOut: h}}, WalkForward: h})
 	if !strings.Contains(strings.Join(w, "\n"), "Only 1 of 3 held-out periods made money") {
 		t.Errorf("warnings: %v", w)
+	}
+}
+
+// Data problems reach the comparison, and one lookup serves every variant.
+func TestCompareReportsDataWarnings(t *testing.T) {
+	st := &memStore{}
+	m := newTestManager(t, st, nil)
+	calls := 0
+	base := m.cfg.Config
+	m.cfg.Config = func() Config {
+		c := base()
+		c.Splits = func(context.Context, []string, string, string) ([]market.Split, error) {
+			if calls++; calls > 1 {
+				return nil, nil // Alpaca is back: too late for this comparison
+			}
+			return nil, errors.New("offline")
+		}
+		return c
+	}
+	job, err := m.Compare(CompareRequest{Request: Request{Symbols: []string{"AAA"}, From: "2026-11-16", To: "2026-11-18"},
+		Variants: []string{VariantCurrent, "tight"}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := waitJob(t, m); j.Status != "done" {
+		t.Fatalf("job: %+v", j)
+	}
+	w := strings.Join(st.cmps[job.ID].Warnings, "\n")
+	if calls != 1 || strings.Count(w, "could not be checked (offline)") != 1 {
+		t.Errorf("%d lookups, warnings: %s", calls, w)
 	}
 }

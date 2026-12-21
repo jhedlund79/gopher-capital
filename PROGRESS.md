@@ -8,6 +8,7 @@ _Last updated: 2026-12-21_
 - 2 done: long-term paper portfolio (D-062): `internal/longterm/portfolio.go`, migration 000019, start/stop API, card on the Long-term picks page. Tests as above. Jason starts it with the button.
 - 3 and 5 done: rising stop (D-063) and similar-stock limit (D-064), both off by default: `internal/simulation/protect.go`, settings section `protection`, Settings card, Compare variants `rising_stop` / `limit_similar`. Also fixed `riskState` counting a pending buy about a million times too large (it blocked other entries). Tests: simulation, settings, risk, app; Vitest 74/74; Playwright presets 3/3; screenshots checked.
 - 4 done: realistic backtests (D-065): spread per stock, split-adjusted replays, 2 to 4 held-out periods in Compare. `backtest/spread.go`, `splits.go`, `compare.go`.
+- Review of PR 8 (built-in code review, Jason asked): round 1 found 4 problems, fixed in D-066.
 - All five done. Final checks 2026-12-21: go vet and go test ./... pass; tsc, lint, vite build, Vitest 75/75, Playwright 45 passed / 31 skipped by design. Not yet run against real Alpaca data or Ollama. Next: Jason's yes to a PR into main, then `make upgrade` after a close.
 **UI fix (2026-12-21):** Risk tolerance card no longer overlaps text in narrow columns (Risk & controls page): presets stack below a 42rem container, stats go 2×2 below 17rem (container queries in `RiskSwitch.tsx`). tsc, vitest 68/68, e2e risk-switch 5/5 pass; checked at 1100/1280/1440 px.
 **Phase 8 — 30-day paper run: in progress (set up 2026-12-20 on Jason's MacBook Pro).**

@@ -332,6 +332,7 @@ func (m *Manager) runCompare(ctx context.Context, id string, req CompareRequest,
 		c.Name = "Comparison " + req.From + " → " + req.To
 	}
 	base := m.cfg.Config()
+	base.Splits = splitsOnce(base.Splits, req)
 
 	// Plan the replays.
 	var plan []step
@@ -389,6 +390,7 @@ func (m *Manager) runCompare(ctx context.Context, id string, req CompareRequest,
 			rows[v].Folds = make([]FoldResult, len(c.Folds))
 		}
 	}
+	var dataWarnings []string
 	for i, st := range plan {
 		if err := ctx.Err(); err != nil {
 			return c, err
@@ -429,6 +431,11 @@ func (m *Manager) runCompare(ctx context.Context, id string, req CompareRequest,
 		}
 		if err := m.cfg.Store.SaveResult(ctx, res); err != nil {
 			return c, err
+		}
+		for _, w := range res.dataWarnings {
+			if !slices.Contains(dataWarnings, w) {
+				dataWarnings = append(dataWarnings, w)
+			}
 		}
 		seg := &Segment{RunID: res.ID, From: st.from, To: st.to, ParamsHash: res.ParamsHash, Params: res.Params,
 			Limits: res.Limits, Metrics: res.Metrics, Equity: downsample(res.Equity, maxCurvePoints)}
@@ -486,7 +493,10 @@ func (m *Manager) runCompare(ctx context.Context, id string, req CompareRequest,
 		}
 		c.WalkForward = sumHeldOut(picked)
 	}
-	c.Warnings = compareWarnings(c)
+	c.Warnings = append(dataWarnings, compareWarnings(c)...)
+	if c.Warnings == nil {
+		c.Warnings = []string{}
+	}
 	c.DurationMs = time.Since(began).Milliseconds()
 	return c, nil
 }

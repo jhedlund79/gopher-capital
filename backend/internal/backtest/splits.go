@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 )
@@ -66,6 +67,28 @@ func loadSplits(ctx context.Context, cfg Config, symbols []string, from, to stri
 		return nil, "Stock splits could not be checked (" + err.Error() + "), so a split in this range would look like a real price jump."
 	}
 	return list, ""
+}
+
+// splitsOnce looks the splits of a whole comparison up once, so every variant
+// is replayed on the same prices even if a later lookup would fail (or work).
+func splitsOnce(lookup func(context.Context, []string, string, string) ([]market.Split, error), req CompareRequest) func(context.Context, []string, string, string) ([]market.Split, error) {
+	if lookup == nil {
+		return nil
+	}
+	var done bool
+	var list []market.Split
+	var err error
+	return func(ctx context.Context, symbols []string, _, _ string) ([]market.Split, error) {
+		if !done {
+			from, perr := time.ParseInLocation(time.DateOnly, req.From, market.Exchange)
+			if perr != nil {
+				return nil, perr
+			}
+			list, err = lookup(ctx, symbols, from.AddDate(0, 0, -31).Format(time.DateOnly), req.To)
+			done = true
+		}
+		return list, err
+	}
 }
 
 func describeSplits(list []market.Split) string {

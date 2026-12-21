@@ -297,6 +297,8 @@ type Result struct {
 	Benchmark   []EquityPoint      `json:"benchmark"`
 	DurationMs  int64              `json:"duration_ms"`
 	Fingerprint string             `json:"fingerprint"` // hash of inputs + data, for reproducibility checks
+	// dataWarnings are the Warnings about the data, not about the outcome.
+	dataWarnings []string
 }
 
 // StrategyRun identifies one strategy replayed in a run.
@@ -448,6 +450,7 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 		return Result{}, err
 	}
 	res.Warnings = append(res.Warnings, regimeWarnings...)
+	res.dataWarnings = slices.Clone(res.Warnings)
 	if cfg.Regime != nil && cfg.Regime.Enabled {
 		res.Assumptions["market_regime"] = fmt.Sprintf("on: %s %d/%d-day EMA, risk-off drawdown %.2f%%, risk-off %s",
 			strings.Join(cfg.Regime.Symbols, "+"), cfg.Regime.FastEMA, cfg.Regime.SlowEMA, cfg.Regime.RiskOffDrawdownPct, cfg.Regime.RiskOffAction)

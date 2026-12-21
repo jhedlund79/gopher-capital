@@ -164,3 +164,45 @@ func TestSimilarStockLimit(t *testing.T) {
 		}
 	}
 }
+
+// tick moves to an exact time with a new bid and runs the engine.
+func (ev *env) tick(t *testing.T, at time.Time, bid float64) {
+	t.Helper()
+	ev.m.set(at)
+	ev.m.quote("AAPL", bid, bid+0.02)
+	if err := ev.e.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A dip between polls, in the same bar in which the stop was raised, still
+// counts when it went through the stop that bar began with.
+func TestRisingStopDipInTheBarOfTheRaise(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		low    float64
+		reason string // empty: still held
+	}{
+		{"through the first stop", 98.80, "stop"},
+		{"only under the raised stop", 100.10, ""},
+	} {
+		ev := enterAAPL(t, risingStop)
+		bar := ev.m.Now().Truncate(5 * time.Minute).Add(5 * time.Minute)
+		ev.tick(t, bar.Add(time.Minute), 101.50) // raised in mid-bar
+		ev.tick(t, bar.Add(2*time.Minute), 101.80)
+		p, ok := ev.position(t)
+		if !ok || p.Stop <= 10010 {
+			t.Fatalf("%s: stop %v %s", tc.name, ok, p.Stop)
+		}
+		ev.m.bars["AAPL"] = []market.Bar{{Symbol: "AAPL", Timeframe: "5Min", Start: bar, Open: 100, High: 101.9, Low: tc.low, Close: 101.6, Volume: 1}}
+		ev.tick(t, bar.Add(5*time.Minute+30*time.Second), 101.60)
+		if _, ok = ev.position(t); ok != (tc.reason == "") {
+			t.Fatalf("%s: still held %v", tc.name, ok)
+		}
+		if tc.reason != "" {
+			if tr := ev.lastExit(t); tr.ExitReason != tc.reason || tr.ExitPrice > 99 {
+				t.Errorf("%s: %+v", tc.name, tr)
+			}
+		}
+	}
+}
