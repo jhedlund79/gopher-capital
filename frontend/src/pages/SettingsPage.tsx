@@ -381,6 +381,9 @@ function BackupsCard({ token }: { token: TokenState }) {
             <a href={`/api/v1/export/${f}`}><Download /> {f}</a>
           </Button>
         ))}
+        <Button size="sm" variant="ghost" asChild title="Form 8949-style realized gains with estimated wash sales, for checking against the 1099-B">
+          <a href={`/api/v1/export/tax.csv?year=${new Date().getFullYear()}`}><Download /> tax-{new Date().getFullYear()}.csv</a>
+        </Button>
         {msg && <span className="text-muted-foreground self-center text-xs">{msg}</span>}
       </div>
       {list.kind === 'ready' && list.data.backups.length > 0 && (

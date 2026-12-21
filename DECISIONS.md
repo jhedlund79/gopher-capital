@@ -231,3 +231,7 @@ AI-designed strategies are declarative RuleSpec JSON over a fixed feature whitel
 ## D-054 Chaos tests — 2026-12-21
 - `alpacapaper/chaos_test.go` runs 12 seeded random sessions (60 steps each) of buys, sells, order processing, Alpaca-side fills/cancels and process restarts, with 30% of requests failing as connection refused, a proxy 503, or a response lost after Alpaca handled it. After the network heals: no client order id reached Alpaca twice, every local order is final with the same filled quantity as Alpaca, and the local position equals Alpaca's net fills. Run with `-race`; reproducible by seed.
 - Ollama outages are covered by the AI package tests (gate fails safe: no trade).
+
+## D-055 Tax export — 2026-12-21
+- `GET /api/v1/export/tax.csv?year=YYYY[&session=]` (and a Settings button): one Form 8949-style row per closed trade (description, dates acquired/sold in New York time, proceeds net of fees, cost basis, code W with the disallowed amount, gain after adjustment, term), then a total line.
+- Wash sales are estimated: a loss is (partly) disallowed when the same symbol is bought within 30 days before or after the sale by a different trade that was still open on or after this lot's purchase, prorated by replacement shares. No lot chaining or basis carry-forward. It is for reconciling against Alpaca's 1099-B, which is authoritative; simulated sessions have no tax effect.

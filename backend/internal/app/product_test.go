@@ -72,6 +72,13 @@ func TestProductEndpoints(t *testing.T) {
 	if code != 200 || !strings.HasPrefix(csv, "id,symbol,qty") {
 		t.Errorf("csv %d %q", code, csv)
 	}
+	code, _, csv = call(t, a, "GET", "/api/v1/export/tax.csv?year=2026", "", "")
+	if code != 200 || !strings.HasPrefix(csv, "description,date_acquired,date_sold,proceeds") || !strings.Contains(csv, "TOTAL 0 sales") {
+		t.Errorf("tax csv %d %q", code, csv)
+	}
+	if code, _, _ := call(t, a, "GET", "/api/v1/export/tax.csv?year=99", "", ""); code != 400 {
+		t.Errorf("bad year accepted")
+	}
 	if code, _, _ := call(t, a, "GET", "/api/v1/trades/999/journal", "", ""); code != 404 {
 		t.Errorf("journal of unknown trade: %d", code)
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/settings"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/simulation"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/tax"
 )
 
 // InsightsStore is the reporting store.
@@ -372,6 +373,56 @@ func (s *server) export(w http.ResponseWriter, r *http.Request) {
 				strconv.Itoa(d.Day.Losses), dollars(d.Day.Fees), strconv.Itoa(d.Signals), strconv.Itoa(d.AIVetoes),
 				strconv.Itoa(d.RiskRejects), strconv.FormatBool(d.Halted)})
 		}
+	case "tax.csv":
+		year := time.Now().Year()
+		if v := r.URL.Query().Get("year"); v != "" {
+			y, err := strconv.Atoi(v)
+			if err != nil || y < 2000 || y > 2100 {
+				writeError(w, http.StatusBadRequest, "year must be a four-digit year")
+				return
+			}
+			year = y
+		}
+		sess, _, err := s.o.Insights.Reports.Performance(ctx, id)
+		if err != nil {
+			s.reportErr(w, "trades", err)
+			return
+		}
+		acct, err := s.o.Insights.Store.AccountIDForSession(ctx, sess.ID)
+		if err != nil {
+			s.reportErr(w, "trades", err)
+			return
+		}
+		trades, err := s.o.Insights.Store.AllTrades(ctx, acct)
+		if err != nil {
+			s.reportErr(w, "trades", err)
+			return
+		}
+		loc, _ := time.LoadLocation("America/New_York")
+		list, sum := tax.Report(trades, year, loc)
+		name = fmt.Sprintf("tax-%d-%s.csv", year, sess.ID)
+		rows = append(rows, []string{"description", "date_acquired", "date_sold", "proceeds", "cost_basis", "code",
+			"adjustment", "gain_or_loss", "term", "trade_id", "wash_replacement_trade_ids"})
+		for _, t := range list {
+			code, adj := "", ""
+			if t.WashDisallowed > 0 {
+				code, adj = "W", dollars(t.WashDisallowed)
+			}
+			term := "short"
+			if t.LongTerm {
+				term = "long"
+			}
+			ids := make([]string, len(t.WashTradeIDs))
+			for i, x := range t.WashTradeIDs {
+				ids[i] = strconv.FormatInt(x, 10)
+			}
+			rows = append(rows, []string{t.Qty.String() + " sh " + t.Symbol, t.Acquired.In(loc).Format("01/02/2006"),
+				t.Sold.In(loc).Format("01/02/2006"), dollars(t.Proceeds), dollars(t.Basis), code, adj,
+				dollars(t.AdjustedGain()), term, strconv.FormatInt(t.TradeID, 10), strings.Join(ids, " ")})
+		}
+		rows = append(rows, []string{fmt.Sprintf("TOTAL %d sales", sum.Sales), "", "", dollars(sum.Proceeds), dollars(sum.Basis), "",
+			dollars(sum.WashDisallowed), dollars(sum.ShortTermGain + sum.LongTermGain), "", "", ""})
+		rows = append(rows, []string{"Estimate for reconciling with the broker's 1099-B; wash sales are approximate. Not tax advice. Simulated sessions have no tax effect."})
 	case "activity.csv":
 		items, err := s.o.Insights.Store.Activity(ctx, storage.ActivityFilter{Limit: 1000})
 		if err != nil {
@@ -384,7 +435,7 @@ func (s *server) export(w http.ResponseWriter, r *http.Request) {
 			rows = append(rows, []string{it.Time.UTC().Format(time.RFC3339Nano), it.Category, it.Action, it.Symbol, it.Severity, it.Summary})
 		}
 	default:
-		writeError(w, http.StatusNotFound, "unknown export (trades.csv, daily.csv, activity.csv)")
+		writeError(w, http.StatusNotFound, "unknown export (trades.csv, daily.csv, tax.csv, activity.csv)")
 		return
 	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
