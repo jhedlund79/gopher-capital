@@ -1,8 +1,16 @@
 # PROGRESS
 
-_Last updated: 2026-12-20_
+_Last updated: 2026-12-20 (Phoenix)_
 
 ## Current phase
+**Phase 8 — 30-day paper run: in progress (set up 2026-12-20 on Jason's MacBook Pro).**
+- Session `sim_ac97e0f218393b43`: $1,000 virtual capital, 30 days, started 2026-12-20, ends 2027-01-19 18:03 UTC. It was already active with no orders or trades, so it was kept and now routes to Alpaca paper. First market open: 2026-12-21 14:30 UTC (7:30 AM Phoenix).
+- `.env`: TRADING_MODE=paper, PAPER_BROKER_ENABLED=true, BROKER_PROTECTIVE_STOPS=true, MARKET_SYNC_ENABLED=true. LIVE_TRADING_ENABLED=false.
+- `make upgrade` (go vet + go test ./... passed, dashboard built), schema 15 to 17, pre-migration copy in data/backups. launchd agent `com.microtrader.server` is running under caffeinate.
+- Checked: `make market-check` passed (SIP history allowed), `make ai-check` 3/3 valid, reconciliation clean against alpaca_paper, trade stream connected, kill switch off, system sleep already off on AC power.
+- Not yet verified: a real paper order and protective stop (needs an open market).
+- Remaining for Jason: `make mac-setup APPLY=1` (needs the Mac password), automatic macOS updates off, and optional phone alerts and heartbeat.
+
 **Production readiness (2026-12-20, Jason: "Do all must have"):** building the 11 must-haves from the readiness review (doc: https://claude.ai/artifact/X5pa5QZDpFCs4xVctdwC2u) on branch `claude/project-thread-u7m99b` (PR 2). Real-money trading stays off: the live broker (must-have 12) needs Jason's separate go-ahead.
 - PR-1 done: dead-man heartbeat (`HEARTBEAT_URL`/`HEARTBEAT_FAIL_URL`) + phone kill switch over a private ntfy topic (`REMOTE_KILL_TOPIC`/`REMOTE_KILL_SECRET`, engage only) in `internal/heartbeat`; GET /api/v1/ops.
 - PR-2 done: unattended Mac: self-check every 5 min (clock vs Alpaca, free disk, pmset sleep/autorestart, caffeinate, sleep detection with alert); launchd agent runs the server under `caffeinate -ism`; `make mac-setup [APPLY=1]`; docs/runbook.md.
