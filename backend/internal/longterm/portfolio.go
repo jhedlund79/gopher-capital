@@ -155,6 +155,20 @@ func (p *Portfolio) historyFrom() time.Time {
 	return from.AddDate(0, 0, -10)
 }
 
+// staleDays is how many trading days in a row without a close mark a stock
+// as no longer priced.
+const staleDays = 5
+
+// lastClose is the newest close among the n days ending at day i, or NaN.
+func lastClose(c []float64, i, n int) float64 {
+	for j := min(i, len(c)-1); j >= max(0, i-n+1); j-- {
+		if !math.IsNaN(c[j]) {
+			return c[j]
+		}
+	}
+	return math.NaN()
+}
+
 // advance processes every day of the panel after LastDate in order: it
 // values the holdings and trades a pending ranking at the first close after
 // it was made. It returns an error, leaving p partly updated, when a price
@@ -167,15 +181,7 @@ func (p *Portfolio) advance(panel *Panel) error {
 		idx[dates[i]] = i
 	}
 	// price is the last known adjusted close at or before day i.
-	price := func(sym string, i int) float64 {
-		c := panel.Closes[sym]
-		for j := min(i, len(c)-1); j >= 0; j-- {
-			if !math.IsNaN(c[j]) {
-				return c[j]
-			}
-		}
-		return math.NaN()
-	}
+	price := func(sym string, i int) float64 { return lastClose(panel.Closes[sym], i, i+1) }
 	worth := func(sym string, cost money.Cents, since string, i int) (money.Cents, error) {
 		b, ok := idx[since]
 		if !ok {
@@ -186,6 +192,11 @@ func (p *Portfolio) advance(panel *Panel) error {
 			return 0, fmt.Errorf("no price for %s on %s", sym, dates[i])
 		}
 		return money.Cents(math.Round(float64(cost) * now / base)), nil
+	}
+	// ended: no close for a while (delisted or acquired). The value then
+	// stays at the last close.
+	ended := func(sym string, i int) bool {
+		return i >= staleDays && math.IsNaN(lastClose(panel.Closes[sym], i, staleDays))
 	}
 	// noPrice: nothing now, or nothing on the last rebalance day to compare
 	// with (a reused ticker).
@@ -201,12 +212,13 @@ func (p *Portfolio) advance(panel *Panel) error {
 		total := p.Cash
 		for k := range p.Positions {
 			x := &p.Positions[k]
-			if x.Stale = noPrice(x.Symbol); !x.Stale {
+			x.Stale = noPrice(x.Symbol)
+			if !x.Stale {
 				v, err := worth(x.Symbol, x.Cost, p.BasisDate, i)
 				if err != nil {
 					return err
 				}
-				x.Value = v
+				x.Value, x.Stale = v, ended(x.Symbol, i)
 			}
 			total += x.Value
 		}

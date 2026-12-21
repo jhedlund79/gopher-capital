@@ -304,6 +304,9 @@ func (s *Service) rank(ctx context.Context, cfg Config) (*Ranking, error) {
 		return nil, err
 	}
 	i := len(p.Dates) - 1
+	if err := latestDayComplete(p, cfg.Symbols(), i); err != nil {
+		return nil, err
+	}
 	r := &Ranking{AsOf: market.ExchangeDate(p.Dates[i]), Feed: feed, Note: note, Config: cfg, Disclaimer: Disclaimer}
 	if b := p.Closes[cfg.Benchmark]; i >= daysYear && !math.IsNaN(b[i-daysYear]) {
 		r.BenchmarkReturn1Y = b[i]/b[i-daysYear] - 1
@@ -355,6 +358,27 @@ func (s *Service) rank(ctx context.Context, cfg Config) (*Ranking, error) {
 	}
 	r.GeneratedAt = s.now()
 	return r, nil
+}
+
+// latestDayComplete refuses to rank when several stocks that traded this week
+// have no close for the newest day yet: they would count as not eligible, and
+// the paper portfolio would sell them for a month.
+func latestDayComplete(p *Panel, symbols []string, i int) error {
+	trading, missing := 0, 0
+	for _, s := range symbols {
+		if math.IsNaN(lastClose(p.Closes[s], i, staleDays)) {
+			continue // delisted or unknown
+		}
+		trading++
+		if math.IsNaN(lastClose(p.Closes[s], i, 1)) {
+			missing++
+		}
+	}
+	if missing == trading && missing > 0 || missing > 1 && missing*10 > trading {
+		return fmt.Errorf("closing prices for %s are not complete yet (%d of %d stocks missing); trying again later",
+			market.ExchangeDate(p.Dates[i]), missing, trading)
+	}
+	return nil
 }
 
 func (s *Service) scoreOne(ctx context.Context, sym string, since time.Time) NewsScore {

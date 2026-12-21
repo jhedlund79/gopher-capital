@@ -176,6 +176,56 @@ func TestQuietHours(t *testing.T) {
 	}
 }
 
+// A holding whose prices end keeps its last close and is flagged.
+func TestPortfolioDelistedHolding(t *testing.T) {
+	p := newPortfolio(100000, "SPY", t0)
+	p.Pending = &Pending{Picks: []string{"A", "GONE"}, Slots: 2, CostBps: 0}
+	spy, a, gone := synth("SPY", t0, 30, 0, 0), synth("A", t0, 30, 0, 0), synth("GONE", t0, 10, 0, 0)
+	for n, want := range map[int]bool{12: false, 20: true} {
+		q := p.clone()
+		pn, err := BuildPanel(map[string][]market.Bar{"SPY": spy[:n], "A": a[:n], "GONE": gone}, "SPY")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := q.advance(pn); err != nil || len(q.Positions) != 2 || q.Positions[1].Stale != want || q.Positions[0].Stale || q.Positions[1].Value != 50000 {
+			t.Errorf("%d days: %v %+v", n, err, q.Positions)
+		}
+	}
+}
+
+// No ranking while the newest day's prices are still coming in, so the
+// portfolio does not sell everything.
+func TestRankingWaitsForTheLatestCloses(t *testing.T) {
+	panel := func(latest map[string]bool) *Panel {
+		m := map[string][]market.Bar{"SPY": synth("SPY", t0, 30, 0, 0), "OLD": synth("OLD", t0, 10, 0, 0)}
+		for _, s := range []string{"A", "B", "C"} {
+			m[s] = synth(s, t0, 30, 0, 0)
+			if !latest[s] {
+				m[s] = m[s][:29]
+			}
+		}
+		p, err := BuildPanel(m, "SPY")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	syms := []string{"A", "B", "C", "OLD"}
+	for _, c := range []struct {
+		latest map[string]bool
+		ok     bool
+	}{
+		{map[string]bool{}, false},
+		{map[string]bool{"A": true}, false},
+		{map[string]bool{"A": true, "B": true}, true}, // one halted stock
+		{map[string]bool{"A": true, "B": true, "C": true}, true},
+	} {
+		if err := latestDayComplete(panel(c.latest), syms, 29); (err == nil) != c.ok {
+			t.Errorf("%v: %v", c.latest, err)
+		}
+	}
+}
+
 // A holding the provider no longer prices keeps its last value, is flagged,
 // and is sold at the next rebalance.
 func TestPortfolioHoldingWithoutPrices(t *testing.T) {
