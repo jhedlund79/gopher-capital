@@ -42,6 +42,9 @@ type Config struct {
 	Stops StopStore
 	// Sleep waits between cancel checks (replaceable in tests).
 	Sleep func(ctx context.Context, d time.Duration) error
+	// Name is the broker name recorded on fills and shown in the
+	// dashboard: "alpaca_paper" (default) or "alpaca_live".
+	Name string
 }
 
 // Broker routes orders to Alpaca paper and books the reported fills in
@@ -72,6 +75,9 @@ func New(api API, store sim.Store, prices sim.PriceSource, cfg Config) (*Broker,
 	if err != nil {
 		return nil, err
 	}
+	if cfg.Name == "" {
+		cfg.Name = "alpaca_paper"
+	}
 	if cfg.UnconfirmedAfter == 0 {
 		cfg.UnconfirmedAfter = 2 * time.Minute
 	}
@@ -90,7 +96,7 @@ func New(api API, store sim.Store, prices sim.PriceSource, cfg Config) (*Broker,
 }
 
 // Name implements broker.Broker.
-func (b *Broker) Name() string { return "alpaca_paper" }
+func (b *Broker) Name() string { return b.cfg.Name }
 
 // Config is the execution model used for estimates.
 func (b *Broker) Config() sim.Config { return b.cfg.Execution }
@@ -220,7 +226,7 @@ func (b *Broker) captureQuote(ctx context.Context, o broker.Order) {
 // for buys, bid for sells), so the fill's slippage is the real
 // difference between Alpaca's price and the quote.
 func (b *Broker) fillExecution(o broker.Order, qty money.Shares, px money.Cents, now time.Time) sim.Execution {
-	x := sim.Execution{Qty: qty, Price: px, Source: "alpaca_paper", At: now}
+	x := sim.Execution{Qty: qty, Price: px, Source: b.cfg.Name, At: now}
 	q, ok := b.quotes[o.ID]
 	if !ok {
 		return x
@@ -305,7 +311,7 @@ func (b *Broker) send(ctx context.Context, o broker.Order) (broker.Order, error)
 				return o, nil
 			}
 		}
-		if errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrNotPaper) {
+		if errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrNotPaper) || errors.Is(err, ErrNotLive) {
 			return b.finish(ctx, o, reject(err.Error()))
 		}
 		return o, nil // unknown error: left for Process to resolve by lookup

@@ -15,12 +15,27 @@ import (
 
 func TestStreamURLLockedToPaper(t *testing.T) {
 	for _, u := range []string{"wss://api.alpaca.markets/stream", "wss://paper-api.alpaca.markets.evil/stream", "ws://10.0.0.1/stream"} {
-		if checkStreamURL(u) == nil {
+		if checkStreamURL(u, false) == nil {
 			t.Errorf("%s accepted", u)
 		}
 	}
-	if checkStreamURL(PaperStreamURL) != nil || checkStreamURL("ws://127.0.0.1:9/stream") != nil {
+	if checkStreamURL(PaperStreamURL, false) != nil || checkStreamURL("ws://127.0.0.1:9/stream", false) != nil {
 		t.Fatal("paper or loopback refused")
+	}
+}
+
+func TestStreamURLLockedToLive(t *testing.T) {
+	for _, u := range []string{PaperStreamURL, "wss://api.alpaca.markets.evil/stream", "ws://10.0.0.1/stream"} {
+		if checkStreamURL(u, true) == nil {
+			t.Errorf("%s accepted for live", u)
+		}
+	}
+	if checkStreamURL(LiveStreamURL, true) != nil {
+		t.Fatal("live stream refused")
+	}
+	s, _ := NewTradeStream(StreamConfig{KeyID: "k", SecretKey: "s", Live: true}, nil)
+	if s.cfg.URL != LiveStreamURL {
+		t.Fatalf("live default URL %q", s.cfg.URL)
 	}
 }
 

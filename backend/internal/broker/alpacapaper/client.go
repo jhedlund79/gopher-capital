@@ -3,12 +3,16 @@
 // local SQLite ledger, so the session's accounting, reports and
 // reconciliation work exactly as with the simulator (D-018, feature #20).
 //
-// Safety: the base URL is hard-wired to https://paper-api.alpaca.markets.
-// The constructor refuses any other host, and every outgoing request is
-// checked again at the transport, so this package can never reach the live
-// trading host. It is selected only when TRADING_MODE=paper and
-// PAPER_BROKER_ENABLED=true; every order still passes the risk engine and
-// the pre-trade safeguards first.
+// Safety: a client is bound to exactly one host for its whole life.
+// NewClient can only reach https://paper-api.alpaca.markets (virtual
+// money); NewLiveClient can only reach https://api.alpaca.markets (real
+// money, D-057). Every outgoing request is checked again at the transport
+// and redirects are never followed, so a paper client can never reach the
+// live host and the reverse. The paper broker is selected only when
+// TRADING_MODE=paper and PAPER_BROKER_ENABLED=true; the live client only
+// when TRADING_MODE=live and LIVE_TRADING_ENABLED=true, and the app wraps
+// it in internal/live's gate (arming, dry run). Every order still passes
+// the risk engine and the pre-trade safeguards first.
 package alpacapaper
 
 import (
@@ -29,11 +33,18 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 )
 
-// PaperBaseURL is the only trading endpoint this package may contact.
+// PaperBaseURL is the only trading endpoint a paper client may contact.
 const PaperBaseURL = "https://paper-api.alpaca.markets"
 
 // PaperHost is PaperBaseURL's host.
 const PaperHost = "paper-api.alpaca.markets"
+
+// LiveBaseURL is Alpaca's real-money trading endpoint, reachable only by a
+// client built with NewLiveClient.
+const LiveBaseURL = "https://api.alpaca.markets"
+
+// LiveHost is LiveBaseURL's host.
+const LiveHost = "api.alpaca.markets"
 
 // Alpaca's trading API allows 200 requests per minute per account.
 const defaultRatePerMinute = 150
@@ -42,7 +53,8 @@ const defaultRatePerMinute = 150
 type ClientConfig struct {
 	KeyID     string
 	SecretKey string
-	// BaseURL may be left empty. If set it must be exactly PaperBaseURL.
+	// BaseURL may be left empty. If set it must be exactly the client's
+	// base URL (PaperBaseURL or LiveBaseURL).
 	BaseURL string
 	// HTTPClient's transport is wrapped by a host check (tests substitute
 	// the inner transport to reach a fake server).
@@ -51,9 +63,12 @@ type ClientConfig struct {
 	Sleep         func(ctx context.Context, d time.Duration) error
 }
 
-// Client talks to the Alpaca paper trading API.
+// Client talks to one Alpaca trading host (paper or live, fixed at
+// construction).
 type Client struct {
 	key, secret string
+	base        string
+	hostErr     error
 	http        *http.Client
 	limiter     *rate.Limiter
 	sleep       func(ctx context.Context, d time.Duration) error
@@ -62,7 +77,8 @@ type Client struct {
 // Errors.
 var (
 	ErrNotPaper     = errors.New("alpacapaper: only https://" + PaperHost + " is allowed")
-	ErrUnauthorized = errors.New("alpacapaper: Alpaca rejected the API keys (paper keys are required)")
+	ErrNotLive      = errors.New("alpacapaper: a live client may only reach https://" + LiveHost)
+	ErrUnauthorized = errors.New("alpacapaper: Alpaca rejected the API keys (paper keys for paper, live keys for live)")
 	ErrNotFound     = errors.New("alpacapaper: not found")
 	// ErrUncertain means the request may or may not have taken effect
 	// (network error, timeout, 5xx, 429). Resolve by looking the order up.
@@ -92,24 +108,56 @@ func CheckBaseURL(raw string) error {
 	return nil
 }
 
-// paperOnly refuses any request that does not go to the paper host over
-// https, whatever the caller built.
-type paperOnly struct{ next http.RoundTripper }
+// CheckLiveBaseURL accepts "" or exactly LiveBaseURL (trailing slash allowed).
+func CheckLiveBaseURL(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	u, err := url.Parse(strings.TrimRight(raw, "/"))
+	if err != nil || u.Scheme != "https" || u.Host != LiveHost || (u.Path != "" && u.Path != "/") || u.User != nil || u.RawQuery != "" {
+		return fmt.Errorf("%w (got %q)", ErrNotLive, raw)
+	}
+	return nil
+}
 
-func (p paperOnly) RoundTrip(r *http.Request) (*http.Response, error) {
-	if r.URL.Scheme != "https" || r.URL.Host != PaperHost {
-		return nil, fmt.Errorf("%w: refused request to %s://%s", ErrNotPaper, r.URL.Scheme, r.URL.Host)
+// hostOnly refuses any request that does not go to its one host over
+// https, whatever the caller built.
+type hostOnly struct {
+	host string
+	err  error
+	next http.RoundTripper
+}
+
+func (p hostOnly) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Scheme != "https" || r.URL.Host != p.host {
+		return nil, fmt.Errorf("%w: refused request to %s://%s", p.err, r.URL.Scheme, r.URL.Host)
 	}
 	return p.next.RoundTrip(r)
 }
 
 // NewClient builds a paper-only client.
 func NewClient(cfg ClientConfig) (*Client, error) {
-	if cfg.KeyID == "" || cfg.SecretKey == "" {
-		return nil, errors.New("alpacapaper: API key and secret are required")
-	}
 	if err := CheckBaseURL(cfg.BaseURL); err != nil {
 		return nil, err
+	}
+	return newClient(cfg, PaperBaseURL, PaperHost, ErrNotPaper)
+}
+
+// NewLiveClient builds a client that can only reach Alpaca's real-money
+// host. Only the app's live wiring calls it (TRADING_MODE=live and
+// LIVE_TRADING_ENABLED=true), and it wraps the client in internal/live's
+// gate, which refuses entries unless Jason armed live trading and sends
+// nothing at all in dry-run mode.
+func NewLiveClient(cfg ClientConfig) (*Client, error) {
+	if err := CheckLiveBaseURL(cfg.BaseURL); err != nil {
+		return nil, err
+	}
+	return newClient(cfg, LiveBaseURL, LiveHost, ErrNotLive)
+}
+
+func newClient(cfg ClientConfig, base, host string, hostErr error) (*Client, error) {
+	if cfg.KeyID == "" || cfg.SecretKey == "" {
+		return nil, errors.New("alpacapaper: API key and secret are required")
 	}
 	inner := http.DefaultTransport
 	timeout := 20 * time.Second
@@ -121,8 +169,8 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 			timeout = cfg.HTTPClient.Timeout
 		}
 	}
-	hc := &http.Client{Transport: paperOnly{next: inner}, Timeout: timeout,
-		// Never follow a redirect away from the paper host.
+	hc := &http.Client{Transport: hostOnly{host: host, err: hostErr, next: inner}, Timeout: timeout,
+		// Never follow a redirect away from the client's host.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	rpm := cfg.RatePerMinute
 	if rpm <= 0 {
@@ -141,14 +189,14 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 			}
 		}
 	}
-	return &Client{key: cfg.KeyID, secret: cfg.SecretKey, http: hc,
+	return &Client{key: cfg.KeyID, secret: cfg.SecretKey, base: base, hostErr: hostErr, http: hc,
 		limiter: rate.NewLimiter(rate.Every(time.Minute/time.Duration(rpm)), 5), sleep: sleep}, nil
 }
 
 // do sends one request. idempotent requests (GET, DELETE) are retried on
 // 429/5xx/network errors; POST is never retried here (see Broker).
 func (c *Client) do(ctx context.Context, method, path string, q url.Values, body, out any) error {
-	u := PaperBaseURL + path
+	u := c.base + path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
@@ -180,7 +228,7 @@ func (c *Client) do(ctx context.Context, method, path string, q url.Values, body
 		}
 		resp, err := c.http.Do(req)
 		if err != nil {
-			if errors.Is(err, ErrNotPaper) {
+			if errors.Is(err, c.hostErr) {
 				return err
 			}
 			last = fmt.Errorf("%w: %s %s: %v", ErrUncertain, method, path, err)
@@ -405,6 +453,7 @@ type Position struct {
 	Side          string `json:"side"`
 	AvgEntryPrice Amount `json:"avg_entry_price"`
 	MarketValue   Amount `json:"market_value"`
+	CostBasis     Amount `json:"cost_basis"`
 }
 
 // OrderRequest is the body of POST /v2/orders.

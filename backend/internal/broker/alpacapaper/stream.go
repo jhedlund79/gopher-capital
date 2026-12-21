@@ -18,6 +18,10 @@ import (
 // is accepted (D-053).
 const PaperStreamURL = "wss://" + PaperHost + "/stream"
 
+// LiveStreamURL is Alpaca's real-money trade_updates stream, used only
+// when StreamConfig.Live is set.
+const LiveStreamURL = "wss://" + LiveHost + "/stream"
+
 // TradeUpdate is one event from the trade_updates stream.
 type TradeUpdate struct {
 	Event string `json:"event"`
@@ -34,8 +38,10 @@ type TradeUpdate struct {
 type StreamConfig struct {
 	KeyID, SecretKey string
 	// URL is only replaceable in tests; production always uses
-	// PaperStreamURL.
-	URL    string
+	// PaperStreamURL, or LiveStreamURL when Live is set.
+	URL string
+	// Live selects the real-money stream (D-057).
+	Live   bool
 	Logger *slog.Logger
 	// HTTPClient is used for the WebSocket handshake (optional).
 	HTTPClient *http.Client
@@ -71,6 +77,9 @@ func NewTradeStream(cfg StreamConfig, onUpdate func(TradeUpdate)) (*TradeStream,
 	}
 	if cfg.URL == "" {
 		cfg.URL = PaperStreamURL
+		if cfg.Live {
+			cfg.URL = LiveStreamURL
+		}
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
@@ -81,16 +90,22 @@ func NewTradeStream(cfg StreamConfig, onUpdate func(TradeUpdate)) (*TradeStream,
 	return &TradeStream{cfg: cfg, onUpdate: onUpdate, st: StreamStatus{Enabled: true}}, nil
 }
 
-// checkStreamURL accepts only the paper stream (or a loopback test server).
-func checkStreamURL(raw string) error {
-	if raw == PaperStreamURL {
+// checkStreamURL accepts only the stream for the configured account (or a
+// loopback test server): a paper stream can never be pointed at the live
+// host and the reverse.
+func checkStreamURL(raw string, live bool) error {
+	want := PaperStreamURL
+	if live {
+		want = LiveStreamURL
+	}
+	if raw == want {
 		return nil
 	}
 	u, err := url.Parse(raw)
 	if err == nil && u.Scheme == "ws" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost") {
 		return nil
 	}
-	return fmt.Errorf("alpacapaper: stream URL must be %s", PaperStreamURL)
+	return fmt.Errorf("alpacapaper: stream URL must be %s", want)
 }
 
 // Status reports the connection state.
@@ -102,7 +117,7 @@ func (s *TradeStream) Status() StreamStatus {
 
 // Run connects and reconnects with backoff until ctx ends.
 func (s *TradeStream) Run(ctx context.Context) {
-	if err := checkStreamURL(s.cfg.URL); err != nil {
+	if err := checkStreamURL(s.cfg.URL, s.cfg.Live); err != nil {
 		s.setErr(err)
 		return
 	}
