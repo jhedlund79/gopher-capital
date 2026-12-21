@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
+	"slices"
 	"sync"
 	"time"
 
@@ -71,43 +71,60 @@ func (a *App) backtestConfig() backtest.Config {
 	return cfg
 }
 
-// splitCacheFor is how long a split list is reused: a comparison or an
-// autopilot run replays the same range many times.
+// splitCacheFor is how long a split list is used before asking again.
 const splitCacheFor = 6 * time.Hour
 
-// splitRetryAfter is how long a failed lookup is remembered, so one autopilot
-// run does not judge some candidates on adjusted prices and others on raw ones.
-const splitRetryAfter = 10 * time.Minute
-
+// splitCache keeps recent split lists. A list answers every request inside
+// its symbols and dates, so one lookup serves a whole comparison or
+// autopilot cycle.
 type splitCache struct {
 	mu   sync.Mutex
-	list map[string]splitEntry
+	list []splitEntry // newest last
 }
 
 type splitEntry struct {
-	at     time.Time
-	splits []market.Split
-	err    error
+	at       time.Time
+	symbols  map[string]bool
+	from, to string
+	splits   []market.Split
+}
+
+func (e splitEntry) covers(symbols []string, from, to string) bool {
+	if from < e.from || to > e.to {
+		return false
+	}
+	for _, s := range symbols {
+		if !e.symbols[s] {
+			return false
+		}
+	}
+	return true
+}
+
+// find returns the newest covering entry.
+func (c *splitCache) find(symbols []string, from, to string) (splitEntry, bool) {
+	for _, e := range slices.Backward(c.list) {
+		if e.covers(symbols, from, to) {
+			return e, true
+		}
+	}
+	return splitEntry{}, false
 }
 
 // backtestSplits lists the splits in a replayed range (a read-only Alpaca
-// call, cached; a failure is remembered briefly).
+// call, cached). When Alpaca fails, an older list still serves: past splits
+// do not change.
 func (a *App) backtestSplits(ctx context.Context, symbols []string, from, to string) ([]market.Split, error) {
 	sp, ok := a.market.Splits()
 	if !ok {
 		return nil, errors.New("the market data provider has no split list")
 	}
-	key := from + "|" + to + "|" + strings.Join(symbols, ",")
 	c := &a.btSplits
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if e, ok := c.list[key]; ok {
-		if e.err != nil && time.Since(e.at) < splitRetryAfter {
-			return nil, e.err
-		}
-		if e.err == nil && time.Since(e.at) < splitCacheFor {
-			return e.splits, nil
-		}
+	old, known := c.find(symbols, from, to)
+	if known && time.Since(old.at) < splitCacheFor {
+		return old.splits, nil
 	}
 	f, err := time.Parse(time.DateOnly, from)
 	if err != nil {
@@ -117,17 +134,39 @@ func (a *App) backtestSplits(ctx context.Context, symbols []string, from, to str
 	if err != nil {
 		return nil, err
 	}
-	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	list, err := sp.Splits(cctx, symbols, f, t)
-	if ctx.Err() != nil {
-		return nil, ctx.Err() // cancelled by the user: says nothing about Alpaca
+	list, err := sp.Splits(ctx, symbols, f, t)
+	if err != nil {
+		if known {
+			return old.splits, nil
+		}
+		return nil, err
 	}
-	if c.list == nil || len(c.list) > 200 {
-		c.list = map[string]splitEntry{}
+	e := splitEntry{at: time.Now(), symbols: map[string]bool{}, from: from, to: to, splits: list}
+	for _, s := range symbols {
+		e.symbols[s] = true
 	}
-	c.list[key] = splitEntry{at: time.Now(), splits: list, err: err}
-	return list, err
+	if c.list = append(c.list, e); len(c.list) > 50 {
+		c.list = slices.Delete(c.list, 0, 1)
+	}
+	return list, nil
+}
+
+// prepareAutopilot looks up the splits for a whole autopilot cycle, so every
+// candidate is replayed on the same prices. Without them the cycle must not
+// run: a split would look like a crash.
+func (a *App) prepareAutopilot(ctx context.Context, symbols []string, from, to string) error {
+	cfg := a.backtestConfig()
+	if cfg.Splits == nil {
+		return nil
+	}
+	syms, start, err := backtest.SplitScope(cfg, symbols, from)
+	if err != nil {
+		return err
+	}
+	_, err = cfg.Splits(ctx, syms, start, to)
+	return err
 }
 
 func enabledIDs(sts []strategy.Strategy) []string {

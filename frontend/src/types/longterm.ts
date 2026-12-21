@@ -109,7 +109,7 @@ export interface LongtermPortfolio {
   capital_cents: number
   benchmark: string
   cash_cents: number
-  positions: { symbol: string; cost_cents: number; value_cents: number }[]
+  positions: { symbol: string; cost_cents: number; value_cents: number; stale?: boolean }[]
   basis_date?: string
   pending?: { signal_date: string; generated_at: string; picks: string[]; slots: number; news_errors: number }
   last_date?: string

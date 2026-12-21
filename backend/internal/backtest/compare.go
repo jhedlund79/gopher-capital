@@ -332,7 +332,11 @@ func (m *Manager) runCompare(ctx context.Context, id string, req CompareRequest,
 		c.Name = "Comparison " + req.From + " → " + req.To
 	}
 	base := m.cfg.Config()
-	base.Splits = splitsOnce(base.Splits, req)
+	_, splitFrom, err := SplitScope(base, req.Symbols, req.From)
+	if err != nil {
+		return c, err
+	}
+	base.Splits = splitsOnce(base.Splits, splitFrom, req.To)
 
 	// Plan the replays.
 	var plan []step

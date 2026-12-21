@@ -62,7 +62,7 @@ func (a *App) buildAutopilot(ctx context.Context, extraSources []candidates.Sour
 	}
 	var err error
 	ap, err = autopilot.New(ctx, autopilot.Config{
-		Store: autopilot.NewSQLStore(a.db.DB), Sources: sources, Evaluators: evaluators, Baseline: rp.Baseline,
+		Store: autopilot.NewSQLStore(a.db.DB), Sources: sources, Evaluators: evaluators, Baseline: rp.Baseline, Prepare: a.prepareAutopilot,
 		History: autopilotHistory{a}, Live: autopilotLive{a}, Explainer: explainer,
 		Calendar: a.market.CachedCalendar,
 		Notify: func(ctx context.Context, title, body string) {

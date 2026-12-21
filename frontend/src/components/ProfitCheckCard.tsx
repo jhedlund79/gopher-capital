@@ -16,7 +16,7 @@ function ItemIcon({ status }: { status: ProfitCheckItem['status'] }) {
   return <CircleDashed className="text-muted-foreground mt-0.5 size-4 shrink-0" aria-label="not met" />
 }
 
-/** Whether the latest finished run justifies real money (D-061). Required
+/** Whether the latest long run justifies real money (D-061). Required
  * by the live-readiness checklist; it never arms anything. */
 export function ProfitCheckCard() {
   const check = usePolling(getProfitCheck, 60_000)
@@ -26,7 +26,7 @@ export function ProfitCheckCard() {
       <CardHeader>
         <CardTitle>Profit check</CardTitle>
         <CardDescription>
-          {c ? c.summary : 'Did the latest finished run make money after every cost, and more than holding SPY?'} Real money cannot be armed until this passes.
+          {c ? c.summary : 'Did the latest run of 30 days or more make money after every cost, and more than holding SPY?'} Real money cannot be armed until this passes.
         </CardDescription>
         {c && (
           <CardAction>

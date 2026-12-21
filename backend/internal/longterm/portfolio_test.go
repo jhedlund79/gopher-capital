@@ -175,3 +175,35 @@ func TestQuietHours(t *testing.T) {
 		}
 	}
 }
+
+// A holding the provider no longer prices keeps its last value, is flagged,
+// and is sold at the next rebalance.
+func TestPortfolioHoldingWithoutPrices(t *testing.T) {
+	p := newPortfolio(100000, "SPY", t0)
+	p.Pending = &Pending{Picks: []string{"A", "GONE"}, Slots: 2, CostBps: 0}
+	spy, a, gone := synth("SPY", t0, 30, 0, 0), synth("A", t0, 30, 0, 0), synth("GONE", t0, 30, 0, 0)
+	panel := func(n int, more map[string][]market.Bar) *Panel {
+		m := map[string][]market.Bar{"SPY": spy[:n], "A": a[:n]}
+		for s, b := range more {
+			m[s] = b[:n]
+		}
+		out, err := BuildPanel(m, "SPY")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if err := p.advance(panel(10, map[string][]market.Bar{"GONE": gone})); err != nil || len(p.Positions) != 2 {
+		t.Fatalf("%v %+v", err, p.Positions)
+	}
+	if err := p.advance(panel(15, nil)); err != nil {
+		t.Fatalf("one missing stock must not stop the portfolio: %v", err)
+	}
+	if x := p.Positions[1]; !x.Stale || x.Value != 50000 || p.Positions[0].Stale || p.Stats.Value != 100000 {
+		t.Fatalf("%+v %+v", p.Positions, p.Stats)
+	}
+	p.Pending = &Pending{Picks: []string{"A", "GONE"}, Slots: 2, CostBps: 0}
+	if err := p.advance(panel(20, nil)); err != nil || len(p.Positions) != 1 || p.Positions[0].Symbol != "A" || p.Stats.Value != 100000 {
+		t.Fatalf("%v %+v", err, p.Positions)
+	}
+}

@@ -111,10 +111,10 @@ func (d profitData) Snapshots(_ context.Context, id string, _ time.Time, _ int) 
 func (d profitData) SignalsSince(context.Context, time.Time) ([]strategy.Signal, error) {
 	return nil, nil
 }
-func (d profitData) StoredBars(_ context.Context, sym string, _ market.Timeframe, from, to time.Time) ([]market.Bar, error) {
+func (d profitData) StoredBarsFeed(_ context.Context, feed market.Feed, sym string, _ market.Timeframe, from, to time.Time) ([]market.Bar, error) {
 	var out []market.Bar
 	for _, b := range d.bars {
-		if sym == ProfitBenchmark && !b.Start.Before(from) && b.Start.Before(to) {
+		if feed == market.FeedIEX && sym == ProfitBenchmark && !b.Start.Before(from) && b.Start.Before(to) {
 			out = append(out, b)
 		}
 	}
@@ -126,7 +126,7 @@ func TestProfitCheckUsesLatestFinishedRun(t *testing.T) {
 	day := func(n int) time.Time { return t0.AddDate(0, 0, n) }
 	fin := func(id string, from, to int, st simulation.SessionStatus) simulation.Session {
 		e := day(to)
-		return simulation.Session{ID: id, Status: st, StartedAt: day(from), EndedAt: &e}
+		return simulation.Session{ID: id, Status: st, Feed: "iex", StartedAt: day(from), EndedAt: &e}
 	}
 	d := profitData{
 		sessions: []simulation.Session{
@@ -150,6 +150,19 @@ func TestProfitCheckUsesLatestFinishedRun(t *testing.T) {
 	}
 	if c.SessionID != "lost" || c.Passed || c.Interim || c.BenchmarkPnL == nil || *c.BenchmarkPnL != 10000 {
 		t.Fatalf("an older win must not hide the latest loss: %+v", c)
+	}
+	// A run stopped by hand, or a continuous one still going, counts as well.
+	for _, status := range []simulation.SessionStatus{simulation.StatusAborted, simulation.StatusRunning} {
+		later := fin("lost", 40, 71, status)
+		if status == simulation.StatusRunning {
+			later.EndedAt, later.Continuous = nil, true
+		}
+		alt := d
+		alt.sessions = []simulation.Session{d.sessions[4], later}
+		s.d = alt
+		if c, err = s.ProfitCheck(context.Background()); err != nil || c.Passed || c.SessionID != "lost" {
+			t.Fatalf("%s: a later losing run must count: %+v %v", status, c, err)
+		}
 	}
 	// A later run without trades (a live dry run) says nothing either way.
 	d.sessions = []simulation.Session{d.sessions[4], fin("dry", 40, 71, simulation.StatusCompleted)}

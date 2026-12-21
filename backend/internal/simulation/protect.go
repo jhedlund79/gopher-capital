@@ -27,6 +27,7 @@ const (
 	similarBucket   = 30 * time.Minute
 	similarLookback = 15 * 24 * time.Hour // about 10 sessions
 	similarMinPairs = 60                  // about 5 sessions of 30-minute returns
+	similarFewPairs = 20                  // never judge on fewer, whatever the bar length
 )
 
 // initialStop is the stop the position was opened with.
@@ -44,59 +45,32 @@ func (e *Engine) stopReason(ctx context.Context, p broker.Position) string {
 	return "stop"
 }
 
-// stopRaise is the last raise of a position's stop: when, and the stop that
-// was in force at the start of the bar it happened in.
+// stopRaise is one raise of a position's stop.
 type stopRaise struct {
-	at     time.Time
-	before money.Cents
+	at time.Time
+	to money.Cents
 }
 
-// stopDuring is the stop that was in force for all of bar b, with the exit
-// reason. A bar whose stop was raised while it formed is held to the stop it
-// began with: its low may have come before the raise. After a restart that
-// stop is unknown, so the first one is used, which held all along.
+// stopDuring is the stop that was in force when bar b began, with the exit
+// reason. A raise while the bar formed does not count for it: its low may
+// have come first. Raises made before a restart are not remembered; bars from
+// then are held to the first stop, which was in force all along.
 func (e *Engine) stopDuring(ctx context.Context, p broker.Position, b market.Bar) (money.Cents, string) {
-	reason := e.stopReason(ctx, p)
-	if reason == "stop" {
-		return p.Stop, reason
-	}
 	first, err := e.initialStop(ctx, p)
-	if err != nil {
-		return 0, reason
+	if err != nil || p.Stop <= first {
+		return p.Stop, "stop"
 	}
-	r, known := e.raises[p.EntryOrderID]
-	at, before := p.UpdatedAt, first
-	if known {
-		at = r.at
+	began := b.Start.Add(sameTick)
+	if !p.UpdatedAt.After(began) {
+		return p.Stop, "trailing_stop"
 	}
-	if !b.Start.Before(at.Add(-sameTick)) {
-		return p.Stop, reason
-	}
-	if dur, err := e.cfg.Timeframe.Duration(); known && err == nil && b.Start.Add(dur).After(at) {
-		before = r.before
-	}
-	if before > first {
-		return before, reason
-	}
-	return first, "stop"
-}
-
-// noteRaise records a raise at now, keeping the stop the current bar began
-// with when it is raised more than once in the same bar.
-func (e *Engine) noteRaise(p broker.Position, now time.Time) {
-	r := stopRaise{at: now, before: p.Stop}
-	if last, ok := e.raises[p.EntryOrderID]; ok {
-		if dur, err := e.cfg.Timeframe.Duration(); err == nil {
-			bar := now.Truncate(dur)
-			if last.at.Truncate(dur).Equal(bar) && last.at.Sub(bar) > sameTick {
-				r.before = last.before
-			}
+	stop, reason := first, "stop"
+	for _, r := range e.raises[p.EntryOrderID] {
+		if !r.at.After(began) && r.to > stop {
+			stop, reason = r.to, "trailing_stop"
 		}
 	}
-	if e.raises == nil {
-		e.raises = map[string]stopRaise{}
-	}
-	e.raises[p.EntryOrderID] = r
+	return stop, reason
 }
 
 // raiseStop follows the price up: once the best price since entry (the bid,
@@ -153,7 +127,10 @@ func (e *Engine) raiseStop(ctx context.Context, p broker.Position, pv PositionVi
 	if err != nil {
 		return "", fmt.Errorf("raise stop %s: %w", p.Symbol, err)
 	}
-	e.noteRaise(p, now)
+	if e.raises == nil {
+		e.raises = map[string][]stopRaise{}
+	}
+	e.raises[p.EntryOrderID] = append(e.raises[p.EntryOrderID], stopRaise{at: now, to: next})
 	e.log.Info("stop raised", "symbol", p.Symbol, "from", old.String(), "to", next.String())
 	e.event(ctx, "stop_raised", p.Symbol, "", false, fmt.Sprintf("stop raised from %s to %s", old, next),
 		map[string]any{"from_cents": old, "to_cents": next, "best_price": best})
@@ -199,8 +176,8 @@ func (e *Engine) similarGate(ctx context.Context, symbol string, now time.Time) 
 			return g, err
 		}
 		c, n := correlation(mine, theirs)
-		if n < similarMinPairs {
-			g.Passed, g.Detail = false, fmt.Sprintf("too little shared price history with %s to compare (%d of %d half-hours)", h, n, similarMinPairs)
+		if need := max(int(similarMinPairs*similarBucket/e.similarStep()), similarFewPairs); n < need {
+			g.Passed, g.Detail = false, fmt.Sprintf("too little shared price history with %s to compare (%d of %d price moves)", h, n, need)
 			return g, nil
 		}
 		if c > top {
@@ -212,22 +189,32 @@ func (e *Engine) similarGate(ctx context.Context, symbol string, now time.Time) 
 	return g, nil
 }
 
-// bucketReturns are log returns between half-hour closes within a session,
-// keyed by the half-hour's start.
+// similarStep is the spacing of the compared closes: half an hour, or one
+// bar when bars are longer.
+func (e *Engine) similarStep() time.Duration {
+	if d, err := e.cfg.Timeframe.Duration(); err == nil && d > similarBucket {
+		return d
+	}
+	return similarBucket
+}
+
+// bucketReturns are log returns between closes one similarStep apart within
+// a session, keyed by the step's start.
 func (e *Engine) bucketReturns(ctx context.Context, symbol string, now time.Time) (map[time.Time]float64, error) {
 	bars, err := e.m.StoredBars(ctx, symbol, e.cfg.Timeframe, now.Add(-similarLookback), now)
 	if err != nil {
 		return nil, err
 	}
+	step := e.similarStep()
 	closes := map[time.Time]float64{}
 	for _, b := range bars {
 		if market.IsComplete(b, now) && b.Close > 0 {
-			closes[b.Start.UTC().Truncate(similarBucket)] = b.Close // ascending: the last bar wins
+			closes[b.Start.UTC().Truncate(step)] = b.Close // ascending: the last bar wins
 		}
 	}
 	out := map[time.Time]float64{}
 	for t, c := range closes {
-		if prev, ok := closes[t.Add(-similarBucket)]; ok {
+		if prev, ok := closes[t.Add(-step)]; ok {
 			out[t] = math.Log(c / prev)
 		}
 	}

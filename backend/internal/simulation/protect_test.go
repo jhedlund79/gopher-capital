@@ -206,3 +206,52 @@ func TestRisingStopDipInTheBarOfTheRaise(t *testing.T) {
 		}
 	}
 }
+
+// A bar can be stored after the stop was raised again: it is still held to
+// the stop in force when it began.
+func TestRisingStopLateBarAfterASecondRaise(t *testing.T) {
+	ev := enterAAPL(t, risingStop)
+	bar := ev.m.Now().Truncate(5 * time.Minute).Add(10 * time.Minute)
+	ev.tick(t, bar.Add(-time.Minute), 102) // stop about 101
+	p, _ := ev.position(t)
+	first := p.Stop
+	ev.tick(t, bar.Add(5*time.Minute+20*time.Second), 103) // raised again before the bar arrives
+	if p, _ = ev.position(t); p.Stop <= first {
+		t.Fatalf("stop %s then %s", first, p.Stop)
+	}
+	ev.m.bars["AAPL"] = []market.Bar{{Symbol: "AAPL", Timeframe: "5Min", Start: bar, Open: 102, High: 103, Low: 100.5, Close: 103, Volume: 1}}
+	ev.tick(t, bar.Add(6*time.Minute), 103)
+	if tr := ev.lastExit(t); tr.ExitReason != "trailing_stop" || tr.ExitPrice > first.Dollars() || tr.ExitPrice < 100.5 {
+		t.Fatalf("stop in force %s: %+v", first, tr)
+	}
+}
+
+func TestSimilarStockLimitHourlyBars(t *testing.T) {
+	enter := func(sym string) simulation.SignalOutcome {
+		ev := newEnv(t, "", func(c *simulation.Config) { c.Limits.LimitSimilar, c.Timeframe = true, "1Hour" })
+		mustStart(t, ev)
+		for s, f := range map[string]float64{"NVDA": 0.37, "AMD": 0.37, "KO": 0.113} {
+			ev.history(s, 12, func(i int) float64 { return 0.001 * math.Sin(float64(i)*f) })
+			var hourly []market.Bar
+			for i, b := range ev.m.bars[s] {
+				if i%78%12 == 0 {
+					hourly = append(hourly, b)
+				}
+			}
+			ev.m.bars[s] = hourly
+		}
+		for _, s := range []string{"NVDA", sym} {
+			ev.m.quote(s, 99.98, 100)
+		}
+		if out := ev.e.HandleSignal(context.Background(), signal("a", "NVDA", strategy.ActionEnterLong, ev.m.Now(), 99, 103), true, "ok"); out.Status != "order_submitted" {
+			t.Fatalf("%+v", out)
+		}
+		return ev.e.HandleSignal(context.Background(), signal("b", sym, strategy.ActionEnterLong, ev.m.Now(), 99, 103), true, "ok")
+	}
+	if out := enter("AMD"); out.Status != "rejected_risk" || !strings.Contains(out.Reason, "correlation with NVDA") {
+		t.Errorf("same moves: %+v", out)
+	}
+	if out := enter("KO"); out.Status != "order_submitted" {
+		t.Errorf("different moves refused: %+v", out)
+	}
+}

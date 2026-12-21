@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -56,6 +57,28 @@ func suspectSplits(bars []market.Bar) []string {
 	return out
 }
 
+// SplitScope is what a split lookup for a replay from an exchange date must
+// cover: the symbols, with the regime filter's index symbols, and the first
+// day of any bar loaded, with its longer daily history.
+func SplitScope(cfg Config, symbols []string, from string) ([]string, string, error) {
+	day, err := time.ParseInLocation(time.DateOnly, from, market.Exchange)
+	if err != nil {
+		return nil, "", err
+	}
+	syms, start := slices.Clone(symbols), day.AddDate(0, 0, -31)
+	if rc := cfg.Regime; rc != nil && rc.Enabled {
+		for _, s := range rc.Symbols {
+			if !slices.Contains(syms, s) {
+				syms = append(syms, s)
+			}
+		}
+		if d := day.AddDate(0, 0, -regimeHistoryDays(*rc)-1); d.Before(start) {
+			start = d
+		}
+	}
+	return syms, start.Format(time.DateOnly), nil
+}
+
 // loadSplits asks for the splits in the replayed history. Not knowing them is
 // a warning, not a failure: the replay still runs on the prices as stored.
 func loadSplits(ctx context.Context, cfg Config, symbols []string, from, to string) ([]market.Split, string) {
@@ -71,7 +94,7 @@ func loadSplits(ctx context.Context, cfg Config, symbols []string, from, to stri
 
 // splitsOnce looks the splits of a whole comparison up once, so every variant
 // is replayed on the same prices even if a later lookup would fail (or work).
-func splitsOnce(lookup func(context.Context, []string, string, string) ([]market.Split, error), req CompareRequest) func(context.Context, []string, string, string) ([]market.Split, error) {
+func splitsOnce(lookup func(context.Context, []string, string, string) ([]market.Split, error), from, to string) func(context.Context, []string, string, string) ([]market.Split, error) {
 	if lookup == nil {
 		return nil
 	}
@@ -80,11 +103,7 @@ func splitsOnce(lookup func(context.Context, []string, string, string) ([]market
 	var err error
 	return func(ctx context.Context, symbols []string, _, _ string) ([]market.Split, error) {
 		if !done {
-			from, perr := time.ParseInLocation(time.DateOnly, req.From, market.Exchange)
-			if perr != nil {
-				return nil, perr
-			}
-			list, err = lookup(ctx, symbols, from.AddDate(0, 0, -31).Format(time.DateOnly), req.To)
+			list, err = lookup(ctx, symbols, from, to)
 			done = true
 		}
 		return list, err

@@ -26,6 +26,9 @@ type Position struct {
 	Symbol string      `json:"symbol"`
 	Cost   money.Cents `json:"cost_cents"`
 	Value  money.Cents `json:"value_cents"`
+	// Stale means the data provider has no prices for it any more (renamed
+	// or delisted): it keeps its last value until the next rebalance sells it.
+	Stale bool `json:"stale,omitempty"`
 }
 
 // PortfolioPoint is the value after one trading day.
@@ -191,12 +194,15 @@ func (p *Portfolio) advance(panel *Panel) error {
 		}
 		total := p.Cash
 		for k := range p.Positions {
-			v, err := worth(p.Positions[k].Symbol, p.Positions[k].Cost, p.BasisDate, i)
-			if err != nil {
-				return err
+			x := &p.Positions[k]
+			if x.Stale = math.IsNaN(price(x.Symbol, len(dates)-1)); !x.Stale {
+				v, err := worth(x.Symbol, x.Cost, p.BasisDate, i)
+				if err != nil {
+					return err
+				}
+				x.Value = v
 			}
-			p.Positions[k].Value = v
-			total += v
+			total += x.Value
 		}
 		if p.Pending != nil && tradableAfter(date, p.Pending.GeneratedAt) {
 			bps := p.Pending.CostBps // the benchmark pays the same rate once

@@ -108,8 +108,8 @@ type Engine struct {
 	acct         string
 	b            ExecBroker
 	lastSnapshot time.Time
-	// raises remembers each position's last stop raise, by entry order.
-	raises map[string]stopRaise
+	// raises remembers each position's stop raises, by entry order.
+	raises map[string][]stopRaise
 }
 
 // ErrNoSession means there is no active session.

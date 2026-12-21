@@ -2165,7 +2165,7 @@ paths:
         "200": { description: Disarmed, content: { application/json: { schema: { $ref: "#/components/schemas/LiveState" } } } }
   /performance/profit-check:
     get:
-      summary: Whether the latest finished run of 30+ days made money after all costs (including market data) and beat holding SPY (D-061). Required by the readiness checklist
+      summary: Whether the latest run of 30+ days made money after all costs (including market data) and beat holding SPY (D-061). Required by the readiness checklist
       operationId: getProfitCheck
       responses:
         "200":

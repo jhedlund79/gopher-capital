@@ -107,6 +107,10 @@ func (d reportsData) StoredBars(ctx context.Context, sym string, tf market.Timef
 	return d.market.StoredBars(ctx, sym, tf, from, to)
 }
 
+func (d reportsData) StoredBarsFeed(ctx context.Context, feed market.Feed, sym string, tf market.Timeframe, from, to time.Time) ([]market.Bar, error) {
+	return d.market.StoredBarsFeed(ctx, feed, sym, tf, from, to)
+}
+
 func (a *App) buildReports() {
 	data := reportsData{InsightsStore: a.db.Insights(), sim: a.db.Simulation(), strats: a.db.Strategies(), ai: a.db.AI(), market: a.market}
 	a.reports = reports.New(data, a.engine, a.baseline, market.Timeframe(a.cfg.MarketTimeframe))

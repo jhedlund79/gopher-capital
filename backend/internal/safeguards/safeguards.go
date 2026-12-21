@@ -169,7 +169,7 @@ type Deps struct {
 	AlertsToPhone func() bool
 	// CompletedSessionDays is the longest completed session in days (0 = none).
 	CompletedSessionDays func(ctx context.Context) int
-	// ProfitCheck reports whether the latest finished run made money after
+	// ProfitCheck reports whether the latest long run made money after
 	// all costs and beat holding SPY (D-061). nil or an error = not met.
 	ProfitCheck func(ctx context.Context) (bool, string, error)
 	Static      Static

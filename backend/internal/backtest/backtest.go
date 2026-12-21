@@ -410,15 +410,11 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 	h := sha256.New()
 	fmt.Fprintf(h, "v2|%s|%s|%s|%v|%s|%s|%+v|%+v|%v|%d|%v|", feed, req.From, req.To, req.Symbols, cfg.Timeframe, res.ParamsHash, cfg.Limits, cfg.Execution, cfg.QuoteSpreadBps, cfg.StartingCapital, cfg.AIGate != nil)
 	histFrom, lastDate := sessions[0].Open.AddDate(0, 0, -30), sessions[len(sessions)-1].Date
-	splitSyms := slices.Clone(req.Symbols)
-	if cfg.Regime != nil && cfg.Regime.Enabled {
-		for _, s := range cfg.Regime.Symbols {
-			if !slices.Contains(splitSyms, s) {
-				splitSyms = append(splitSyms, s)
-			}
-		}
+	splitSyms, splitFrom, err := SplitScope(cfg, req.Symbols, sessions[0].Date)
+	if err != nil {
+		return Result{}, err
 	}
-	splits, splitWarning := loadSplits(ctx, cfg, splitSyms, histFrom.Format(time.DateOnly), lastDate)
+	splits, splitWarning := loadSplits(ctx, cfg, splitSyms, splitFrom, lastDate)
 	if splitWarning != "" {
 		res.Warnings = append(res.Warnings, splitWarning)
 	}

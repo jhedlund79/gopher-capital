@@ -130,7 +130,10 @@ export function LongtermPortfolioCard({ p, busy, onStart, onStop }: {
                 <TableBody>
                   {p.positions.map((x) => (
                     <TableRow key={x.symbol}>
-                      <TableCell className="font-mono font-semibold">{x.symbol}</TableCell>
+                      <TableCell className="font-mono font-semibold">
+                        {x.symbol}
+                        {x.stale && <Badge variant="outline" className="ml-2 font-sans" title="No current prices: renamed or delisted? It keeps its last value until the next monthly update sells it.">No price</Badge>}
+                      </TableCell>
                       <TableCell className="text-right tabular-nums">{usd(x.value_cents)}</TableCell>
                       <TableCell className="text-right tabular-nums">{pct(x.cost_cents ? x.value_cents / x.cost_cents - 1 : 0)}</TableCell>
                     </TableRow>

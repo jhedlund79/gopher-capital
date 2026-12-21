@@ -217,7 +217,7 @@ const scan = { ran_at: '2026-12-21T16:55:00Z', live: true, session_date: '2026-1
 const profitCheck = { session_id: 'sim_1', interim: true, passed: false, summary: 'Not proven yet: the run has to finish first.', days: 12, trades: 24,
   starting_capital_cents: 100_000, net_pnl_cents: 1_240, data_cost_cents: 3_904, net_after_costs_cents: -2_664, benchmark: 'SPY', benchmark_pnl_cents: 610, break_even_monthly_pct: 9.9,
   items: [
-    { id: 'finished', title: 'A finished run of at least 30 days', status: 'not_met', detail: 'No run of 30 days has finished yet. These are interim numbers after 12 days.' },
+    { id: 'finished', title: 'A run of at least 30 days', status: 'not_met', detail: 'No run of 30 days has finished yet. These are interim numbers after 12 days.' },
     { id: 'enough_trades', title: 'At least 30 closed trades', status: 'not_met', detail: '24 closed trades. Fewer than 30 says little about whether the strategy works.' },
     { id: 'profit', title: 'Profit after trading costs and market data', status: 'not_met', detail: '$12.40 after spread, slippage and fees, less $39.04 of market data ($99.00 a month) = -$26.64.' },
     { id: 'beats_benchmark', title: 'Better than holding SPY', status: 'not_met', detail: '-$26.64 after costs, against $6.10 from holding SPY over the same days (dividends left out).' },

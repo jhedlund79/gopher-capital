@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/simulation"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
@@ -63,8 +65,9 @@ type ProfitCheck struct {
 // results. Call it before the service is used.
 func (s *Service) SetMonthlyDataCost(c money.Cents) { s.dataCost = c }
 
-// ProfitCheck judges the most recently finished run of at least
-// ProfitMinDays days (not the best one, so a later losing run counts). Runs
+// ProfitCheck judges the most recent run of at least ProfitMinDays days (not
+// the best one, so a later losing run counts): completed, stopped by hand, or
+// a continuous one still going, which never completes by itself. Runs
 // that never closed a trade are left out: a live dry run sends no orders and
 // says nothing either way. With no such run it reports on the current one as
 // interim.
@@ -73,10 +76,20 @@ func (s *Service) ProfitCheck(ctx context.Context) (ProfitCheck, error) {
 	if err != nil {
 		return ProfitCheck{}, err
 	}
+	now := s.now()
+	ended := func(x simulation.Session) (time.Time, bool) {
+		switch {
+		case x.EndedAt != nil:
+			return *x.EndedAt, true
+		case x.Continuous:
+			return now, true
+		}
+		return time.Time{}, false
+	}
 	var pick *simulation.Session
+	var pickEnd time.Time
 	for i := range ss {
-		if ss[i].Status == simulation.StatusCompleted && ss[i].EndedAt != nil && elapsedDays(ss[i].StartedAt, *ss[i].EndedAt) >= ProfitMinDays &&
-			(pick == nil || ss[i].EndedAt.After(*pick.EndedAt)) {
+		if at, ok := ended(ss[i]); ok && elapsedDays(ss[i].StartedAt, at) >= ProfitMinDays && (pick == nil || at.After(pickEnd)) {
 			acct, err := s.d.AccountForSession(ctx, ss[i].ID)
 			if err != nil {
 				return ProfitCheck{}, err
@@ -88,7 +101,7 @@ func (s *Service) ProfitCheck(ctx context.Context) (ProfitCheck, error) {
 			if len(trades) == 0 {
 				continue
 			}
-			pick = &ss[i]
+			pick, pickEnd = &ss[i], at
 		}
 	}
 	interim := pick == nil
@@ -108,13 +121,13 @@ func (s *Service) ProfitCheck(ctx context.Context) (ProfitCheck, error) {
 	if err != nil {
 		return ProfitCheck{}, err
 	}
-	end := s.now()
+	end := now
 	if sess.EndedAt != nil {
 		end = *sess.EndedAt
 	}
 	in := profitInput{interim: interim, days: elapsedDays(sess.StartedAt, end), length: end.Sub(sess.StartedAt),
 		capital: st.StartingCapital, net: st.NetPnL, trades: trades, monthlyData: s.dataCost}
-	if in.bench, err = s.benchmarkPnL(ctx, sess.StartedAt, end, st.StartingCapital); err != nil {
+	if in.bench, err = s.benchmarkPnL(ctx, sess.Feed, sess.StartedAt, end, st.StartingCapital); err != nil {
 		return ProfitCheck{}, err
 	}
 	sigs, err := s.d.SignalsSince(ctx, sess.StartedAt)
@@ -138,14 +151,29 @@ func elapsedDays(from, to time.Time) int { return int(to.Sub(from).Hours() / 24)
 // benchmarkPnL is the result of putting the same capital into the
 // benchmark at the first stored bar of the run and holding to the last. It
 // uses stored bars only (no download) and is nil when they do not cover the
-// run's start and end.
-func (s *Service) benchmarkPnL(ctx context.Context, from, to time.Time, capital money.Cents) (*money.Cents, error) {
+// run's start and end. The feed the run traded on comes first: bars are kept
+// per feed, and the app may have switched since (real money needs SIP).
+func (s *Service) benchmarkPnL(ctx context.Context, runFeed string, from, to time.Time, capital money.Cents) (*money.Cents, error) {
+	var tried []market.Feed
+	for _, f := range []market.Feed{market.Feed(runFeed), market.FeedSIP, market.FeedIEX} {
+		if f == "" || slices.Contains(tried, f) {
+			continue
+		}
+		tried = append(tried, f)
+		if pnl, err := s.benchmarkOn(ctx, f, from, to, capital); pnl != nil || err != nil {
+			return pnl, err
+		}
+	}
+	return nil, nil
+}
+
+func (s *Service) benchmarkOn(ctx context.Context, feed market.Feed, from, to time.Time, capital money.Cents) (*money.Cents, error) {
 	const reach = 5 * 24 * time.Hour // a long weekend at either end
-	first, err := s.d.StoredBars(ctx, ProfitBenchmark, s.timeframe, from, minTime(from.Add(reach), to))
+	first, err := s.d.StoredBarsFeed(ctx, feed, ProfitBenchmark, s.timeframe, from, minTime(from.Add(reach), to))
 	if err != nil {
 		return nil, err
 	}
-	last, err := s.d.StoredBars(ctx, ProfitBenchmark, s.timeframe, maxTime(to.Add(-reach), from), to)
+	last, err := s.d.StoredBarsFeed(ctx, feed, ProfitBenchmark, s.timeframe, maxTime(to.Add(-reach), from), to)
 	if err != nil {
 		return nil, err
 	}
@@ -206,11 +234,11 @@ func evaluateProfit(in profitInput) ProfitCheck {
 		c.Items = append(c.Items, ProfitItem{ID: id, Title: title, Status: "info", Detail: detail})
 	}
 
-	finished := fmt.Sprintf("The latest finished run lasted %d days.", in.days)
+	finished := fmt.Sprintf("The latest run lasted %d days.", in.days)
 	if in.interim {
-		finished = fmt.Sprintf("No run of %d days has finished yet. These are interim numbers after %d days.", ProfitMinDays, in.days)
+		finished = fmt.Sprintf("No run of %d days with trades has finished yet. These are interim numbers after %d days.", ProfitMinDays, in.days)
 	}
-	add("finished", fmt.Sprintf("A finished run of at least %d days", ProfitMinDays), !in.interim && in.days >= ProfitMinDays, finished)
+	add("finished", fmt.Sprintf("A run of at least %d days", ProfitMinDays), !in.interim && in.days >= ProfitMinDays, finished)
 	add("enough_trades", fmt.Sprintf("At least %d closed trades", ProfitMinTrades), len(in.trades) >= ProfitMinTrades,
 		fmt.Sprintf("%d closed trades. Fewer than %d says little about whether the strategy works.", len(in.trades), ProfitMinTrades))
 	share := ""
@@ -244,11 +272,11 @@ func evaluateProfit(in profitInput) ProfitCheck {
 	c.Passed = passed
 	switch {
 	case passed:
-		c.Summary = "The latest finished run made money after all costs and beat holding " + ProfitBenchmark + ". That is encouraging, not proof."
+		c.Summary = "The latest run made money after all costs and beat holding " + ProfitBenchmark + ". That is encouraging, not proof."
 	case in.interim:
 		c.Summary = "Not proven yet: the run has to finish first."
 	default:
-		c.Summary = "Not proven: the latest finished run does not justify real money."
+		c.Summary = "Not proven: the latest run does not justify real money."
 	}
 	return c
 }

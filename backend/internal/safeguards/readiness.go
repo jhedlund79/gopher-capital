@@ -75,7 +75,7 @@ func (m *Manager) Readiness(ctx context.Context) (Readiness, error) {
 		}
 		profitable, why = ok, d
 	}
-	add("profit_check", "The latest finished run made money after all costs and beat holding SPY", profitable, why)
+	add("profit_check", "The latest run of 30+ days made money after all costs and beat holding SPY", profitable, why)
 
 	tested := ""
 	if kv, err := m.d.Store.Settings(ctx); err == nil {

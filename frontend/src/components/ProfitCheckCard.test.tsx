@@ -7,7 +7,7 @@ import { ProfitCheckCard } from '@/components/ProfitCheckCard'
 const body = {
   session_id: 'sim_1', interim: true, passed: false, summary: 'Not proven yet: the run has to finish first.', days: 3, trades: 9,
   starting_capital_cents: 100000, net_pnl_cents: 500, data_cost_cents: 976, net_after_costs_cents: -476, benchmark: 'SPY', break_even_monthly_pct: 9.9,
-  items: [{ id: 'finished', title: 'A finished run of at least 30 days', status: 'not_met', detail: 'Interim numbers.' }],
+  items: [{ id: 'finished', title: 'A run of at least 30 days', status: 'not_met', detail: 'Interim numbers.' }],
 }
 afterEach(() => vi.unstubAllGlobals())
 

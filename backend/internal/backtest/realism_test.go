@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/regime"
 )
 
 // bouncyBars is a random walk traded at bid or ask: many small trades per
@@ -136,5 +137,18 @@ func TestSplitIsNotAPriceMove(t *testing.T) {
 	}
 	if w := strings.Join(got.Warnings, "\n"); !strings.Contains(w, "could not be checked (offline)") || !strings.Contains(w, "overnight on 2026-11-24") {
 		t.Errorf("warnings: %v", got.Warnings)
+	}
+}
+
+// The regime filter's index symbols and its longer daily history are covered.
+func TestSplitScopeIncludesRegimeHistory(t *testing.T) {
+	rc := regime.DefaultConfig()
+	rc.Enabled = true
+	syms, from, err := SplitScope(Config{Regime: &rc}, []string{"AAA"}, "2026-11-16")
+	if err != nil || len(syms) != 1+len(rc.Symbols) || from > "2026-07-01" {
+		t.Errorf("%v from %s, %v", syms, from, err)
+	}
+	if syms, from, _ = SplitScope(Config{}, []string{"AAA"}, "2026-11-16"); len(syms) != 1 || from != "2026-10-16" {
+		t.Errorf("without regime: %v from %s", syms, from)
 	}
 }

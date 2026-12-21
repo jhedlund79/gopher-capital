@@ -42,10 +42,13 @@ type Config struct {
 	Store      Store
 	Sources    []candidates.Source
 	Evaluators []Evaluator
-	Baseline   Baseline
-	History    HistorySource
-	Live       LiveMonitor
-	Explainer  Explainer // optional
+	// Prepare, if set, readies data shared by every replay of a cycle (stock
+	// splits). An error skips the cycle.
+	Prepare   func(ctx context.Context, symbols []string, from, to string) error
+	Baseline  Baseline
+	History   HistorySource
+	Live      LiveMonitor
+	Explainer Explainer // optional
 	// Calendar returns the stored market calendar (scheduling). Optional:
 	// without it weekdays are treated as trading days.
 	Calendar func(ctx context.Context) (*market.Calendar, error)
@@ -269,6 +272,16 @@ func (a *Autopilot) evaluate(ctx context.Context, run *Run, log *slog.Logger) er
 		return errSkip
 	}
 	run.Split = split
+	if a.cfg.Prepare != nil {
+		in, out := split.in(), split.out()
+		if err := a.cfg.Prepare(ctx, in.Symbols, in.From, out.To); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			run.Outcome = "Stock splits could not be checked (" + err.Error() + "), so candidates could be judged on false price jumps. Nothing was changed."
+			return errSkip
+		}
+	}
 
 	// Baseline: the current live configuration on both halves.
 	a.setStep("replaying current settings · in-sample")
