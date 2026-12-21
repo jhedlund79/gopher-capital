@@ -3,6 +3,7 @@
 _Last updated: 2026-12-21_
 
 ## Current phase
+**UI fix (2026-12-21):** Risk tolerance card no longer overlaps text in narrow columns (Risk & controls page): presets stack below a 42rem container, stats go 2×2 below 17rem (container queries in `RiskSwitch.tsx`). tsc, vitest 68/68, e2e risk-switch 5/5 pass; checked at 1100/1280/1440 px.
 **Production readiness (2026-12-20, Jason: "Do all must have"):** building the 11 must-haves from the readiness review (doc: https://claude.ai/artifact/X5pa5QZDpFCs4xVctdwC2u) on branch `claude/project-thread-u7m99b` (PR 2). Real-money trading stays off: the live broker (must-have 12) needs Jason's separate go-ahead.
 - PR-1 done: dead-man heartbeat (`HEARTBEAT_URL`/`HEARTBEAT_FAIL_URL`) + phone kill switch over a private ntfy topic (`REMOTE_KILL_TOPIC`/`REMOTE_KILL_SECRET`, engage only) in `internal/heartbeat`; GET /api/v1/ops.
 - PR-2 done: unattended Mac: self-check every 5 min (clock vs Alpaca, free disk, pmset sleep/autorestart, caffeinate, sleep detection with alert); launchd agent runs the server under `caffeinate -ism`; `make mac-setup [APPLY=1]`; docs/runbook.md.
