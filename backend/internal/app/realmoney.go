@@ -3,11 +3,14 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/alpacapaper"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/live"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/simulation"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
@@ -25,6 +28,20 @@ func (a *App) buildLiveManager(ctx context.Context, remote live.Remote) error {
 		Config: live.Config{Active: a.cfg.LiveBrokerActive(), DryRun: a.cfg.LiveDryRun,
 			MaxCapital: money.Nearest(a.cfg.LiveMaxCapital)},
 		Remote: remote,
+		// Outside the database and never backed up: a restored or copied
+		// database cannot bring an armed state back (D-057).
+		MarkerPath: filepath.Join(filepath.Dir(a.cfg.DatabasePath), "live-armed"),
+		Price: func(ctx context.Context, symbol string) (money.Cents, error) {
+			p, err := (&simulation.Pricer{M: a.market, Timeframe: market.Timeframe(a.cfg.MarketTimeframe),
+				FallbackSpreadBps: a.cfg.SimFallbackSpreadBps}).Price(ctx, symbol)
+			if err != nil {
+				return 0, err
+			}
+			if p.Ask <= 0 {
+				return 0, fmt.Errorf("no ask for %s", symbol)
+			}
+			return money.Up(p.Ask), nil
+		},
 		Blockers: func(ctx context.Context) ([]string, error) {
 			if a.guards == nil {
 				return []string{"safeguards not running"}, nil

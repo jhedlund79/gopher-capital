@@ -120,6 +120,14 @@ func (a *App) buildSafeguards(ctx context.Context) error {
 	if a.paper != nil {
 		d.Remote = a.paper
 	}
+	d.OnTrip = func(ctx context.Context, reason string) {
+		// Disarm real money at once, not at the next minute check.
+		if a.live != nil {
+			if _, err := a.live.Disarm(ctx, reason, "auto"); err != nil {
+				a.log.Error("live disarm on trip", "err", err)
+			}
+		}
+	}
 	g, err := safeguards.New(ctx, d)
 	if err != nil {
 		return err
@@ -129,7 +137,7 @@ func (a *App) buildSafeguards(ctx context.Context) error {
 		checks := g.Guard(ctx, r)
 		if a.live != nil {
 			// live_armed and live_capital_cap (only with the live broker).
-			checks = append(checks, a.live.GuardChecks(ctx, r.EstCost, r.EstPrice)...)
+			checks = append(checks, a.live.GuardChecks(ctx, r.EstCost)...)
 		}
 		return checks
 	})

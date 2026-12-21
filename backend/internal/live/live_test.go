@@ -3,6 +3,8 @@ package live
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -60,6 +62,8 @@ func (f *fakeAPI) PlaceOrder(_ context.Context, r alpacapaper.OrderRequest) (alp
 func (f *fakeAPI) CancelOrder(context.Context, string) error { f.cancels++; return nil }
 
 type env struct {
+	marker    string
+	prices    map[string]money.Cents
 	store     *memStore
 	api       *fakeAPI
 	blockers  []string
@@ -70,14 +74,34 @@ type env struct {
 
 func (e *env) deps(cfg Config) Deps {
 	return Deps{Store: e.store, Config: cfg, Remote: e.api,
-		Blockers:  func(context.Context) ([]string, error) { return e.blockers, nil },
-		Tripwires: func(context.Context) []string { return e.tripwires },
-		Alert:     func(_ context.Context, _, title, _ string) { e.alerts = append(e.alerts, title) },
-		Audit:     func(_ context.Context, action string, _ map[string]any) { e.audits = append(e.audits, action) },
-		Now:       func() time.Time { return time.Date(2027, 1, 25, 15, 0, 0, 0, time.UTC) }}
+		Blockers:   func(context.Context) ([]string, error) { return e.blockers, nil },
+		Tripwires:  func(context.Context) []string { return e.tripwires },
+		MarkerPath: e.marker,
+		Price: func(_ context.Context, sym string) (money.Cents, error) {
+			if p, ok := e.prices[sym]; ok {
+				return p, nil
+			}
+			return 0, errors.New("no quote")
+		},
+		Alert: func(_ context.Context, _, title, _ string) { e.alerts = append(e.alerts, title) },
+		Audit: func(_ context.Context, action string, _ map[string]any) { e.audits = append(e.audits, action) },
+		Now:   func() time.Time { return time.Date(2027, 1, 25, 15, 0, 0, 0, time.UTC) }}
 }
 
-func newEnv() *env { return &env{store: &memStore{kv: map[string]string{}}, api: &fakeAPI{}} }
+var testDir string
+
+func newEnv() *env {
+	d, _ := os.MkdirTemp(testDir, "live")
+	return &env{store: &memStore{kv: map[string]string{}}, api: &fakeAPI{}, marker: filepath.Join(d, "armed"),
+		prices: map[string]money.Cents{"AAPL": 20000, "TSLA": 9000}}
+}
+
+func TestMain(m *testing.M) {
+	testDir, _ = os.MkdirTemp("", "livetest")
+	code := m.Run()
+	os.RemoveAll(testDir)
+	os.Exit(code)
+}
 
 var realCfg = Config{Active: true, DryRun: false, MaxCapital: 10000}
 
@@ -220,15 +244,20 @@ func TestCapitalCap(t *testing.T) {
 	e := newEnv()
 	lp := "10.00"
 	e.api.positions = []alpacapaper.Position{{Symbol: "AAPL", Qty: "0.3", CostBasis: alpacapaper.Amount(6000)}}
-	e.api.open = []alpacapaper.Order{{ID: "b", Side: "buy", Qty: "2", FilledQty: "0", LimitPrice: &lp}, {ID: "s", Side: "sell", Qty: "1"}}
+	// A limit buy of 2 @ $10 and an unfilled market buy of 0.1 TSLA at the
+	// TSLA ask ($90), whatever symbol the new order is for.
+	e.api.open = []alpacapaper.Order{{ID: "b", Symbol: "XYZ", Side: "buy", Qty: "2", FilledQty: "0", LimitPrice: &lp},
+		{ID: "m", Symbol: "TSLA", Side: "buy", Qty: "0.1", FilledQty: "0"}, {ID: "s", Symbol: "AAPL", Side: "sell", Qty: "1"}}
 	m, _ := New(ctx, e.deps(realCfg))
-	exp, err := m.Exposure(ctx, 0)
-	if err != nil || exp != 8000 {
+	exp, err := m.Exposure(ctx)
+	if err != nil || exp != 8900 {
 		t.Fatalf("exposure %s %v", exp, err)
 	}
-	m.Arm(ctx, m.Phrase(), "api")
+	if _, err := m.Arm(ctx, m.Phrase(), "api"); err != nil {
+		t.Fatal(err)
+	}
 	find := func(cost money.Cents) bool {
-		for _, c := range m.GuardChecks(ctx, cost, 1000) {
+		for _, c := range m.GuardChecks(ctx, cost) {
 			if c.Name == "live_capital_cap" {
 				return c.Passed
 			}
@@ -236,8 +265,80 @@ func TestCapitalCap(t *testing.T) {
 		t.Fatal("no cap check")
 		return false
 	}
-	if !find(2000) || find(2001) {
+	if !find(1100) || find(1101) {
 		t.Fatal("cap boundary wrong")
+	}
+	// No price for an open market buy: fail closed.
+	delete(e.prices, "TSLA")
+	if find(1) {
+		t.Fatal("unpriced open buy must fail closed")
+	}
+}
+
+func TestGateEnforcesCapItself(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv()
+	e.api.positions = []alpacapaper.Position{{Symbol: "AAPL", Qty: "0.3", CostBasis: alpacapaper.Amount(6000)}}
+	m, _ := New(ctx, e.deps(realCfg))
+	if _, err := m.Arm(ctx, m.Phrase(), "api"); err != nil {
+		t.Fatal(err)
+	}
+	g := NewGate(e.api, m, nil)
+	// 0.2 AAPL at $200 = $40: 60 + 40 = 100, exactly the cap.
+	if _, err := g.PlaceOrder(ctx, buy()); err != nil {
+		t.Fatalf("buy at the cap: %v", err)
+	}
+	big := buy()
+	big.Qty = "0.21"
+	if _, err := g.PlaceOrder(ctx, big); err == nil || !strings.Contains(err.Error(), "capital cap") {
+		t.Fatalf("over-cap buy: %v", err)
+	}
+	unpriced := buy()
+	unpriced.Symbol = "NOPE"
+	if _, err := g.PlaceOrder(ctx, unpriced); err == nil {
+		t.Fatal("unpriced market buy sent")
+	}
+	if len(e.api.placed) != 1 {
+		t.Fatalf("placed %d", len(e.api.placed))
+	}
+}
+
+func TestRestoredDatabaseDoesNotStayArmed(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv()
+	m, _ := New(ctx, e.deps(realCfg))
+	if _, err := m.Arm(ctx, m.Phrase(), "api"); err != nil {
+		t.Fatal(err)
+	}
+	backup := map[string]string{}
+	for k, v := range e.store.kv {
+		backup[k] = v
+	}
+	if _, err := m.Disarm(ctx, "", "api"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(e.marker); !os.IsNotExist(err) {
+		t.Fatal("disarm must remove the marker")
+	}
+	restore := func() {
+		e.store.kv = map[string]string{}
+		for k, v := range backup {
+			e.store.kv[k] = v
+		}
+	}
+	restore() // the armed backup
+	m, _ = New(ctx, e.deps(realCfg))
+	if st, _ := m.State(ctx); st.Armed || st.DisarmSource != "startup" {
+		t.Fatalf("restored backup re-armed: %+v", st)
+	}
+	// Re-arm, then restore an older armed backup with a different nonce.
+	if _, err := m.Arm(ctx, m.Phrase(), "api"); err != nil {
+		t.Fatal(err)
+	}
+	restore()
+	m, _ = New(ctx, e.deps(realCfg))
+	if st, _ := m.State(ctx); st.Armed {
+		t.Fatal("stale backup with another nonce stayed armed")
 	}
 }
 

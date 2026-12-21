@@ -2,9 +2,11 @@ package live
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/alpacapaper"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 )
 
 // Gate wraps the live Alpaca client. Reads and cancels pass through.
@@ -12,7 +14,8 @@ import (
 //   - dry run: nothing is sent; the order is logged, audited and refused
 //     as "dry run: not sent";
 //   - a buy (every buy opens or adds to a long position) needs live
-//     trading armed and no tripwire set;
+//     trading armed, no tripwire set, and room under the capital cap
+//     (checked here again, whatever path the order came from);
 //   - a sell (exit or protective stop) always goes through, so disarming
 //     never traps a position.
 type Gate struct {
@@ -47,10 +50,30 @@ func (g *Gate) PlaceOrder(ctx context.Context, r alpacapaper.OrderRequest) (alpa
 			g.log.Warn("live entry refused", "symbol", r.Symbol, "reason", why)
 			return alpacapaper.Order{}, &alpacapaper.RejectedError{Message: why}
 		}
+		if ok, why := g.buyWithinCap(ctx, r); !ok {
+			g.log.Warn("live entry refused: capital cap", "symbol", r.Symbol, "reason", why)
+			return alpacapaper.Order{}, &alpacapaper.RejectedError{Message: "capital cap: " + why}
+		}
 	}
 	g.log.Warn("LIVE ORDER: sending to the real-money account", "symbol", r.Symbol, "side", r.Side, "type", r.Type, "qty", r.Qty,
 		"client_order_id", r.ClientOrderID)
 	return g.inner.PlaceOrder(ctx, r)
+}
+
+func (g *Gate) buyWithinCap(ctx context.Context, r alpacapaper.OrderRequest) (bool, string) {
+	qty, err := alpacapaper.ParseShares(r.Qty)
+	if err != nil || qty <= 0 {
+		return false, fmt.Sprintf("unreadable quantity %q", r.Qty)
+	}
+	var limit *string
+	if r.LimitPrice != "" {
+		limit = &r.LimitPrice
+	}
+	px, err := g.m.orderPrice(ctx, r.Symbol, limit)
+	if err != nil {
+		return false, err.Error() + " (fail closed)"
+	}
+	return g.m.capCheck(ctx, money.ValueUp(px, qty))
 }
 
 // Account implements alpacapaper.API.

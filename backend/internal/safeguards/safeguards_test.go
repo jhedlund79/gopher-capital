@@ -377,3 +377,41 @@ func TestCashAccountTypeTradesMarginAccountAsCash(t *testing.T) {
 		t.Fatalf("readiness %v", got)
 	}
 }
+
+func TestOnTripAndNoopRelease(t *testing.T) {
+	f := newFixture(t, nil)
+	ctx := context.Background()
+	var trips []string
+	f.m.d.OnTrip = func(_ context.Context, r string) { trips = append(trips, r) }
+	k, err := f.m.Release(ctx, "api")
+	if err != nil || k.At != nil {
+		t.Fatalf("release while off must change nothing: %+v %v", k, err)
+	}
+	if _, err := f.m.Engage(ctx, "test", "api", false); err != nil {
+		t.Fatal(err)
+	}
+	if len(trips) != 1 || !strings.Contains(trips[0], "kill switch") {
+		t.Fatalf("trips %v", trips)
+	}
+}
+
+func TestLiveBlockersIncludeInfoStandIns(t *testing.T) {
+	f := newFixture(t, nil)
+	f.m.d.Static = Static{TradingMode: "live", LiveBrokerActive: true, LiveTradingEnabled: true}
+	b, err := f.m.Blockers(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, x := range b {
+		if strings.HasPrefix(x, "Buying power and settlement") {
+			found = true
+		}
+		if strings.HasPrefix(x, "Day-trading rules") || strings.HasPrefix(x, "Live trading lock") {
+			t.Fatalf("informational item blocks: %s", x)
+		}
+	}
+	if !found {
+		t.Fatalf("simulator stand-in for the broker account must block in live mode: %v", b)
+	}
+}
