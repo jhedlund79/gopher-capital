@@ -33,3 +33,8 @@ export const refreshLongterm = (token: string) => request<LongtermView>('/longte
 export const backtestLongterm = (years: number, token: string) => request<LongtermView>('/longterm/backtest', authed('POST', token, { years }))
 
 export const saveLongtermConfig = (c: LongtermConfig, token: string) => request<LongtermView>('/longterm/config', authed('PUT', token, c))
+
+export const startLongtermPortfolio = (capitalCents: number, replace: boolean, token: string) =>
+  request<LongtermView>('/longterm/portfolio/start', authed('POST', token, { capital_cents: capitalCents, replace }))
+
+export const stopLongtermPortfolio = (token: string) => request<LongtermView>('/longterm/portfolio/stop', authed('POST', token))

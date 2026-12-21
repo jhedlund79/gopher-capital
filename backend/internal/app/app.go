@@ -445,6 +445,7 @@ func (a *App) Run(ctx context.Context) error {
 	go a.shadow.Run(ctx)
 	go a.safeguardLoop(ctx)
 	go a.liveLoop(ctx)
+	go a.longtermLoop(ctx)
 	go a.autopilot.Loop(ctx)
 	go a.opsLoop(ctx)
 	if a.tradeStream != nil {

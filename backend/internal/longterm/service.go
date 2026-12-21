@@ -79,6 +79,7 @@ type View struct {
 	Status    Status          `json:"status"`
 	Ranking   *Ranking        `json:"ranking"`
 	Backtest  *BacktestResult `json:"backtest"`
+	Portfolio *Portfolio      `json:"portfolio"`
 }
 
 // Errors returned by Start*.
@@ -102,6 +103,9 @@ type Service struct {
 	status   Status
 	ranking  *Ranking
 	backtest *BacktestResult
+	// portfolio is replaced, never changed in place, so View can share it.
+	portfolio *Portfolio
+	checked   string // New York date of the last successful portfolio update
 }
 
 // Options builds a Service. news and scorer may be nil.
@@ -116,9 +120,10 @@ type Options struct {
 }
 
 const (
-	keyConfig   = "config"
-	keyRanking  = "ranking"
-	keyBacktest = "backtest"
+	keyConfig    = "config"
+	keyRanking   = "ranking"
+	keyBacktest  = "backtest"
+	keyPortfolio = "portfolio"
 )
 
 // New builds a Service and loads saved state.
@@ -161,6 +166,11 @@ func New(ctx context.Context, o Options) *Service {
 		if b.From != "" {
 			s.backtest = &b
 		}
+		var p Portfolio
+		load(keyPortfolio, &p)
+		if p.Capital > 0 {
+			s.portfolio = &p
+		}
 	}
 	return s
 }
@@ -169,7 +179,7 @@ func New(ctx context.Context, o Options) *Service {
 func (s *Service) View() View {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return View{Available: s.data != nil, AIReady: s.scorer != nil, Config: s.cfg, Status: s.status, Ranking: s.ranking, Backtest: s.backtest}
+	return View{Available: s.data != nil, AIReady: s.scorer != nil, Config: s.cfg, Status: s.status, Ranking: s.ranking, Backtest: s.backtest, Portfolio: s.portfolio}
 }
 
 // SetConfig validates and saves the configuration.

@@ -26,6 +26,7 @@ components:
         status: { type: object, properties: { running: { type: boolean }, kind: { type: string }, step: { type: string }, started_at: { type: string, format: date-time }, last_error: { type: string } } }
         ranking: { type: object, nullable: true }
         backtest: { type: object, nullable: true }
+        portfolio: { type: object, nullable: true, description: Paper portfolio that follows the monthly ranking forward with virtual money (D-062) }
     LiveState:
       type: object
       properties:
@@ -2194,6 +2195,28 @@ paths:
         "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/LongtermView" } } } }
         "409": { description: A job is already running, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "503": { description: Alpaca not configured, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /longterm/portfolio/start:
+    post:
+      summary: Start the long-term paper portfolio (virtual money, own ledger, no orders). Updates run outside trading hours
+      operationId: startLongtermPortfolio
+      security: [{ bearerToken: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { capital_cents: { type: integer, minimum: 10000, maximum: 100000000, default: 100000 }, replace: { type: boolean, default: false, description: Needed to replace an existing portfolio and its history } } }
+      responses:
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/LongtermView" } } } }
+        "400": { description: Bad capital, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: One already exists or a job is running, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: Alpaca not configured, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /longterm/portfolio/stop:
+    post:
+      summary: Stop the long-term paper portfolio; its history is kept
+      operationId: stopLongtermPortfolio
+      security: [{ bearerToken: [] }]
+      responses:
+        "202": { description: Stopped, content: { application/json: { schema: { $ref: "#/components/schemas/LongtermView" } } } }
+        "409": { description: None is running, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /longterm/backtest:
     post:
       summary: Start a monthly-rebalance backtest of the price ranking against the benchmark in the background

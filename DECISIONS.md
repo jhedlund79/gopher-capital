@@ -275,3 +275,11 @@ A code review of PR 2 (Jason asked for one) found seven issues; all fixed:
 - `MARKET_DATA_MONTHLY_COST` (default 99) is Alpaca's paid SIP plan, which real money already requires (D-049). It is charged even while paper trading on the free feed, because the question is whether the strategy would pay for itself. On $1,000 that is 9.9% a month.
 - Information only, never blocking: the chance the average trade is luck, the result without the best trade, and whether strategy settings changed during the run.
 - `internal/reports/profit.go`, `GET /api/v1/performance/profit-check`, card on the Performance page. It arms nothing and changes no trading.
+
+## D-062 Paper portfolio of the long-term picks — 2026-12-21
+- Follows the monthly ranking forward with virtual money (default $1,000) next to the same money in SPY, because the 5-year backtest has survivorship bias and leaves the news score out. Started and stopped by Jason on the Long-term picks page; nothing starts it automatically.
+- **Own ledger, no broker.** It is not mixed into the trading session or the Alpaca paper account, where reconciliation would halt on positions it does not know. It places no orders.
+- Equal weight across the list size; empty slots stay in cash; `cost_bps` is charged on turnover; SPY pays the same rate once. A ranking trades at the first market close after it was made, never on the prices it was ranked with. New ranking after the first trading day of each month.
+- Values use cost × adjusted close ÷ adjusted close on the last rebalance day from one download, so splits and dividends need no bookkeeping. Money is integer cents.
+- Runs outside 8:00–17:00 New York on weekdays so its news reads never compete with trade reviews for the local AI. One successful update per day, retried every 10 minutes on failure; missed days are filled in later.
+- `internal/longterm/portfolio.go`, migration 000019 (adds the key), `POST /longterm/portfolio/start|stop`.

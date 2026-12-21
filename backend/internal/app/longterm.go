@@ -23,3 +23,21 @@ func (a *App) buildLongterm(ctx context.Context) {
 	}
 	a.longterm = longterm.New(ctx, o)
 }
+
+// longtermLoop keeps the long-term paper portfolio up to date (D-062). It
+// works outside trading hours and never touches the trading session.
+func (a *App) longtermLoop(ctx context.Context) {
+	if a.longterm == nil {
+		return
+	}
+	t := time.NewTicker(10 * time.Minute)
+	defer t.Stop()
+	for {
+		a.longterm.Tick()
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}

@@ -5,6 +5,7 @@ _Last updated: 2026-12-21_
 ## Current phase
 **Five profit and safety features (2026-12-21, branch `claude/project-thread-f5ubw5`, from main; Jason: "start on the other features ... until done"):** 1 profit check, 2 paper portfolio of long-term picks, 3 smarter exits, 4 more realistic backtests, 5 similar-stock limit. No PR yet; not installed on Jason's Mac.
 - 1 done: profit check (D-061): `internal/reports/profit.go`, readiness item `profit_check`, `GET /performance/profit-check`, `MARKET_DATA_MONTHLY_COST`, Performance page card. go test, tsc, lint, Vitest pass; screenshot checked.
+- 2 done: long-term paper portfolio (D-062): `internal/longterm/portfolio.go`, migration 000019, start/stop API, card on the Long-term picks page. Tests as above. Jason starts it with the button.
 **UI fix (2026-12-21):** Risk tolerance card no longer overlaps text in narrow columns (Risk & controls page): presets stack below a 42rem container, stats go 2×2 below 17rem (container queries in `RiskSwitch.tsx`). tsc, vitest 68/68, e2e risk-switch 5/5 pass; checked at 1100/1280/1440 px.
 **Phase 8 — 30-day paper run: in progress (set up 2026-12-20 on Jason's MacBook Pro).**
 - Session `sim_ac97e0f218393b43`: $1,000 virtual capital, 30 days, started 2026-12-20, ends 2027-01-19 18:03 UTC. It was already active with no orders or trades, so it was kept and now routes to Alpaca paper. First market open: 2026-12-21 14:30 UTC (7:30 AM Phoenix).

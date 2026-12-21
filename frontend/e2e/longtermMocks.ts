@@ -44,7 +44,20 @@ const curve = (() => {
   return out
 })()
 
+const forward = curve.slice(-60)
+const portfolio = {
+  active: true, started_at: '2026-09-28T21:00:00Z', capital_cents: 100_000, benchmark: 'SPY', cash_cents: 1, basis_date: '2026-12-02',
+  positions: ['NVDA', 'LLY', 'COST', 'GE'].map((symbol, i) => ({ symbol, cost_cents: 26_000, value_cents: 26_000 + [900, -350, 420, 610][i] })),
+  points: forward.map((p) => ({ date: p.date, value_cents: Math.round((p.strategy / forward[0].strategy) * 99_900), benchmark_cents: Math.round((p.benchmark / forward[0].benchmark) * 99_900) })),
+  trades: [
+    { signal_date: '2026-09-28', trade_date: '2026-09-29', bought: ['NVDA', 'LLY', 'COST', 'WMT'], sold: [], turnover: 1, cost_cents: 100, news_errors: 0 },
+    { signal_date: '2026-12-01', trade_date: '2026-12-02', bought: ['GE'], sold: ['WMT'], turnover: 0.5, cost_cents: 52, news_errors: 0 },
+  ],
+  stats: { value_cents: 105_580, return: 0.0558, benchmark_value_cents: 103_120, benchmark_return: 0.0312, max_drawdown: 0.041, benchmark_max_drawdown: 0.028, trading_days: 60, costs_cents: 152 },
+}
+
 export const longtermView = {
+  portfolio,
   available: true, ai_ready: true, config: cfg, status: { running: false },
   ranking: {
     as_of: '2026-12-18', generated_at: new Date(Date.now() - 20 * 60_000).toISOString(), feed: 'sip', config: cfg,

@@ -34,6 +34,15 @@ func TestLongtermEndpoints(t *testing.T) {
 	if rr := do(http.MethodPost, "/api/v1/longterm/refresh", "", true); rr.Code != http.StatusServiceUnavailable {
 		t.Fatalf("refresh without Alpaca: %d", rr.Code)
 	}
+	if rr := do(http.MethodPost, "/api/v1/longterm/portfolio/start", "", false); rr.Code != http.StatusUnauthorized {
+		t.Fatalf("portfolio without token: %d", rr.Code)
+	}
+	if rr := do(http.MethodPost, "/api/v1/longterm/portfolio/start", "", true); rr.Code != http.StatusServiceUnavailable {
+		t.Fatalf("portfolio without Alpaca: %d", rr.Code)
+	}
+	if rr := do(http.MethodPost, "/api/v1/longterm/portfolio/stop", "", true); rr.Code != http.StatusConflict {
+		t.Fatalf("stop without a portfolio: %d", rr.Code)
+	}
 	c := longterm.Defaults()
 	c.TopN = 5
 	b, _ := json.Marshal(c)
