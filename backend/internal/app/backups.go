@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/heartbeat"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/logging"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
 )
 
@@ -142,4 +144,64 @@ func (a *App) backupCheck(ctx context.Context, now time.Time) heartbeat.Check {
 	c.OK = ok
 	c.Detail = strings.Join(parts, "; ")
 	return c
+}
+
+// apiCheck flags a high 5xx rate or slow responses among recent requests.
+func (a *App) apiCheck() (heartbeat.Check, bool) {
+	if a.metrics == nil {
+		return heartbeat.Check{}, false
+	}
+	m := a.metrics.Snapshot()
+	if m.Window < 20 {
+		return heartbeat.Check{}, false
+	}
+	c := heartbeat.Check{Name: "api", OK: true,
+		Detail: fmt.Sprintf("%d of the last %d requests failed; p95 %.0f ms", m.RecentErrors, m.Window, m.P95Ms)}
+	if float64(m.RecentErrors) > 0.05*float64(m.Window) || m.P95Ms > 2000 {
+		c.OK = false
+		if m.LastError != nil {
+			c.Detail += fmt.Sprintf("; last error %d on %s %s", m.LastError.Status, m.LastError.Method, m.LastError.Path)
+		}
+	}
+	return c, true
+}
+
+// ollamaCheck pings the local model server when the AI is in use.
+func (a *App) ollamaCheck(ctx context.Context) (heartbeat.Check, bool) {
+	if a.cfg.AIMode == "off" || a.cfg.OllamaBaseURL == "" {
+		return heartbeat.Check{}, false
+	}
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	c := heartbeat.Check{Name: "ollama"}
+	req, err := http.NewRequestWithContext(cctx, http.MethodGet, strings.TrimRight(a.cfg.OllamaBaseURL, "/")+"/api/tags", nil)
+	if err != nil {
+		c.Detail = err.Error()
+		return c, true
+	}
+	start := time.Now()
+	res, err := http.DefaultClient.Do(req)
+	took := time.Since(start)
+	if err != nil {
+		c.Detail = "not answering"
+		if a.cfg.AIMode == "gate" {
+			c.Detail += "; AI gate blocks new entries until it is back (exits still run)"
+		}
+		return c, true
+	}
+	res.Body.Close()
+	c.OK = res.StatusCode == http.StatusOK
+	c.Detail = fmt.Sprintf("answered in %d ms (HTTP %d)", took.Milliseconds(), res.StatusCode)
+	return c, true
+}
+
+// rotateLogs gzips and truncates oversized launchd log files.
+func (a *App) rotateLogs() {
+	done, err := logging.RotateDir(a.cfg.LogRotateDir, int64(a.cfg.LogMaxMB)<<20, a.cfg.LogKeep)
+	if err != nil {
+		a.log.Warn("log rotation failed", "err", err)
+	}
+	if len(done) > 0 {
+		a.log.Info("rotated logs", "files", done)
+	}
 }

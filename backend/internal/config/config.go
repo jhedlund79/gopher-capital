@@ -108,6 +108,12 @@ type Config struct {
 	BackupOffsiteDir  string
 	BackupOffsiteKeep int
 
+	// LogRotateDir holds the launchd log files to rotate ("" = none; set
+	// by the launchd agent). Files over LogMaxMB are gzipped, LogKeep kept.
+	LogRotateDir string
+	LogMaxMB     int
+	LogKeep      int
+
 	// ScreenerEnabled turns the daily pre-market screener on by default.
 	ScreenerEnabled bool
 	// ScreenerMaxPicks is how many extra symbols the screener may add a day.
@@ -292,6 +298,9 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		BackupKeep:                atoi("BACKUP_KEEP", "14"),
 		BackupOffsiteDir:          get("BACKUP_OFFSITE_DIR", ""),
 		BackupOffsiteKeep:         atoi("BACKUP_OFFSITE_KEEP", "30"),
+		LogRotateDir:              get("LOG_ROTATE_DIR", ""),
+		LogMaxMB:                  atoi("LOG_MAX_MB", "50"),
+		LogKeep:                   atoi("LOG_KEEP", "5"),
 		ScreenerEnabled:           atob("SCREENER_ENABLED", "true"),
 		ScreenerMaxPicks:          atoi("SCREENER_MAX_PICKS", "10"),
 		FrontendDir:               get("FRONTEND_DIR", ""),
@@ -421,6 +430,9 @@ func (c Config) validate() []error {
 	}
 	if c.SimEODExitMinutes < 1 || c.SimEODExitMinutes > 120 {
 		errs = append(errs, errors.New("SIM_EOD_EXIT_MINUTES must be between 1 and 120"))
+	}
+	if c.LogMaxMB < 1 || c.LogMaxMB > 10000 || c.LogKeep < 1 || c.LogKeep > 100 {
+		errs = append(errs, errors.New("LOG_MAX_MB must be 1-10000 and LOG_KEEP 1-100"))
 	}
 	if c.BackupOffsiteKeep < 1 || c.BackupOffsiteKeep > 365 {
 		errs = append(errs, errors.New("BACKUP_OFFSITE_KEEP must be between 1 and 365"))

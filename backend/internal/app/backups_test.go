@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -49,5 +50,35 @@ func TestBackupCheckWantsOffsite(t *testing.T) {
 	}
 	if c := a.backupCheck(context.Background(), time.Now()); c.OK || !strings.Contains(c.Detail, "BACKUP_OFFSITE_DIR") {
 		t.Fatalf("%+v", c)
+	}
+}
+
+func TestOpsShowsAPIMetricsAndRotates(t *testing.T) {
+	logs := t.TempDir()
+	a := newTestApp(t, map[string]string{"LOG_ROTATE_DIR": logs, "LOG_MAX_MB": "1", "AI_MODE": "off"})
+	for range 25 {
+		call(t, a, "GET", "/api/v1/health", "", "")
+	}
+	_, body, raw := call(t, a, "GET", "/api/v1/ops", "", "")
+	m, _ := body["api"].(map[string]any)
+	if m == nil || m["requests"].(float64) < 25 {
+		t.Fatalf("ops api metrics: %s", raw)
+	}
+	if c, ok := a.apiCheck(); !ok || !c.OK {
+		t.Fatalf("api check %+v %v", c, ok)
+	}
+	if _, ok := a.ollamaCheck(context.Background()); ok {
+		t.Fatal("AI off: no ollama check")
+	}
+	big := filepath.Join(logs, "server.log")
+	if err := os.WriteFile(big, make([]byte, 2<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.rotateLogs()
+	if st, _ := os.Stat(big); st.Size() != 0 {
+		t.Fatal("not rotated")
+	}
+	if _, err := os.Stat(big + ".1.gz"); err != nil {
+		t.Fatal(err)
 	}
 }

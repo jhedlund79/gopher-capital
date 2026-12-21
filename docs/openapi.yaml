@@ -1133,6 +1133,19 @@ components:
             autorestart: { type: boolean }
             known: { type: boolean }
         caffeinate: { type: boolean, description: Running under caffeinate (launchd agent) }
+        api:
+          type: object
+          description: Request, 5xx and latency counts (last 512 requests for recent_errors and percentiles)
+          properties:
+            since: { type: string, format: date-time }
+            requests: { type: integer }
+            server_errors: { type: integer }
+            window: { type: integer }
+            recent_errors: { type: integer }
+            p50_ms: { type: number }
+            p95_ms: { type: number }
+            max_ms: { type: number }
+            last_error: { type: object, properties: { at: { type: string, format: date-time }, method: { type: string }, path: { type: string }, status: { type: integer } } }
     SafeguardsView:
       type: object
       properties:

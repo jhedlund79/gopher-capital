@@ -75,6 +75,7 @@ type App struct {
 	aiProvider ai.Provider          // local Ollama runtime (nil if unavailable)
 	lab        *lab.Lab             // AI strategy lab (lab.go)
 	ops        *opsState            // heartbeat, phone kill switch, self-check (ops.go)
+	metrics    *api.Metrics         // API request/error/latency counts (ops.go)
 	calCache   calibrationCache     // fill calibration report (calibration.go)
 }
 
@@ -125,6 +126,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, err
 	}
 	a.buildOps()
+	a.metrics = api.NewMetrics(time.Now())
 	a.buildBacktest()
 	if err := a.buildLab(ctx); err != nil {
 		db.Close()
@@ -199,6 +201,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Ops:           a.OpsStatus,
 		Calibration:   a.CalibrationStatus,
 		Stops:         a.StopsStatus,
+		Metrics:       a.metrics,
 	})
 	if handler, err = a.withFrontend(handler); err != nil {
 		db.Close()

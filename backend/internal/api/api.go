@@ -71,6 +71,8 @@ type Options struct {
 	// Stops, when set, serves GET /api/v1/broker/stops: the protective
 	// stop orders held at Alpaca paper for the current account.
 	Stops func(ctx context.Context) (any, error)
+	// Metrics, when set, counts requests, 5xx responses and latency.
+	Metrics *Metrics
 }
 
 // symbols returns the live universe, or static when no provider is set.
@@ -142,7 +144,7 @@ func NewHandler(o Options) http.Handler {
 	var h http.Handler = mux
 	h = RequireToken(o.APIToken, o.Auditor, o.Logger)(h)
 	h = securityHeaders(h)
-	h = logRequests(o.Logger)(h)
+	h = logRequests(o.Logger, o.Metrics)(h)
 	return h
 }
 
@@ -245,14 +247,16 @@ func (s *statusRecorder) WriteHeader(code int) {
 // Unwrap lets http.ResponseController reach Flush and deadlines (SSE).
 func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
-func logRequests(log *slog.Logger) func(http.Handler) http.Handler {
+func logRequests(log *slog.Logger, m *Metrics) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 			rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 			next.ServeHTTP(rec, r)
+			d := time.Since(start)
+			m.record(r, rec.status, d, time.Now())
 			log.Info("http request", "method", r.Method, "path", r.URL.Path,
-				"status", rec.status, "duration_ms", time.Since(start).Milliseconds())
+				"status", rec.status, "duration_ms", d.Milliseconds())
 		})
 	}
 }

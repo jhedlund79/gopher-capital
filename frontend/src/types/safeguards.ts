@@ -70,6 +70,18 @@ export interface OpsView {
   last_sleep?: { ended: string; duration_ns: number }
   power: { system_sleep_minutes: number; autorestart: boolean; known: boolean }
   caffeinate: boolean
+  /** API request, 5xx and latency counts since the server started. */
+  api?: {
+    since: string
+    requests: number
+    server_errors: number
+    window: number
+    recent_errors: number
+    p50_ms: number
+    p95_ms: number
+    max_ms: number
+    last_error?: { at: string; method: string; path: string; status: number }
+  }
 }
 
 export interface CalibrationSide {

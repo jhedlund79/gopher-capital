@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/api"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/calibration"
 	"os"
 	"path/filepath"
@@ -39,6 +40,8 @@ type OpsView struct {
 	LastSleep  *heartbeat.SleepGap        `json:"last_sleep,omitempty"`
 	Power      heartbeat.PowerSettings    `json:"power"`
 	Caffeinate bool                       `json:"caffeinate"`
+	// API is request, error and latency counts since the server started.
+	API *api.MetricsView `json:"api,omitempty"`
 }
 
 func (a *App) buildOps() {
@@ -176,6 +179,12 @@ func (a *App) selfCheck(ctx context.Context) {
 	}
 
 	checks = append(checks, a.backupCheck(ctx, time.Now().UTC()))
+	if c, ok := a.apiCheck(); ok {
+		checks = append(checks, c)
+	}
+	if c, ok := a.ollamaCheck(ctx); ok {
+		checks = append(checks, c)
+	}
 
 	// Fill calibration: real paper fills worse than the simulator assumes.
 	if r, err := a.calibrationReport(ctx, true); err == nil && r.Status != calibration.StatusInsufficient {
@@ -220,6 +229,7 @@ func (a *App) opsLoop(ctx context.Context) {
 	t := time.NewTicker(30 * time.Second)
 	defer t.Stop()
 	lastFull := time.Now()
+	lastRotate := time.Time{}
 	a.ops.sleep.Observe(time.Now(), 3*time.Minute)
 	for {
 		select {
@@ -240,6 +250,10 @@ func (a *App) opsLoop(ctx context.Context) {
 			a.selfCheck(ctx)
 			lastFull = time.Now()
 		}
+		if time.Since(lastRotate) >= time.Hour {
+			lastRotate = time.Now()
+			a.rotateLogs()
+		}
 	}
 }
 
@@ -250,6 +264,10 @@ func (a *App) OpsStatus(ctx context.Context) any {
 	o.mu.Lock()
 	v := OpsView{Healthy: h.OK, Problems: h.Problems, Checks: append([]heartbeat.Check{}, o.checks...),
 		Power: o.power, Caffeinate: o.caff}
+	if a.metrics != nil {
+		m := a.metrics.Snapshot()
+		v.API = &m
+	}
 	if !o.checked.IsZero() {
 		t := o.checked
 		v.CheckedAt = &t

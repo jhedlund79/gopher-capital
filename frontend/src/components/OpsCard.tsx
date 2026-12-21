@@ -20,6 +20,8 @@ const checkLabels: Record<string, string> = {
   slept: 'Recent sleep',
   fill_calibration: 'Fill calibration',
   backups: 'Backups',
+  api: 'API errors and latency',
+  ollama: 'Local AI (Ollama)',
 }
 
 function Row({ ok, title, detail, critical }: { ok: boolean; title: string; detail: string; critical?: boolean }) {
@@ -129,6 +131,10 @@ export function OpsCard() {
             detail={rk.enabled
               ? `${rk.connected ? 'Listening' : 'Not connected'} on ntfy${rk.last_command ? ` · last command ${ago(rk.last_command)}` : ''}${rk.error ? ` · ${rk.error}` : ''}. Send "kill <secret>" or "flatten <secret>".`
               : 'Off. Set REMOTE_KILL_TOPIC and REMOTE_KILL_SECRET to stop trading from your phone.'} />
+          {ops.api && !checks.some((c) => c.name === 'api') && (
+            <Row ok={ops.api.recent_errors === 0} title="API errors and latency"
+              detail={`${ops.api.requests} requests since ${ago(ops.api.since)} · ${ops.api.server_errors} server errors · p50 ${ops.api.p50_ms.toFixed(0)} ms, p95 ${ops.api.p95_ms.toFixed(0)} ms`} />
+          )}
           {checks.map((c) => (
             <Row key={c.name} ok={c.ok} critical={c.critical} title={checkLabels[c.name] ?? c.name} detail={c.detail} />
           ))}

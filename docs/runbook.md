@@ -54,3 +54,11 @@ The app cannot help while it is down. Use Alpaca directly:
   A failed copy or drill sends an alert, and Settings → Unattended operation shows the `backups` check.
 - `make backup-drill` runs a backup, the offsite copy and the drill now.
 - To restore: `make restore-db FILE=<path to the copy>` (it checks integrity, asks to confirm, and keeps the current database aside).
+
+## Logs and health
+
+- Logs are in `~/Library/Logs/MicroTrader`. The launchd agent sets `LOG_ROTATE_DIR` there; once an hour the server gzips any
+  `*.log` over `LOG_MAX_MB` (50) to `name.1.gz` (keeping `LOG_KEEP`, 5) and truncates it in place. Re-run `make install-agents`
+  once so the agent picks up the setting.
+- Settings → Unattended operation also shows API errors and latency (last 512 requests) and whether Ollama answers. A 5xx rate
+  over 5% or a p95 over 2 s fails the `api` check; with `AI_MODE=gate` an unreachable Ollama blocks new entries, never exits.
