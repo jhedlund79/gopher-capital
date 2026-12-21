@@ -402,3 +402,51 @@ func (s *Service) StoredBarsFeed(ctx context.Context, feed Feed, symbol string, 
 func (s *Service) StoredCalendar(ctx context.Context, from, to time.Time) (*Calendar, error) {
 	return s.s.LoadCalendar(ctx, ExchangeDate(from), ExchangeDate(to))
 }
+
+// AdjustedDaily downloads split- and dividend-adjusted daily bars for
+// long-term research. They are returned, never stored: the bars table holds
+// raw prices for the simulation. Uses the history feed (SIP ends 16 minutes
+// before now) and falls back to IEX if SIP is refused. Only complete bars
+// are returned.
+func (s *Service) AdjustedDaily(ctx context.Context, symbols []string, from, to time.Time) (map[string][]Bar, Feed, string, error) {
+	now := s.cfg.Now()
+	if to.After(now) {
+		to = now
+	}
+	fetch := func(feed Feed) (map[string][]Bar, error) {
+		end := to
+		if feed == FeedSIP {
+			if limit := now.Add(-SIPDelay - time.Minute); end.After(limit) {
+				end = limit
+			}
+		}
+		out := make(map[string][]Bar, len(symbols))
+		for i := 0; i < len(symbols); i += 50 {
+			batch := symbols[i:min(i+50, len(symbols))]
+			got, err := s.p.Bars(ctx, BarsRequest{Symbols: batch, Timeframe: "1Day", Start: from, End: end, Feed: feed, Adjustment: "all"})
+			if err != nil {
+				return nil, err
+			}
+			for sym, bars := range got {
+				for _, b := range bars {
+					if IsComplete(b, now) && len(ValidateBar(b)) == 0 {
+						out[sym] = append(out[sym], b)
+					}
+				}
+			}
+		}
+		return out, nil
+	}
+	feed := s.cfg.HistoryFeed
+	out, err := fetch(feed)
+	if err != nil && feed == FeedSIP && errors.Is(err, ErrNotPermitted) {
+		out, err = fetch(FeedIEX)
+		if err == nil {
+			return out, FeedIEX, "Alpaca refused SIP history for these keys, so IEX daily bars were used instead.", nil
+		}
+	}
+	if err != nil {
+		return nil, feed, "", fmt.Errorf("daily bars: %w", err)
+	}
+	return out, feed, "", nil
+}
