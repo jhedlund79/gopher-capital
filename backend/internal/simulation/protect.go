@@ -54,10 +54,14 @@ type stopRaise struct {
 // stopDuring is the stop that was in force when bar b began, with the exit
 // reason. A raise while the bar formed does not count for it: its low may
 // have come first. Of the raises made before a restart only the last is known;
-// older bars are held to the first stop, which was in force all along.
+// older bars are held to the first stop, which was in force all along. It is
+// 0 when the first stop cannot be read.
 func (e *Engine) stopDuring(ctx context.Context, p broker.Position, b market.Bar) (money.Cents, string) {
 	first, err := e.initialStop(ctx, p)
-	if err != nil || p.Stop <= first {
+	if err != nil {
+		return 0, "" // unknown: the bid still guards the stop, the next check retries
+	}
+	if p.Stop <= first {
 		return p.Stop, "stop"
 	}
 	began := b.Start.Add(sameTick)

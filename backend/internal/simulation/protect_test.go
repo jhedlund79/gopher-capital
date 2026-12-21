@@ -309,6 +309,22 @@ func TestRisingStopIgnoresPricesFromBeforeItWasSwitchedOn(t *testing.T) {
 	}
 }
 
+// A restart is not switching the rule on: earlier peaks still count.
+func TestRisingStopRestoredLimitsKeepEarlierPrices(t *testing.T) {
+	ev := enterAAPL(t, nil)
+	ev.step(t, 100, 102.6, 100, 102.5)
+	ev.step(t, 102.5, 102.5, 101.9, 102)
+	l := ev.e.Limits()
+	l.RisingStop = true
+	if err := ev.e.RestoreLimits(l, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	ev.tick(t, ev.m.Now().Add(time.Minute), 102)
+	if p, ok := ev.position(t); !ok || p.Stop < 10130 {
+		t.Fatalf("held %v stop %s", ok, p.Stop)
+	}
+}
+
 // After a restart the stop raised before it is still enforced.
 func TestRisingStopAfterRestart(t *testing.T) {
 	ctx := context.Background()

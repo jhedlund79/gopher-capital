@@ -59,7 +59,7 @@ func (a *App) buildSettings(ctx context.Context) error {
 func (a *App) applySettings(old, cur settings.Values) error {
 	var errs []error
 	if a.engine != nil {
-		errs = append(errs, a.engine.SetLimits(cur.Protection.Apply(cur.Risk.Apply(a.engine.Limits()))))
+		errs = append(errs, a.applyLimits(cur.Protection.Apply(cur.Risk.Apply(a.engine.Limits())), old.Symbols == nil))
 	}
 	if a.analyzer != nil {
 		errs = append(errs, a.analyzer.SetRuntime(cur.AI))
@@ -71,6 +71,37 @@ func (a *App) applySettings(old, cur settings.Values) error {
 		a.alerts.Configure(cur.Alerts)
 	}
 	return errors.Join(errs...)
+}
+
+// risingSinceKey stores when the rising stop was last switched on or changed
+// in application_settings (outside the settings manager's keys).
+const risingSinceKey = "protection.rising_since"
+
+// applyLimits gives the engine new limits, or at startup the saved ones.
+func (a *App) applyLimits(l risk.Limits, startup bool) error {
+	ctx := context.Background()
+	if startup {
+		kv, err := a.db.Insights().Settings(ctx)
+		if err != nil {
+			return err
+		}
+		var since time.Time
+		if raw := kv[risingSinceKey]; raw != "" {
+			if since, err = time.Parse(time.RFC3339Nano, raw); err != nil {
+				a.log.Warn("settings", "key", risingSinceKey, "err", err)
+			}
+		}
+		return a.engine.RestoreLimits(l, since)
+	}
+	before := a.engine.RisingSince()
+	if err := a.engine.SetLimits(l); err != nil {
+		return err
+	}
+	since := a.engine.RisingSince()
+	if since.Equal(before) {
+		return nil
+	}
+	return a.db.Insights().PutSettings(ctx, map[string]string{risingSinceKey: since.UTC().Format(time.RFC3339Nano)}, since)
 }
 
 // reportsData adapts the stores to reports.Data.

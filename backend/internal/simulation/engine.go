@@ -84,6 +84,15 @@ type GuardRequest struct {
 	Quote     sim.Price
 	QuoteOK   bool
 	Now       time.Time
+	// OpenBuys are the buys already working, whose money is spoken for.
+	OpenBuys []OpenBuy
+}
+
+// OpenBuy is the unfilled part of a working buy order.
+type OpenBuy struct {
+	Symbol      string
+	Cost        money.Cents // 0 when it cannot be priced
+	SubmittedAt time.Time
 }
 
 // EntryGuard returns pre-trade safeguard checks for a sized entry. It runs
@@ -164,6 +173,27 @@ func (e *Engine) SetLimits(l risk.Limits) error {
 	}
 	e.cfg.Limits = l
 	return nil
+}
+
+// RestoreLimits applies saved limits at startup. since is what RisingSince
+// returned when they were saved: a restart is not a change of the rule, so
+// the rising stop still counts the prices from before it.
+func (e *Engine) RestoreLimits(l risk.Limits, since time.Time) error {
+	if err := l.Validate(); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.cfg.Limits, e.risingSince = l, since
+	return nil
+}
+
+// RisingSince is when the rising stop was last switched on or changed (zero
+// if never).
+func (e *Engine) RisingSince() time.Time {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.risingSince
 }
 
 // SetGuard replaces the pre-trade safeguard guard (nil = none).
@@ -532,7 +562,7 @@ func (e *Engine) positionStrategy(ctx context.Context, p broker.Position) string
 }
 
 func (e *Engine) enter(ctx context.Context, sig strategy.Signal, aiAllowed bool, aiReason string) SignalOutcome {
-	st, err := e.riskState(ctx, sig.Symbol)
+	st, openBuys, err := e.riskState(ctx, sig.Symbol)
 	if err != nil {
 		return SignalOutcome{Status: "error", Reason: err.Error()}
 	}
@@ -553,7 +583,7 @@ func (e *Engine) enter(ctx context.Context, sig strategy.Signal, aiAllowed bool,
 	}
 	if e.cfg.Guard != nil {
 		checks := e.cfg.Guard(ctx, GuardRequest{AccountID: e.acct, Symbol: sig.Symbol, Qty: d.Qty, EstPrice: d.EstPrice,
-			EstCost: d.EstCost, Quote: q, QuoteOK: usable, Now: st.Now})
+			EstCost: d.EstCost, Quote: q, QuoteOK: usable, Now: st.Now, OpenBuys: openBuys})
 		d.Checks = append(d.Checks, checks...)
 		for _, c := range checks {
 			if c.Blocking && !c.Passed {
@@ -656,7 +686,7 @@ func (e *Engine) value(ctx context.Context) (Valuation, error) {
 	return v, nil
 }
 
-func (e *Engine) riskState(ctx context.Context, symbol string) (risk.State, error) {
+func (e *Engine) riskState(ctx context.Context, symbol string) (risk.State, []OpenBuy, error) {
 	now := e.m.Now()
 	open, err := e.isOpen(ctx)
 	if err != nil {
@@ -664,23 +694,24 @@ func (e *Engine) riskState(ctx context.Context, symbol string) (risk.State, erro
 	}
 	v, err := e.value(ctx)
 	if err != nil {
-		return risk.State{}, err
+		return risk.State{}, nil, err
 	}
 	day, err := e.store.EnsureDailyState(ctx, e.acct, market.ExchangeDate(now), v.Equity, now)
 	if err != nil {
-		return risk.State{}, err
+		return risk.State{}, nil, err
 	}
 	trades, err := e.store.CountEntriesSince(ctx, e.acct, exchangeDayStart(now))
 	if err != nil {
-		return risk.State{}, err
+		return risk.State{}, nil, err
 	}
 	orders, err := e.b.Orders(ctx, broker.OrderFilter{OpenOnly: true})
 	if err != nil {
-		return risk.State{}, err
+		return risk.State{}, nil, err
 	}
 	st := risk.State{Now: now, SessionRunning: e.session.Status == StatusRunning && now.Before(e.session.EndsAt),
 		Halted: day.Halted, HaltReason: day.HaltReason, MarketOpen: open, Cash: v.Cash,
 		OpenPositions: len(v.Positions), TradesToday: trades, DayPnL: v.Equity - day.StartEquity}
+	var buys []OpenBuy
 	taken := map[string]bool{} // symbols held or being bought
 	for _, p := range v.Positions {
 		taken[p.Symbol] = true
@@ -704,11 +735,13 @@ func (e *Engine) riskState(ctx context.Context, symbol string) (risk.State, erro
 					px = e.b.EstimateBuy(q)
 				}
 			}
-			st.ReservedCash += money.ValueUp(px, o.Remaining())
-			st.Exposure += money.ValueUp(px, o.Remaining())
+			cost := money.ValueUp(px, o.Remaining())
+			st.ReservedCash += cost
+			st.Exposure += cost
+			buys = append(buys, OpenBuy{Symbol: o.Symbol, Cost: cost, SubmittedAt: o.CreatedAt})
 		}
 	}
-	return st, nil
+	return st, buys, nil
 }
 
 // exit submits a market sell for the whole position unless a sell is

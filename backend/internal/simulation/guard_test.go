@@ -101,6 +101,12 @@ func TestPendingBuysCountTowardsLimits(t *testing.T) {
 			}
 		})
 		mustStart(t, ev)
+		ev.e.SetGuard(func(_ context.Context, r simulation.GuardRequest) []risk.Check {
+			if len(r.OpenBuys) != len(pending) || r.OpenBuys[0].Cost != 10000 {
+				t.Errorf("the guard must see the pending buys: %+v", r.OpenBuys)
+			}
+			return nil
+		})
 		ev.m.quote("AAPL", 99.98, 100.00)
 		return ev.e.HandleSignal(ctx, signal("u1", "AAPL", strategy.ActionEnterLong, ev.m.Now(), 99, 103), true, "ok")
 	}

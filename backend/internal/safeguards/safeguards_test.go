@@ -443,3 +443,38 @@ func TestLiveBlockersIncludeInfoStandIns(t *testing.T) {
 		t.Fatalf("simulator stand-in for the broker account must block in live mode: %v", b)
 	}
 }
+
+// Money other buys already use cannot pay for a new one.
+func TestPendingBuysUseSettledCashAndBuyingPower(t *testing.T) {
+	ctx := context.Background()
+	r := &fakeRemote{acct: alpacapaper.Account{Status: "ACTIVE", Cash: 40000, BuyingPower: 40000, NonMarginableBuyingPower: 40000, Multiplier: 1}}
+	f := newFixture(t, r)
+	req := goodReq() // $200.12
+	if bad := failed(f.m.Guard(ctx, req)); len(bad) != 0 {
+		t.Fatalf("alone: %v", bad)
+	}
+	// Placed after the snapshot: the broker's figures do not show it.
+	req.OpenBuys = []simulation.OpenBuy{{Symbol: "MSFT", Cost: 25000, SubmittedAt: now.Add(time.Second)}}
+	if bad := failed(f.m.Guard(ctx, req)); len(bad) != 2 {
+		t.Errorf("new pending buy: %v", bad)
+	}
+	// Placed before it: already out of buying power, but not out of cash.
+	req.OpenBuys[0].SubmittedAt = now.Add(-time.Minute)
+	if bad := failed(f.m.Guard(ctx, req)); len(bad) != 1 || bad[0] != "settled_funds" {
+		t.Errorf("old pending buy: %v", bad)
+	}
+	req.OpenBuys[0].Cost = 0
+	if bad := failed(f.m.Guard(ctx, req)); len(bad) != 1 || bad[0] != "buying_power" {
+		t.Errorf("unpriced pending buy: %v", bad)
+	}
+	// Filled since the snapshot.
+	req.OpenBuys = nil
+	f.fills = []broker.Fill{{Side: broker.Buy, Qty: money.WholeShares(2), Price: 12500, FilledAt: now.Add(time.Second)}}
+	if bad := failed(f.m.Guard(ctx, req)); len(bad) != 2 {
+		t.Errorf("filled buy: %v", bad)
+	}
+	f.fills[0].FilledAt = now.Add(-time.Minute) // already in the snapshot
+	if bad := failed(f.m.Guard(ctx, req)); len(bad) != 0 {
+		t.Errorf("older fill: %v", bad)
+	}
+}

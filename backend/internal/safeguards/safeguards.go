@@ -606,8 +606,8 @@ func snapshotFromRemote(a alpacapaper.Account, now time.Time) AccountSnapshot {
 func (m *Manager) refreshAccount(ctx context.Context) (*AccountSnapshot, error) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
+	now := m.d.Now() // before the call: a buy during it may not be included
 	a, err := m.d.Remote.Account(ctx)
-	now := m.d.Now()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err != nil {
@@ -687,6 +687,38 @@ func (m *Manager) Account(ctx context.Context, accountID string) (AccountSnapsho
 	return s, nil
 }
 
+// committed is money other buys take that the account snapshot does not show.
+// Cash falls only when a buy fills, so forCash is every working buy plus the
+// buys filled since the snapshot. The broker takes working buys out of buying
+// power itself, so forPower leaves out the ones placed before the snapshot.
+func (m *Manager) committed(ctx context.Context, r simulation.GuardRequest, acct AccountSnapshot) (forCash, forPower money.Cents, err error) {
+	remote := m.d.Remote != nil
+	for _, o := range r.OpenBuys {
+		if o.Cost <= 0 {
+			return 0, 0, fmt.Errorf("no price for the pending %s buy", o.Symbol)
+		}
+		forCash += o.Cost
+		if !remote || !o.SubmittedAt.Before(acct.FetchedAt) {
+			forPower += o.Cost
+		}
+	}
+	if !remote || m.d.Fills == nil || r.AccountID == "" {
+		return forCash, forPower, nil // the simulator's cash is always current
+	}
+	fills, err := m.d.Fills(ctx, r.AccountID)
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, f := range fills {
+		if f.Side == broker.Buy && !f.FilledAt.Before(acct.FetchedAt) {
+			cost := money.ValueUp(f.Price, f.Qty) + f.Fee
+			forCash += cost
+			forPower += cost
+		}
+	}
+	return forCash, forPower, nil
+}
+
 // Guard is the engine's pre-trade safeguard hook (simulation.EntryGuard).
 // Every failure is blocking; an error reading state fails closed.
 func (m *Manager) Guard(ctx context.Context, r simulation.GuardRequest) []risk.Check {
@@ -726,10 +758,15 @@ func (m *Manager) Guard(ctx context.Context, r simulation.GuardRequest) []risk.C
 	if acct.Type == "cash" && acct.NonMarginableBuyingPower > 0 {
 		bp = money.Min(bp, acct.NonMarginableBuyingPower)
 	}
-	add("buying_power", r.EstCost <= bp, "order %s, broker buying power %s (%s account)", r.EstCost, bp, acct.Type)
+	open, recent, err := m.committed(ctx, r, acct)
+	if err != nil {
+		add("buying_power", false, "pending buys unknown (fail closed): %v", err)
+		return out
+	}
+	add("buying_power", r.EstCost+recent <= bp, "order %s plus %s of buys not yet in it, broker buying power %s (%s account)", r.EstCost, recent, bp, acct.Type)
 	if cfg.EnforceSettlement && acct.Type == "cash" {
-		add("settled_funds", r.EstCost <= acct.SettledCash, "order %s, settled cash %s (%s of today's sale proceeds settle T+1; no free-riding)",
-			r.EstCost, acct.SettledCash, acct.UnsettledProceeds)
+		add("settled_funds", r.EstCost+open <= acct.SettledCash, "order %s plus %s of other buys, settled cash %s (%s of today's sale proceeds settle T+1; no free-riding)",
+			r.EstCost, open, acct.SettledCash, acct.UnsettledProceeds)
 	}
 	dt := "no pattern-day-trader limit reported by the broker"
 	if acct.DayTrade.Reported && acct.DayTrade.Count != nil {

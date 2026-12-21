@@ -240,3 +240,23 @@ func TestProtectionSettingsApply(t *testing.T) {
 		t.Fatalf("bad values accepted: %d %v", code, body)
 	}
 }
+
+// A restart keeps the time the rising stop was switched on.
+func TestRisingStopSwitchTimeSurvivesRestart(t *testing.T) {
+	env := map[string]string{"DATABASE_PATH": filepath.Join(t.TempDir(), "r.db")}
+	a := newTestApp(t, env)
+	if !a.engine.RisingSince().IsZero() {
+		t.Fatal("never switched on")
+	}
+	if code, body, _ := call(t, a, "PUT", "/api/v1/settings", "tok", `{"protection":{"rising_stop":true,"rising_stop_start_r":1,"rising_stop_distance_r":1,"max_correlation":0.8}}`); code != 200 {
+		t.Fatalf("put: %d %v", code, body)
+	}
+	since := a.engine.RisingSince()
+	if since.IsZero() {
+		t.Fatal("switch time not set")
+	}
+	b := newTestApp(t, env)
+	if !b.engine.Limits().RisingStop || !b.engine.RisingSince().Equal(since) {
+		t.Fatalf("after restart: %v, want %v", b.engine.RisingSince(), since)
+	}
+}
