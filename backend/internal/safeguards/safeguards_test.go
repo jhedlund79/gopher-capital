@@ -478,3 +478,28 @@ func TestPendingBuysUseSettledCashAndBuyingPower(t *testing.T) {
 		t.Errorf("older fill: %v", bad)
 	}
 }
+
+// A buy booked after the account was read is not counted twice: the account
+// is read again first.
+func TestBuyBookedAfterTheAccountWasRead(t *testing.T) {
+	ctx := context.Background()
+	r := &fakeRemote{acct: alpacapaper.Account{Status: "ACTIVE", Cash: 25000, BuyingPower: 25000, NonMarginableBuyingPower: 25000, Multiplier: 1}}
+	f := newFixture(t, r)
+	clock := now
+	f.m.d.Now = func() time.Time { return clock }
+	if bad := failed(f.m.Guard(ctx, goodReq())); len(bad) != 0 {
+		t.Fatalf("before: %v", bad)
+	}
+	// Alpaca filled it before the read above; the app books it now.
+	f.fills = []broker.Fill{{Side: broker.Buy, Qty: money.WholeShares(2), Price: 12500, FilledAt: now.Add(25 * time.Second)}}
+	clock = now.Add(30 * time.Second)
+	if bad := failed(f.m.Guard(ctx, goodReq())); len(bad) != 0 {
+		t.Errorf("booked buy counted twice: %v", bad)
+	}
+	r.err = errors.New("boom")
+	f.fills[0].FilledAt = clock.Add(time.Second)
+	clock = clock.Add(5 * time.Second)
+	if bad := failed(f.m.Guard(ctx, goodReq())); len(bad) != 1 || bad[0] != "buying_power" {
+		t.Errorf("must fail closed: %v", bad)
+	}
+}

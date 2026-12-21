@@ -70,6 +70,15 @@ func (p Protection) Apply(base risk.Limits) risk.Limits {
 	return base
 }
 
+// orDefault fills in a section sent or saved without its numbers: both rules
+// off, with the default numbers for switching them on later.
+func (p Protection) orDefault() Protection {
+	if p == (Protection{}) {
+		return ProtectionFrom(risk.DefaultLimits())
+	}
+	return p
+}
+
 // validate checks every number, also those of a rule that is off, so
 // switching it on later cannot fail.
 func (p Protection) validate() error {
@@ -293,7 +302,7 @@ func decodeSection(v *Values, sec, raw string) error {
 		if err := d.Decode(&p); err != nil {
 			return err
 		}
-		v.Protection = p
+		v.Protection = p.orDefault()
 	default:
 		return fmt.Errorf("unknown section %q", sec)
 	}
@@ -373,7 +382,7 @@ func (m *Manager) Update(ctx context.Context, p Patch) (Values, []string, error)
 		next.Screener, changed = *p.Screener, append(changed, "screener")
 	}
 	if p.Protection != nil {
-		next.Protection, changed = *p.Protection, append(changed, "protection")
+		next.Protection, changed = p.Protection.orDefault(), append(changed, "protection")
 	}
 	if len(changed) == 0 {
 		m.mu.Unlock()

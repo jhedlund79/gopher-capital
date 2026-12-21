@@ -139,6 +139,13 @@ func TestProtectionSection(t *testing.T) {
 	if err != nil || len(warn) != 0 || m2.Get().Protection != p || !m2.Overridden()["protection"] {
 		t.Fatalf("reload: %+v %v %v", m2.Get().Protection, warn, err)
 	}
+	// Sent without numbers: both rules off, ready to be switched on.
+	if v, _, err := m2.Update(ctx, Patch{Protection: &Protection{}}); err != nil || v.Protection != d.Protection {
+		t.Errorf("no numbers: %+v %v", v.Protection, err)
+	}
+	if _, _, err := m2.Update(ctx, Patch{Protection: &p}); err != nil {
+		t.Fatal(err)
+	}
 	for name, bad := range map[string]func(*Protection){
 		"start":       func(p *Protection) { p.RisingStopStartR = -1 },
 		"distance":    func(p *Protection) { p.RisingStopDistanceR = 0 },

@@ -687,6 +687,42 @@ func (m *Manager) Account(ctx context.Context, accountID string) (AccountSnapsho
 	return s, nil
 }
 
+// accountForEntry is Account, read again when a buy was booked since the last
+// read: the broker may have filled it before that read, and then the snapshot
+// shows it already and committed would count it twice.
+func (m *Manager) accountForEntry(ctx context.Context, r simulation.GuardRequest) (AccountSnapshot, error) {
+	acct, err := m.Account(ctx, r.AccountID)
+	if err != nil || m.d.Remote == nil {
+		return acct, err
+	}
+	filled, err := m.boughtSince(ctx, r.AccountID, acct.FetchedAt)
+	if err != nil || filled == 0 {
+		return acct, err
+	}
+	if _, err := m.refreshAccount(ctx); err != nil {
+		return AccountSnapshot{}, fmt.Errorf("broker account: %w", err)
+	}
+	return m.Account(ctx, r.AccountID)
+}
+
+// boughtSince is the cost of the buys booked at or after since.
+func (m *Manager) boughtSince(ctx context.Context, accountID string, since time.Time) (money.Cents, error) {
+	if m.d.Fills == nil || accountID == "" {
+		return 0, nil
+	}
+	fills, err := m.d.Fills(ctx, accountID)
+	if err != nil {
+		return 0, err
+	}
+	var sum money.Cents
+	for _, f := range fills {
+		if f.Side == broker.Buy && !f.FilledAt.Before(since) {
+			sum += money.ValueUp(f.Price, f.Qty) + f.Fee
+		}
+	}
+	return sum, nil
+}
+
 // committed is money other buys take that the account snapshot does not show.
 // Cash falls only when a buy fills, so forCash is every working buy plus the
 // buys filled since the snapshot. The broker takes working buys out of buying
@@ -702,21 +738,11 @@ func (m *Manager) committed(ctx context.Context, r simulation.GuardRequest, acct
 			forPower += o.Cost
 		}
 	}
-	if !remote || m.d.Fills == nil || r.AccountID == "" {
+	if !remote {
 		return forCash, forPower, nil // the simulator's cash is always current
 	}
-	fills, err := m.d.Fills(ctx, r.AccountID)
-	if err != nil {
-		return 0, 0, err
-	}
-	for _, f := range fills {
-		if f.Side == broker.Buy && !f.FilledAt.Before(acct.FetchedAt) {
-			cost := money.ValueUp(f.Price, f.Qty) + f.Fee
-			forCash += cost
-			forPower += cost
-		}
-	}
-	return forCash, forPower, nil
+	filled, err := m.boughtSince(ctx, r.AccountID, acct.FetchedAt)
+	return forCash + filled, forPower + filled, err
 }
 
 // Guard is the engine's pre-trade safeguard hook (simulation.EntryGuard).
@@ -748,7 +774,7 @@ func (m *Manager) Guard(ctx context.Context, r simulation.GuardRequest) []risk.C
 	} else {
 		add("price_collar", false, "no quote midpoint to collar against")
 	}
-	acct, err := m.Account(ctx, r.AccountID)
+	acct, err := m.accountForEntry(ctx, r)
 	if err != nil {
 		add("buying_power", false, "broker account unavailable (fail closed): %v", err)
 		return out
