@@ -71,6 +71,7 @@ type Service struct {
 	baseline  Baseline
 	timeframe market.Timeframe
 	now       func() time.Time
+	dataCost  money.Cents // monthly market-data subscription (profit check)
 }
 
 // New builds a Service.

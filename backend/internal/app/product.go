@@ -108,6 +108,7 @@ func (d reportsData) StoredBars(ctx context.Context, sym string, tf market.Timef
 func (a *App) buildReports() {
 	data := reportsData{InsightsStore: a.db.Insights(), sim: a.db.Simulation(), strats: a.db.Strategies(), ai: a.db.AI(), market: a.market}
 	a.reports = reports.New(data, a.engine, a.baseline, market.Timeframe(a.cfg.MarketTimeframe))
+	a.reports.SetMonthlyDataCost(money.Nearest(a.cfg.MarketDataMonthlyCost))
 }
 
 // baseline backtests the strategy without AI over the session's dates.

@@ -615,6 +615,30 @@ export interface PerfStats {
   generated_at: string
 }
 
+export interface ProfitCheckItem {
+  id: string
+  title: string
+  status: 'met' | 'not_met' | 'info'
+  detail: string
+}
+
+export interface ProfitCheck {
+  session_id?: string
+  interim: boolean
+  passed: boolean
+  summary: string
+  days: number
+  trades: number
+  starting_capital_cents: number
+  net_pnl_cents: number
+  data_cost_cents: number
+  net_after_costs_cents: number
+  benchmark: string
+  benchmark_pnl_cents?: number
+  break_even_monthly_pct: number
+  items: ProfitCheckItem[]
+}
+
 export interface PerformanceView {
   session: SimSession
   stats: PerfStats

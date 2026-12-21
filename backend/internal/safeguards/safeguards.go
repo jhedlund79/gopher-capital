@@ -169,8 +169,11 @@ type Deps struct {
 	AlertsToPhone func() bool
 	// CompletedSessionDays is the longest completed session in days (0 = none).
 	CompletedSessionDays func(ctx context.Context) int
-	Static               Static
-	Now                  func() time.Time
+	// ProfitCheck reports whether the latest finished run made money after
+	// all costs and beat holding SPY (D-061). nil or an error = not met.
+	ProfitCheck func(ctx context.Context) (bool, string, error)
+	Static      Static
+	Now         func() time.Time
 	// Loss feeds the account-level loss and order-rate limits (limits.go).
 	Loss LossDeps
 	// OnTrip is called at once when the kill switch is engaged or

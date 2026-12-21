@@ -269,3 +269,9 @@ A code review of PR 2 (Jason asked for one) found seven issues; all fixed:
 ## D-060 Daily bug check during the paper run — 2026-12-21
 - Jason: "Monitor daily for bugs and fix automatically after close". A weekday scheduled task on his Mac checks the run after the close, fixes bugs and installs with `make upgrade`. Bug fixes only: no changes to risk limits, strategy settings, live trading or data, and no pull requests.
 - Signal statuses are mapped to the existing CHECK values rather than widening the constraint (which would rebuild the signals table mid-run): submitted = accepted, refused = rejected, nothing to act on = expired.
+
+## D-061 Profit check before real money — 2026-12-21 (Jason: build the five suggested features)
+- The readiness checklist asked only for a completed 30-day run, not a profitable one. New required item `profit_check`: the **most recently finished** run of 30+ days (never the best one, so a later losing run counts) must have 30+ closed trades, a profit after spread, slippage, fees **and** market data, and beat holding SPY over the same days. No stored SPY prices, an error or no run = not met.
+- `MARKET_DATA_MONTHLY_COST` (default 99) is Alpaca's paid SIP plan, which real money already requires (D-049). It is charged even while paper trading on the free feed, because the question is whether the strategy would pay for itself. On $1,000 that is 9.9% a month.
+- Information only, never blocking: the chance the average trade is luck, the result without the best trade, and whether strategy settings changed during the run.
+- `internal/reports/profit.go`, `GET /api/v1/performance/profit-check`, card on the Performance page. It arms nothing and changes no trading.

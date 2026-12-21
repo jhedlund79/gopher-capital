@@ -67,6 +67,16 @@ func (m *Manager) Readiness(ctx context.Context) (Readiness, error) {
 	add("track_record", "A completed 30-day forward session", days >= 30,
 		map[bool]string{true: fmt.Sprintf("Longest completed session: %d days.", days), false: "No 30-day session has completed yet (Phase 8)."}[days >= 30])
 
+	profitable, why := false, "The profit check is not available."
+	if m.d.ProfitCheck != nil {
+		ok, d, err := m.d.ProfitCheck(ctx)
+		if err != nil {
+			ok, d = false, "The profit check failed: "+err.Error()
+		}
+		profitable, why = ok, d
+	}
+	add("profit_check", "The latest finished run made money after all costs and beat holding SPY", profitable, why)
+
 	tested := ""
 	if kv, err := m.d.Store.Settings(ctx); err == nil {
 		tested = kv[KeyKillTested]

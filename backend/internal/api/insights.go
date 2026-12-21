@@ -62,6 +62,7 @@ func (s *server) registerInsights(mux *http.ServeMux) {
 	}
 	if o.Reports != nil {
 		mux.HandleFunc("GET /api/v1/performance", s.performance)
+		mux.HandleFunc("GET /api/v1/performance/profit-check", s.profitCheck)
 		mux.HandleFunc("GET /api/v1/trades/{id}/journal", s.journal)
 		mux.HandleFunc("GET /api/v1/reports/daily", s.dailyReports)
 		mux.HandleFunc("GET /api/v1/reports/final", s.finalReport)
@@ -130,6 +131,15 @@ func (s *server) performance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"session": sess, "stats": st})
+}
+
+func (s *server) profitCheck(w http.ResponseWriter, r *http.Request) {
+	c, err := s.o.Insights.Reports.ProfitCheck(r.Context())
+	if err != nil {
+		s.reportErr(w, "profit check", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, c)
 }
 
 var activityCategories = map[string]bool{"system": true, "security": true, "simulation": true, "settings": true, "market": true,

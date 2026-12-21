@@ -2143,6 +2143,33 @@ paths:
                 source: { type: string, enum: [api, cli] }
       responses:
         "200": { description: Disarmed, content: { application/json: { schema: { $ref: "#/components/schemas/LiveState" } } } }
+  /performance/profit-check:
+    get:
+      summary: Whether the latest finished run of 30+ days made money after all costs (including market data) and beat holding SPY (D-061). Required by the readiness checklist
+      operationId: getProfitCheck
+      responses:
+        "200":
+          description: Profit check (interim while no run has finished)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session_id: { type: string }
+                  interim: { type: boolean }
+                  passed: { type: boolean }
+                  summary: { type: string }
+                  days: { type: integer }
+                  trades: { type: integer }
+                  starting_capital_cents: { type: integer }
+                  net_pnl_cents: { type: integer }
+                  data_cost_cents: { type: integer }
+                  net_after_costs_cents: { type: integer }
+                  benchmark: { type: string }
+                  benchmark_pnl_cents: { type: integer, description: Missing when stored prices do not cover the run }
+                  break_even_monthly_pct: { type: number }
+                  items: { type: array, items: { type: object, properties: { id: { type: string }, title: { type: string }, status: { type: string, enum: [met, not_met, info] }, detail: { type: string } } } }
+        "404": { description: No session yet, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /longterm:
     get:
       summary: Long-term picks (research only, D-058) - config, job status, latest ranking (top N, holdings such as AXP, full list) and latest backtest vs SPY
