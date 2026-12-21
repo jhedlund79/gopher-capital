@@ -81,6 +81,14 @@ make uninstall-agents # stops and removes the agents (logs are kept)
 - The dashboard can be installed as an app from the browser (Chrome: install icon in the address bar; Safari: File → Add to Dock).
   Its service worker caches only the app shell, never API data; with the server down it shows "Server unreachable".
 
+### Running unattended
+
+See [docs/runbook.md](docs/runbook.md) for the full operator guide. In short: `make mac-setup APPLY=1` (no sleep, restart after
+power loss), set `HEARTBEAT_URL` (outside dead-man check) and `REMOTE_KILL_TOPIC`/`REMOTE_KILL_SECRET` (kill switch from your phone),
+upgrade with `make upgrade` (backup, tests, restart, health wait) and undo with `make rollback`. Settings → Unattended operation shows
+the heartbeat, phone kill switch, self-checks and paper-vs-sim fill calibration; Settings → Safeguards shows the account loss limits,
+order-rate breaker and broker-held stops. `CONTINUOUS=1 make sim-start` (or the dashboard switch) starts a session with no planned end.
+
 ### First-run setup
 
 The dashboard opens a setup checklist while anything is missing (API token, Alpaca paper keys, market data reachable,
