@@ -58,7 +58,7 @@ func run(ctx context.Context, w io.Writer, envFile, dbPath string) error {
 		}
 		defer db.Close()
 		o.Intraday = func(ctx context.Context) (*daily.Intraday, error) {
-			return app.LongestIntraday(ctx, db.Backtests(), monthly)
+			return app.LongestIntraday(ctx, db.Backtests(), cfg.MarketSymbols, monthly)
 		}
 	}
 	s := daily.New(ctx, o)
@@ -95,8 +95,8 @@ func print(w io.Writer, b *daily.Backtest) {
 		}
 	}
 	if in := b.Intraday; in != nil {
-		fmt.Fprintf(w, "\nCurrent strategy (%s), saved backtest %s..%s, %d sessions, %d trades: %+.1f%%, after %s of real-time data %+.1f%%\n",
-			in.StrategyID, in.From, in.To, in.Sessions, in.Trades, in.Return*100, in.DataCost, in.ReturnAfterData*100)
+		fmt.Fprintf(w, "\nCurrent strategy, saved backtest %s..%s, %d sessions, %d trades: %+.1f%%, after %s of real-time data %+.1f%%\n",
+			in.From, in.To, in.Sessions, in.Trades, in.Return*100, in.DataCost, in.ReturnAfterData*100)
 		if in.Note != "" {
 			fmt.Fprintln(w, in.Note)
 		} else {

@@ -1,10 +1,15 @@
 package reports
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/simulation"
 )
 
 func TestHoldingsMonth(t *testing.T) {
@@ -36,5 +41,57 @@ func TestComposeFitsAnAlert(t *testing.T) {
 	empty := Monthly{Month: "2026-12"}
 	if empty.Compose() {
 		t.Fatal("composed an empty report")
+	}
+}
+
+// monthData serves one snapshot a day.
+type monthData struct {
+	profitData
+	snaps map[string][]simulation.Snapshot
+}
+
+func (d monthData) Snapshots(_ context.Context, id string, _ time.Time, _ int) ([]simulation.Snapshot, error) {
+	return d.snaps[id], nil
+}
+
+func TestMonthTradingCountsOnlyTheMonth(t *testing.T) {
+	at := func(m time.Month, d int) time.Time { return time.Date(2026, m, d, 15, 0, 0, 0, market.Exchange) }
+	bar := func(m time.Month, d int, px float64) market.Bar {
+		return market.Bar{Symbol: "SPY", Start: at(m, d), Open: px, Close: px}
+	}
+	ended := at(3, 13)
+	d := monthData{
+		profitData: profitData{
+			sessions: []simulation.Session{
+				{ID: "old", Feed: "iex", StartedAt: at(1, 5), EndedAt: &ended, Status: simulation.StatusCompleted},
+				{ID: "new", Feed: "iex", StartedAt: at(4, 1), Status: simulation.StatusRunning},
+			},
+			trades: map[string][]broker.Trade{"old": {
+				{NetPnL: 500, OpenedAt: at(2, 27), ClosedAt: at(2, 27)}, {NetPnL: 700, OpenedAt: at(3, 3), ClosedAt: at(3, 3)}, {NetPnL: -200, OpenedAt: at(3, 12), ClosedAt: at(3, 12)},
+			}},
+			bars: []market.Bar{bar(3, 2, 100), bar(3, 12, 102)},
+		},
+		snaps: map[string][]simulation.Snapshot{"old": {
+			{TakenAt: at(2, 27), Equity: 100_500}, {TakenAt: at(3, 3), Equity: 101_200}, {TakenAt: at(3, 12), Equity: 101_000},
+		}},
+	}
+	s := New(d, nil, nil, "5Min")
+	s.now = func() time.Time { return at(4, 1) }
+	s.dataCost = 9_900
+	m, err := s.MonthTrading(context.Background(), "2026-03")
+	if err != nil || m == nil {
+		t.Fatal(m, err)
+	}
+	if m.SessionID != "old" || m.StartEquity != 100_500 || m.EndEquity != 101_000 || m.PnL != 500 || m.Trades != 2 || m.Wins != 1 {
+		t.Fatalf("%+v", m)
+	}
+	if m.DataCost < 4_000 || m.DataCost > 4_200 { // 12.6 days, not the whole month
+		t.Fatalf("data cost %s", m.DataCost)
+	}
+	if m.Benchmark == nil || signedPct(*m.Benchmark) != "+2.0%" {
+		t.Fatalf("benchmark %v", m.Benchmark)
+	}
+	if m, err := s.MonthTrading(context.Background(), "2025-12"); m != nil || err != nil {
+		t.Fatalf("a month before any run: %+v %v", m, err)
 	}
 }

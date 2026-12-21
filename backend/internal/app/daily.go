@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"math"
 	"time"
 
@@ -18,7 +19,7 @@ func (a *App) buildDaily(ctx context.Context) {
 	monthly := money.Nearest(a.cfg.MarketDataMonthlyCost)
 	o := daily.Options{Base: a.btCtx, Store: a.db.Daily(), MonthlyData: monthly, Logger: a.log.With("component", "daily"),
 		Intraday: func(ctx context.Context) (*daily.Intraday, error) {
-			return LongestIntraday(ctx, a.db.Backtests(), monthly)
+			return LongestIntraday(ctx, a.db.Backtests(), a.settings.Symbols(), monthly)
 		}}
 	if a.cfg.AlpacaConfigured() {
 		o.Data, o.Calendar = a.market, a.market.Calendar
@@ -27,19 +28,22 @@ func (a *App) buildDaily(ctx context.Context) {
 }
 
 // LongestIntraday picks the saved backtest of the current strategies that
-// covers the most trading days (the newest of equals), or nil.
-func LongestIntraday(ctx context.Context, st *storage.BacktestStore, monthly money.Cents) (*daily.Intraday, error) {
+// covers the most trading days (the newest of equals), or nil. Only runs on
+// exactly the configured symbols and settings count: one on a single stock says nothing
+// about the strategy as it trades.
+func LongestIntraday(ctx context.Context, st *storage.BacktestStore, symbols []string, monthly money.Cents) (*daily.Intraday, error) {
 	list, err := st.List(ctx, 500) // newest first
 	if err != nil {
 		return nil, err
 	}
+	want := symbolSet(symbols)
 	var best *backtest.Summary
 	for _, raw := range list {
 		var x backtest.Summary
 		if err := json.Unmarshal(raw, &x); err != nil {
 			return nil, err
 		}
-		if x.Metrics.StartingCapital > 0 && (best == nil || x.Metrics.Sessions > best.Metrics.Sessions) {
+		if x.Profile == "" && x.Metrics.StartingCapital > 0 && maps.Equal(symbolSet(x.Symbols), want) && (best == nil || x.Metrics.Sessions > best.Metrics.Sessions) {
 			best = &x
 		}
 	}
@@ -61,6 +65,14 @@ func LongestIntraday(ctx context.Context, st *storage.BacktestStore, monthly mon
 		Capital: m.StartingCapital, NetPnL: m.NetPnL, DataCost: cost,
 		Return:          float64(m.NetPnL) / float64(m.StartingCapital),
 		ReturnAfterData: float64(m.NetPnL-cost) / float64(m.StartingCapital)}, nil
+}
+
+func symbolSet(symbols []string) map[string]bool {
+	m := make(map[string]bool, len(symbols))
+	for _, s := range symbols {
+		m[s] = true
+	}
+	return m
 }
 
 // dailyLoop keeps the daily strategy's paper run up to date, outside trading

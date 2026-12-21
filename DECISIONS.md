@@ -314,3 +314,19 @@ Applies to every backtest, including those of the autopilot and the strategy lab
 - **Eighth review round (long-term paper portfolio).** A holding with no close for 5 trading days shows "No price" and keeps its last close. A ranking is not made while the newest closes are still coming in; it is tried again later, so the portfolio is not sold to cash by mistake. An empty ranking with complete prices (every stock falls short) still means cash.
 - **Ninth review round (long-term paper portfolio).** A day is valued and traded only once every holding, pick and the benchmark has its close. When one is late, that day waits and is tried again every 10 minutes; a halted or delisted stock holds it back only until the next trading day has a close. This also stops a holding being left out of the monthly ranking because its price was late.
 - **Tenth review round.** The rising stop follows live quotes and bars from after the entry only, never the fallback price used while a quote is stale. With a real broker (paper or live), its latest fills are booked before the cash checks of a new entry. The long-term portfolio also notices a missing benchmark close, by comparing with the trading calendar.
+
+## D-067 Daily strategies on free data — 2026-12-21
+- **Why:** real-time data for the current strategy costs $99 a month. Alpaca's free plan serves full (SIP) history once it is 15 minutes old, so a strategy that decides on daily closes needs no paid feed.
+- Three published rules, their numbers fixed before the first run, on funds only (no survivorship bias): `rotation` (3 strongest of 10 funds, main rule), `trend` (SPY above its 200-day average), `dip` (RSI2 dips). Decide at the close, trade at the next open, 10 bps each way. All results are shown, losing ones too. Code: `internal/daily`, page `#/daily`, `make daily-backtest`.
+- The backtest and the paper run use the same ledger code. The paper run has its own books, no broker, and never touches the 30-day session. Jason starts it with a button.
+- **Result on real data (Jason's Mac, 2026-12-21; 2017-01-04 to 2026-12-18, per year / worst drop):** SPY 14.2% / 33.8%; trend 9.0% / 20.4%; rotation 8.2% / 20.7%; dip 1.2% / 16.5%. None beat SPY. The current intraday strategy on its 11 symbols, 2026-01-05 to 2026-12-18: -24.87%, 507 trades, 22% won, before any data cost; estimated trading costs are about as large as the loss. So there is no evidence yet that would justify paying for the feed.
+- The comparison with the current strategy uses the longest saved backtest on exactly the configured symbols without a preset. (The first version took any run and picked one on a single stock.)
+
+## D-068 Monthly report — 2026-12-21
+- Sent once through the existing alert channels on the first morning of the next month, after 10:00 New York time: trading run (also after data cost), long-term portfolio and daily paper run, each next to SPY. Waits up to 4 days for late portfolio values; retried when ntfy fails. Alert event `monthly_report`, list and "Send this month so far" under Reports → Monthly.
+- Company stock data is left out on purpose: ntfy.sh is a public push service.
+
+## D-069 Company stock (RSU) tracker — 2026-12-21
+- Vests, shares withheld, basis at the vest price, sales, holding periods, share of savings. Jason enters the data or imports a file he downloaded from Morgan Stanley at Work (CSV or XLSX; PDF is refused with a message). No login is asked for or stored, and nothing connects to his employer or brokerage. The only thing fetched is the stock's daily closing price from Alpaca.
+- Import shows a plan first and saves only on confirmation. Importing again adds no duplicates, and grant names typed by hand stay. Columns are matched by name; the exact layout of Jason's own files is **not verified** yet.
+- The amounts never go to the audit log, alerts or the AI. Long-term starts the day after one full year from the vest. Wash sales are not checked. Estimates, not tax advice.
