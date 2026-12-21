@@ -65,8 +65,9 @@ components:
         time: { type: string, format: date-time }
         database: { type: string, enum: [ok, error] }
         schema_version: { type: integer }
-        trading_mode: { type: string, enum: [simulation, paper], description: "paper only when TRADING_MODE=paper AND PAPER_BROKER_ENABLED=true (Alpaca paper account, virtual money)" }
+        trading_mode: { type: string, enum: [simulation, paper, live], description: "paper only when TRADING_MODE=paper AND PAPER_BROKER_ENABLED=true (Alpaca paper account, virtual money); live only when TRADING_MODE=live AND LIVE_TRADING_ENABLED=true (D-057)" }
         live_trading_enabled: { type: boolean }
+        live_dry_run: { type: boolean, description: "Live mode with LIVE_DRY_RUN=true: orders are logged, never sent (D-057)" }
     SetupStep:
       type: object
       description: One first-run check. Booleans and short messages only; never key or token values.

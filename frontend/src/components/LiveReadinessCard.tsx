@@ -15,8 +15,8 @@ function ItemIcon({ status }: { status: ReadinessItem['status'] }) {
   return <CircleDashed className="text-muted-foreground mt-0.5 size-4 shrink-0" aria-label="not met" />
 }
 
-/** Settings: what would be required before live trading could ever be
- * authorized. Informational only; live trading stays locked. */
+/** Settings: what must be met before Jason can arm live trading (D-057).
+ * Meeting every item arms nothing by itself. */
 export function LiveReadinessCard({ tradingMode, liveEnabled }: { tradingMode: string; liveEnabled: boolean }) {
   const [r, setR] = useState<Readiness | null>(null)
   const [error, setError] = useState('')
@@ -31,11 +31,11 @@ export function LiveReadinessCard({ tradingMode, liveEnabled }: { tradingMode: s
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><Lock className="size-4" /> Live trading readiness</CardTitle>
         <CardDescription>
-          Mode <span className="font-mono">{tradingMode}</span>. Live trading is {liveEnabled ? 'ENABLED' : 'locked'} and cannot be turned on from the dashboard,
-          by the AI, by a settings change or by a restart. This checklist only reports what a future, explicitly authorized live phase would need.
+          Mode <span className="font-mono">{tradingMode}</span>. Live trading is {liveEnabled ? 'enabled in .env' : 'off'}; it can only be switched on in .env,
+          never by the dashboard, the AI, the autopilot or a restart. Arming real-money entries needs every requirement below met.
         </CardDescription>
         <CardAction>
-          <Badge variant="outline" className="gap-1.5 font-mono text-[11px] tracking-wider"><Lock className="size-3" /> LIVE LOCKED</Badge>
+          <Badge variant="outline" className="gap-1.5 font-mono text-[11px] tracking-wider"><Lock className="size-3" /> {r?.live_trading_allowed ? 'CAN ARM' : 'LIVE LOCKED'}</Badge>
         </CardAction>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -52,7 +52,7 @@ export function LiveReadinessCard({ tradingMode, liveEnabled }: { tradingMode: s
                 <span className="font-medium tabular-nums">
                   {r.met} of {r.total} requirements met
                 </span>
-                <span className="text-muted-foreground text-xs">Informational</span>
+                <span className="text-muted-foreground text-xs">All needed to arm</span>
               </div>
               <Progress value={r.total ? (r.met / r.total) * 100 : 0} aria-label="requirements met" />
               <p className="text-muted-foreground text-xs">{r.summary}</p>

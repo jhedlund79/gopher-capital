@@ -48,7 +48,7 @@ export function useSafeguards(): [SafeguardsView | null, string, () => void, (v:
   return [view, error, reload, setView]
 }
 
-export const brokerLabel = (b: string) => (b === 'alpaca_paper' ? 'Alpaca paper' : 'Simulator')
+export const brokerLabel = (b: string) => (b === 'alpaca_live' ? 'Alpaca LIVE' : b === 'alpaca_paper' ? 'Alpaca paper' : 'Simulator')
 
 /** The global kill switch: engage (optionally flattening) or release. */
 export function KillSwitchPanel({ view, token, onChange }: { view: SafeguardsView; token: TokenState; onChange: () => void }) {

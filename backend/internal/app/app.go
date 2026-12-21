@@ -178,6 +178,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Version:            Version,
 		TradingMode:        cfg.EffectiveTradingMode(),
 		LiveTradingEnabled: cfg.LiveTradingEnabled,
+		LiveDryRun:         cfg.LiveBrokerActive() && cfg.LiveDryRun,
 		Market:             marketOpts,
 		AI:                 &api.AIOptions{Analyzer: a.analyzer, BaseURL: cfg.OllamaBaseURL},
 		Simulation:         &api.SimulationOptions{Engine: a.engine},

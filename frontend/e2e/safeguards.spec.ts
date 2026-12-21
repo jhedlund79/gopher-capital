@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import { mockApi } from './mockApi'
-import { readiness, safeguardsView } from './safeguardsMocks'
+import { liveDryRunView, readiness, safeguardsView } from './safeguardsMocks'
 
 // Safeguards UI: kill switch on Controls, Safeguards + live-readiness cards in
 // Settings, and the PAPER mode badge. SCREENS=dir also captures screenshots.
@@ -69,4 +69,18 @@ test('paper broker: PAPER badge, engaged kill switch and a reconciliation halt',
     await card.screenshot({ path: `${dir}/safeguards-paper-halted.png` })
     await page.locator('header').first().screenshot({ path: `${dir}/header-paper.png` })
   }
+})
+
+test('live dry run: badge, real-money card and logged orders', async ({ page }) => {
+  await page.route('**/api/v1/health', (r) =>
+    r.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'ok', version: 'test', time: '2026-12-21T15:00:00Z',
+      database: 'ok', schema_version: 17, trading_mode: 'live', live_trading_enabled: true, live_dry_run: true }) }))
+  await page.route('**/api/v1/live', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(liveDryRunView) }))
+  await page.goto('/#/settings')
+  await expect(page.getByTestId('mode-badge')).toContainText(/DRY/)
+  const card = page.getByTestId('live-trading')
+  await expect(card.getByTestId('live-status')).toHaveText('DRY RUN')
+  await expect(card.getByTestId('live-dry-run-orders')).toContainText('268.40')
+  await expect(card.getByTestId('live-arm')).toBeDisabled()
+  if (dir) await card.screenshot({ path: `${dir}/live-trading-card.png` })
 })

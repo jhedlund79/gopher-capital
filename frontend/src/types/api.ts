@@ -5,8 +5,9 @@ export interface Health {
   time: string
   database: 'ok' | 'error'
   schema_version: number
-  trading_mode: 'simulation'
+  trading_mode: 'simulation' | 'paper' | 'live'
   live_trading_enabled: boolean
+  live_dry_run?: boolean
 }
 
 export interface Session {
