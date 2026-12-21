@@ -44,3 +44,13 @@ The app cannot help while it is down. Use Alpaca directly:
 2. At startup the server copies the database to `BACKUP_DIR/premigrate-v<from>-to-v<to>-<time>.db` before applying any schema migration (the last 5 are kept). It refuses to start on a database written by a newer build, or one left half-migrated, and names the copy to restore.
 3. If the new version misbehaves: `make rollback` puts back `bin/server.prev`. If the upgrade changed the schema, the old binary refuses the newer database; restore the pre-migration copy with `make restore-db FILE=data/backups/premigrate-...db` (asks to confirm; keeps the current database aside).
 4. If the server crash-loops after an upgrade, launchd retries every 30 seconds and the heartbeat goes silent, so the outside check alerts you.
+
+## Backups off this Mac
+
+- Every nightly backup (after the close, in `BACKUP_DIR`) is also copied to `BACKUP_OFFSITE_DIR` when set, for example
+  `~/Library/Mobile Documents/com~apple~CloudDocs/MicroTrader` (iCloud Drive) or an external drive. The newest
+  `BACKUP_OFFSITE_KEEP` (30) copies are kept. The database holds no API keys (those stay in `.env`).
+- Each copy gets a restore drill: SQLite integrity check, schema version, and order/fill counts, opened read-only.
+  A failed copy or drill sends an alert, and Settings → Unattended operation shows the `backups` check.
+- `make backup-drill` runs a backup, the offsite copy and the drill now.
+- To restore: `make restore-db FILE=<path to the copy>` (it checks integrity, asks to confirm, and keeps the current database aside).

@@ -19,6 +19,7 @@ const checkLabels: Record<string, string> = {
   power_restart: 'Restart after power loss',
   slept: 'Recent sleep',
   fill_calibration: 'Fill calibration',
+  backups: 'Backups',
 }
 
 function Row({ ok, title, detail, critical }: { ok: boolean; title: string; detail: string; critical?: boolean }) {

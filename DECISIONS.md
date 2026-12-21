@@ -214,3 +214,8 @@ AI-designed strategies are declarative RuleSpec JSON over a fixed feature whitel
 ## D-050 Paper soak before any live broker — 2026-12-21
 - Jason chose "Paper soak first": run on Alpaca paper (TRADING_MODE=paper, PAPER_BROKER_ENABLED=true, BROKER_PROTECTIVE_STOPS=true) for a few weeks before deciding on the real-money broker (must-have 12). No live order code is written until he decides after the soak.
 - What to watch during the soak: reconciliation halts (none expected), cash drift, protective stop placements and fills, fill calibration reaching 30 fills, loss-limit and breaker trips, heartbeat gaps.
+
+## D-051 Offsite backups and restore drills — 2026-12-21
+- `BACKUP_OFFSITE_DIR` (empty = off; e.g. iCloud Drive or an external drive) receives a copy of every backup, written to a `.partial` name and renamed; newest `BACKUP_OFFSITE_KEEP` (30) kept. The database holds no keys.
+- Every backup is restore-drilled (opened read-only: integrity check, schema version equals the app's, session/order/fill counts). Result stored under settings key `backup.last_drill`; failures alert. `POST /api/v1/backups/drill`, `make backup-drill`, and a Settings button run it on demand.
+- The self-check adds a `backups` check: newest backup ≤ 4 days old, offsite configured, last drill OK.

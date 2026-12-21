@@ -186,7 +186,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			Alerts: a.alerts.Since, TestAlert: func(ctx context.Context) {
 				a.alerts.Send(ctx, "health", "Test alert", "Alerts are working. You will be notified about trades, halts and problems.")
 			},
-			Backup: a.Backup, Backups: func() ([]storage.BackupInfo, error) { return storage.ListBackups(a.cfg.BackupDir) },
+			Backup: a.Backup, BackupDrill: a.BackupDrill, Backups: func() ([]storage.BackupInfo, error) { return storage.ListBackups(a.cfg.BackupDir) },
 		},
 		Profiles:      &api.ProfilesOptions{Current: a.currentProfileValues, Bounds: a.settings.Bounds(), Apply: a.applyProfile},
 		MarketContext: a.mctx,

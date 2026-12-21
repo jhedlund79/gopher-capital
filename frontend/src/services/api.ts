@@ -247,6 +247,21 @@ export const getScreener = (signal?: AbortSignal) => getJSON<ScreenerView>('/scr
 
 export const runScreener = (token: string) => postJSON<{ result: ScreenerResult; screener: ScreenerView }>('/screener/run', token, {})
 
+export interface BackupDrill {
+  file: string
+  ok: boolean
+  integrity: string
+  schema_version: number
+  sessions: number
+  orders: number
+  fills: number
+  detail?: string
+  checked_at: string
+}
+
+/** Restore drill on the newest backup (offsite copy when configured). */
+export const runBackupDrill = (token: string) => postJSON<BackupDrill>('/backups/drill', token, {})
+
 export const runBackup = (token: string) => postJSON<{ backup: BackupInfo }>('/backups', token, {})
 
 // --- First-run setup ---

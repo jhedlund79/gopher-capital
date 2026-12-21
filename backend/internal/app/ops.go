@@ -175,6 +175,8 @@ func (a *App) selfCheck(ctx context.Context) {
 			Detail: fmt.Sprintf("the Mac was asleep for %s until %s", g.Duration.Round(time.Minute), g.Ended.Local().Format("Jan 2 15:04"))})
 	}
 
+	checks = append(checks, a.backupCheck(ctx, time.Now().UTC()))
+
 	// Fill calibration: real paper fills worse than the simulator assumes.
 	if r, err := a.calibrationReport(ctx, true); err == nil && r.Status != calibration.StatusInsufficient {
 		c := heartbeat.Check{Name: "fill_calibration", OK: r.Status == calibration.StatusOK,

@@ -103,6 +103,10 @@ type Config struct {
 	BackupDir string
 	// BackupKeep is how many nightly backups to keep.
 	BackupKeep int
+	// BackupOffsiteDir receives a copy of every backup on another disk or
+	// a synced folder (iCloud Drive, external drive); "" disables.
+	BackupOffsiteDir  string
+	BackupOffsiteKeep int
 
 	// ScreenerEnabled turns the daily pre-market screener on by default.
 	ScreenerEnabled bool
@@ -286,6 +290,8 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		AlertsNtfyTopic:           get("ALERTS_NTFY_TOPIC", ""),
 		BackupDir:                 get("BACKUP_DIR", "./data/backups"),
 		BackupKeep:                atoi("BACKUP_KEEP", "14"),
+		BackupOffsiteDir:          get("BACKUP_OFFSITE_DIR", ""),
+		BackupOffsiteKeep:         atoi("BACKUP_OFFSITE_KEEP", "30"),
 		ScreenerEnabled:           atob("SCREENER_ENABLED", "true"),
 		ScreenerMaxPicks:          atoi("SCREENER_MAX_PICKS", "10"),
 		FrontendDir:               get("FRONTEND_DIR", ""),
@@ -415,6 +421,9 @@ func (c Config) validate() []error {
 	}
 	if c.SimEODExitMinutes < 1 || c.SimEODExitMinutes > 120 {
 		errs = append(errs, errors.New("SIM_EOD_EXIT_MINUTES must be between 1 and 120"))
+	}
+	if c.BackupOffsiteKeep < 1 || c.BackupOffsiteKeep > 365 {
+		errs = append(errs, errors.New("BACKUP_OFFSITE_KEEP must be between 1 and 365"))
 	}
 	if c.BackupKeep < 1 || c.BackupKeep > 365 {
 		errs = append(errs, errors.New("BACKUP_KEEP must be between 1 and 365"))

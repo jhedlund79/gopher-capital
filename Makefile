@@ -1,7 +1,7 @@
 # Run from the repository root. `.env` and `./data/` live here.
 export GOTOOLCHAIN ?= auto
 
-.PHONY: help setup build build-backend run-backend run-frontend dev backtest env-sync test test-backend test-frontend lint fmt docker-up docker-down market-check ai-check sqlc sim-status sim-start sim-pause sim-resume sim-emergency-stop install-agents uninstall-agents agents-status kill-switch kill-switch-release kill-switch-status mac-setup upgrade rollback restore-db
+.PHONY: help setup build build-backend run-backend run-frontend dev backtest env-sync test test-backend test-frontend lint fmt docker-up docker-down market-check ai-check sqlc sim-status sim-start sim-pause sim-resume sim-emergency-stop install-agents uninstall-agents agents-status kill-switch kill-switch-release kill-switch-status mac-setup upgrade rollback restore-db backup-drill
 
 help:          ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -71,6 +71,9 @@ kill-switch-release: ## Release the kill switch (a paused session stays paused u
 
 kill-switch-status: ## Show the kill switch state
 	./scripts/killswitch.sh status
+
+backup-drill:  ## Back up now, copy offsite (BACKUP_OFFSITE_DIR) and restore-drill the copy (server must be running)
+	./scripts/backup-drill.sh
 
 backtest:      ## Replay history: FROM=YYYY-MM-DD TO=YYYY-MM-DD SYMBOLS=SPY,AAPL PROFILE=conservative STRATEGIES=momentum,orb FETCH=1 (downloads bars first) — all optional
 	cd backend && go build -o bin/backtest ./cmd/backtest

@@ -1991,6 +1991,30 @@ paths:
       operationId: getOps
       responses:
         "200": { description: Ops status, content: { application/json: { schema: { $ref: "#/components/schemas/OpsView" } } } }
+  /backups/drill:
+    post:
+      summary: Restore drill on the newest backup (offsite copy when BACKUP_OFFSITE_DIR is set); read-only
+      operationId: backupDrill
+      security: [{ bearerToken: [] }]
+      responses:
+        "200":
+          description: Drill result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  file: { type: string }
+                  ok: { type: boolean }
+                  integrity: { type: string }
+                  schema_version: { type: integer }
+                  sessions: { type: integer }
+                  orders: { type: integer }
+                  fills: { type: integer }
+                  detail: { type: string }
+                  checked_at: { type: string, format: date-time }
+        "401": { description: Missing or invalid token }
+        "409": { description: Backups disabled or none yet, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /broker/stops:
     get:
       summary: Protective stop orders held at Alpaca paper for the current account (D-044)

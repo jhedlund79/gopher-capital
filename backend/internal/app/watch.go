@@ -137,6 +137,7 @@ func (a *App) Backup(ctx context.Context) (storage.BackupInfo, error) {
 		return b, err
 	}
 	a.audit(ctx, "backup", map[string]any{"file": b.Name, "bytes": b.SizeBytes})
+	a.afterBackup(ctx, b)
 	return b, nil
 }
 

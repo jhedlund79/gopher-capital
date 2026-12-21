@@ -1,4 +1,4 @@
-import { BellRing, Database, Download, Loader2, Plus, RotateCcw, Save, X } from 'lucide-react'
+import { BellRing, Database, Download, Loader2, Plus, RotateCcw, Save, ShieldCheck, X } from 'lucide-react'
 import { friendlyError } from '@/components/LoadState'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 
@@ -33,6 +33,7 @@ import {
   getSettings,
   resetSettings,
   runBackup,
+  runBackupDrill,
   saveSettings,
   sendTestAlert,
 } from '@/services/api'
@@ -346,7 +347,7 @@ function BackupsCard({ token }: { token: TokenState }) {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   return (
-    <SectionCard title="Backups and export" desc="A consistent copy of the database is saved every night after the close (BACKUP_DIR, newest 14 kept). Exports are CSV.">
+    <SectionCard title="Backups and export" desc="A consistent copy of the database is saved every night after the close (BACKUP_DIR), copied off this Mac when BACKUP_OFFSITE_DIR is set, and restore-drilled. Exports are CSV.">
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" disabled={busy || !tokenOf(token)} onClick={async () => {
           setBusy(true)
@@ -361,6 +362,19 @@ function BackupsCard({ token }: { token: TokenState }) {
           }
         }}>
           {busy ? <Loader2 className="animate-spin" /> : <Database />} Back up now
+        </Button>
+        <Button size="sm" variant="outline" disabled={busy || !tokenOf(token)} onClick={async () => {
+          setBusy(true)
+          try {
+            const d = await runBackupDrill(tokenOf(token))
+            setMsg(d.ok ? `Restore drill passed: ${d.file} (${d.orders} orders, ${d.fills} fills)` : `Restore drill FAILED: ${d.detail ?? d.integrity}`)
+          } catch (e) {
+            setMsg(e instanceof Error ? e.message : String(e))
+          } finally {
+            setBusy(false)
+          }
+        }}>
+          <ShieldCheck /> Restore drill
         </Button>
         {(['trades.csv', 'daily.csv', 'activity.csv'] as const).map((f) => (
           <Button key={f} size="sm" variant="ghost" asChild>

@@ -46,6 +46,8 @@ type InsightsOptions struct {
 	TestAlert func(ctx context.Context)
 	Backup    func(ctx context.Context) (storage.BackupInfo, error)
 	Backups   func() ([]storage.BackupInfo, error)
+	// BackupDrill restore-drills the newest backup (optional).
+	BackupDrill func(ctx context.Context) (storage.DrillResult, error)
 }
 
 func (s *server) registerInsights(mux *http.ServeMux) {
@@ -72,6 +74,9 @@ func (s *server) registerInsights(mux *http.ServeMux) {
 	if o.Backup != nil {
 		mux.HandleFunc("GET /api/v1/backups", s.listBackups)
 		mux.HandleFunc("POST /api/v1/backups", s.runBackup)
+		if o.BackupDrill != nil {
+			mux.HandleFunc("POST /api/v1/backups/drill", s.runBackupDrill)
+		}
 	}
 	if o.Settings != nil {
 		mux.HandleFunc("GET /api/v1/settings", s.getSettings)
@@ -434,6 +439,15 @@ func (s *server) listBackups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"backups": list})
+}
+
+func (s *server) runBackupDrill(w http.ResponseWriter, r *http.Request) {
+	d, err := s.o.Insights.BackupDrill(r.Context())
+	if err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
 }
 
 func (s *server) runBackup(w http.ResponseWriter, r *http.Request) {
