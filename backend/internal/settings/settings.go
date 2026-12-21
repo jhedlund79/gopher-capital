@@ -103,7 +103,7 @@ type Alerts struct {
 }
 
 // AlertEvents are the alert kinds the app can raise.
-var AlertEvents = []string{"trade", "risk_halt", "emergency", "data_stale", "ai_down", "session", "daily_summary", "health", "autopilot"}
+var AlertEvents = []string{"trade", "risk_halt", "emergency", "data_stale", "ai_down", "session", "daily_summary", "health", "autopilot", "monthly_report"}
 
 // Values is the full editable configuration.
 type Values struct {

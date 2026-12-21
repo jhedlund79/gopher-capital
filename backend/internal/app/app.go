@@ -203,6 +203,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		}},
 		Insights: &api.InsightsOptions{
 			Store: db.Insights(), Reports: a.reports, Settings: a.settings, GenerateFinal: a.GenerateFinal,
+			Monthly: a.MonthlyReports, SendMonth: a.SendMonthNow,
 			Alerts: a.alerts.Since, TestAlert: func(ctx context.Context) {
 				a.alerts.Send(ctx, "health", "Test alert", "Alerts are working. You will be notified about trades, halts and problems.")
 			},
@@ -457,6 +458,7 @@ func (a *App) Run(ctx context.Context) error {
 	go a.longtermLoop(ctx)
 	go a.dailyLoop(ctx)
 	go a.rsuLoop(ctx)
+	go a.monthlyLoop(ctx)
 	go a.autopilot.Loop(ctx)
 	go a.opsLoop(ctx)
 	if a.tradeStream != nil {

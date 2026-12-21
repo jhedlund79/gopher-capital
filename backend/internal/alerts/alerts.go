@@ -29,6 +29,8 @@ type Alert struct {
 	Body     string    `json:"body"`
 	Priority string    `json:"priority"` // default | high
 	Channels []string  `json:"channels"` // where it was delivered
+	// Failed lists wanted channels that did not accept it.
+	Failed []string `json:"failed,omitempty"`
 }
 
 // Recorder persists alerts (audit log). Optional.
@@ -72,15 +74,16 @@ var highPriority = map[string]bool{"risk_halt": true, "emergency": true, "data_s
 // dedupeWindow suppresses the same alert repeating.
 const dedupeWindow = 10 * time.Minute
 
-// Send delivers an alert (best effort; failures are logged, never returned).
-func (n *Notifier) Send(ctx context.Context, kind, title, body string) {
+// Send delivers an alert (best effort: failures are logged). It returns the
+// alert with where it went, or an empty one when it repeats a recent alert.
+func (n *Notifier) Send(ctx context.Context, kind, title, body string) Alert {
 	n.mu.Lock()
 	cfg := n.cfg
 	now := n.now()
 	key := kind + "|" + title + "|" + body
 	if t, ok := n.last[key]; ok && now.Sub(t) < dedupeWindow {
 		n.mu.Unlock()
-		return
+		return Alert{}
 	}
 	n.last[key] = now
 	for k, t := range n.last { // bounded memory
@@ -106,6 +109,7 @@ func (n *Notifier) Send(ctx context.Context, kind, title, body string) {
 	if wanted && cfg.NtfyTopic != "" && cfg.NtfyServer != "" {
 		if err := n.ntfy(ctx, cfg, a); err != nil {
 			n.log.Warn("ntfy alert failed", "err", err)
+			a.Failed = append(a.Failed, "ntfy")
 		} else {
 			a.Channels = append(a.Channels, "ntfy")
 		}
@@ -120,6 +124,7 @@ func (n *Notifier) Send(ctx context.Context, kind, title, body string) {
 		n.record(context.WithoutCancel(ctx), a)
 	}
 	n.log.Info("alert", "kind", kind, "title", a.Title, "channels", a.Channels)
+	return a
 }
 
 // Since returns alerts with id > after (oldest first).

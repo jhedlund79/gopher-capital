@@ -1,0 +1,156 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/jhedlund79/microtrader-ai/backend/internal/daily"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/reports"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
+)
+
+// The monthly report (D-068) goes out through the normal alerts on the first
+// morning of the next month, New York time.
+const (
+	monthlyHour = 10
+	// monthlyWait is how many days it waits for the paper portfolios to have
+	// the month's last closing prices before it goes out without them.
+	monthlyWait = 4
+)
+
+// ErrNothingToReport means the month has no trading run or portfolio.
+var ErrNothingToReport = errors.New("nothing to report for this month yet")
+
+// MonthlyReport builds the report of one month. upToDate is false while a
+// running paper portfolio has not been valued through lastDay.
+func (a *App) MonthlyReport(ctx context.Context, month, lastDay string) (m reports.Monthly, upToDate bool, err error) {
+	now := time.Now()
+	m = reports.Monthly{Month: month, Complete: market.ExchangeDate(now)[:7] > month, GeneratedAt: now.UTC()}
+	if m.Trading, err = a.reports.MonthTrading(ctx, month); err != nil {
+		return m, false, err
+	}
+	upToDate = true
+	if p := a.longterm.View().Portfolio; p != nil {
+		pts := make([]reports.ValuePoint, len(p.Points))
+		for i, x := range p.Points {
+			pts[i] = reports.ValuePoint{Date: x.Date, Value: x.Value, Benchmark: x.Benchmark}
+		}
+		m.Longterm = reports.HoldingsMonth("Long-term picks", pts, p.Capital, month)
+		upToDate = !p.Active || p.LastDate >= lastDay
+	}
+	if p := a.daily.View().Paper; p != nil {
+		pts := make([]reports.ValuePoint, len(p.Points))
+		for i, x := range p.Points {
+			pts[i] = reports.ValuePoint{Date: x.Date, Value: x.Value, Benchmark: x.Benchmark}
+		}
+		name := "Daily strategy"
+		if r, ok := daily.RuleByID(p.Rule); ok {
+			name += " (" + r.Name + ")"
+		}
+		m.Daily = reports.HoldingsMonth(name, pts, p.Capital, month)
+		upToDate = upToDate && (!p.Active || p.LastDate >= lastDay)
+	}
+	if !m.Compose() {
+		return m, upToDate, ErrNothingToReport
+	}
+	return m, upToDate, nil
+}
+
+// SendMonthNow sends the current month so far, for a look before month end.
+func (a *App) SendMonthNow(ctx context.Context) (any, error) {
+	m, _, err := a.MonthlyReport(ctx, market.ExchangeDate(time.Now())[:7], "")
+	if err != nil {
+		return nil, err
+	}
+	al := a.alerts.Send(ctx, "monthly_report", m.Title, m.Text)
+	return map[string]any{"report": m, "channels": al.Channels, "failed": al.Failed}, nil
+}
+
+// MonthlyReports lists the stored reports.
+func (a *App) MonthlyReports(ctx context.Context) ([]storage.MonthlyReport, error) {
+	return a.db.Insights().MonthlyReports(ctx)
+}
+
+// monthlyDue returns the month to report on at now, or "". The hour keeps
+// the push out of the night.
+func monthlyDue(now time.Time) (month string, day int) {
+	t := now.In(market.Exchange)
+	if t.Hour() < monthlyHour || t.Hour() >= 22 {
+		return "", 0
+	}
+	return time.Date(t.Year(), t.Month(), 1, 12, 0, 0, 0, market.Exchange).AddDate(0, -1, 0).Format("2006-01"), t.Day()
+}
+
+// lastSessionOf is the month's last trading day, or "" when unknown.
+func lastSessionOf(cal *market.Calendar, month string) string {
+	last := ""
+	for _, x := range cal.Sessions() {
+		if d := market.ExchangeDate(x.Open); d[:7] == month {
+			last = max(last, d)
+		}
+	}
+	return last
+}
+
+// monthlyStep sends last month's report once. It returns whether there is
+// nothing left to do for that month.
+func (a *App) monthlyStep(ctx context.Context, now time.Time) (bool, error) {
+	month, day := monthlyDue(now)
+	if month == "" {
+		return false, nil
+	}
+	ins := a.db.Insights()
+	if sent, err := ins.MonthlySent(ctx, month); err != nil || sent {
+		return sent, err
+	}
+	lastDay := ""
+	if cal, err := a.market.CachedCalendar(ctx); err == nil {
+		lastDay = lastSessionOf(cal, month)
+	}
+	m, upToDate, err := a.MonthlyReport(ctx, month, lastDay)
+	if errors.Is(err, ErrNothingToReport) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !upToDate && day <= monthlyWait {
+		return false, nil
+	}
+	if err := ins.SaveMonthly(ctx, month, m, now); err != nil {
+		return false, err
+	}
+	if al := a.alerts.Send(ctx, "monthly_report", m.Title, m.Text); len(al.Failed) > 0 {
+		return false, fmt.Errorf("monthly report: %v did not accept it; trying again", al.Failed)
+	} else if !slices.Contains(al.Channels, "dashboard") {
+		return false, nil // suppressed as a repeat
+	}
+	return true, ins.MarkMonthlySent(ctx, month, now)
+}
+
+func (a *App) monthlyLoop(ctx context.Context) {
+	t := time.NewTicker(15 * time.Minute)
+	defer t.Stop()
+	done := ""
+	for {
+		now := time.Now()
+		if month, _ := monthlyDue(now); month != "" && month != done {
+			ok, err := a.monthlyStep(ctx, now)
+			if err != nil {
+				a.log.Warn("monthly report", "err", err)
+			}
+			if ok {
+				done = month
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
