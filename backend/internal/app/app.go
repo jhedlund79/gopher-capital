@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/longterm"
 	"log/slog"
 	"net"
 	"net/http"
@@ -75,6 +76,7 @@ type App struct {
 	guards     *safeguards.Manager  // kill switch, reconciliation, pre-trade checks (safeguards.go)
 	autopilot  *autopilot.Autopilot // automatic strategy tuning with guardrails (autopilot.go)
 	aiProvider ai.Provider          // local Ollama runtime (nil if unavailable)
+	longterm   *longterm.Service    // long-term picks (research only, D-058)
 	lab        *lab.Lab             // AI strategy lab (lab.go)
 	ops        *opsState            // heartbeat, phone kill switch, self-check (ops.go)
 	metrics    *api.Metrics         // API request/error/latency counts (ops.go)
@@ -134,6 +136,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.buildOps()
 	a.metrics = api.NewMetrics(time.Now())
 	a.buildBacktest()
+	a.buildLongterm(ctx)
 	if err := a.buildLab(ctx); err != nil {
 		db.Close()
 		return nil, err
@@ -206,6 +209,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Safeguards:    &api.SafeguardsOptions{Manager: a.guards},
 		Autopilot:     &api.AutopilotOptions{Service: a.autopilot, Base: a.btCtx},
 		Lab:           &api.LabOptions{Lab: a.lab},
+		Longterm:      a.longterm,
 		Ops:           a.OpsStatus,
 		Calibration:   a.CalibrationStatus,
 		Stops:         a.StopsStatus,
@@ -341,9 +345,9 @@ func (a *App) onSignal(ctx context.Context, sig strategy.Signal, ev strategy.Eva
 		allowed, reason = v.Allowed, v.Reason
 	}
 	out := a.engine.HandleSignal(ctx, sig, allowed, reason)
-	status := out.Status
-	if status == "ignored" && sig.Action == strategy.ActionEnterLong && reason != "" {
-		status, out.Reason = "ai_reviewed", reason+"; "+out.Reason
+	status := signalStatus(out.Status, sig.Action, reason)
+	if status == "ai_reviewed" {
+		out.Reason = reason + "; " + out.Reason
 	}
 	if err := a.db.Strategies().UpdateSignalStatusByUID(ctx, sig.UID, status, out.Reason); err != nil {
 		a.log.Error("update signal status", "err", err)
@@ -354,6 +358,24 @@ func (a *App) onSignal(ctx context.Context, sig strategy.Signal, ev strategy.Eva
 		// was made, asynchronously; they can never change it.
 		a.shadow.Submit(shadowJob{uid: sig.UID, ev: ev, recent: recent, sess: sess, feed: a.market.Feed()})
 	}
+}
+
+// signalStatus maps an engine outcome to a status the signals table accepts
+// (its CHECK constraint refuses the engine's own names). "accepted" means an
+// order was submitted; "expired" means nothing was left to act on, such as an
+// exit signal with no open position.
+func signalStatus(outcome string, action strategy.Action, aiReason string) string {
+	switch outcome {
+	case "order_submitted":
+		return "accepted"
+	case "rejected_risk", "order_rejected":
+		return "rejected"
+	case "ignored":
+		if action == strategy.ActionEnterLong && aiReason != "" {
+			return "ai_reviewed"
+		}
+	}
+	return "expired"
 }
 
 // simLoop ticks the simulation every minute so session end, recovery and

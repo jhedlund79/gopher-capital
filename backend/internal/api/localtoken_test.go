@@ -9,9 +9,11 @@ import (
 
 func TestLocalToken(t *testing.T) {
 	h := NewHandler(Options{Store: fakeStore{version: 1}, APIToken: "secret", LocalToken: true})
+	remote := "127.0.0.1:50123"
 	req := func(host string, hdr map[string]string) (int, string) {
 		r := httptest.NewRequest(http.MethodGet, "/api/v1/auth/local-token", nil)
 		r.Host = host
+		r.RemoteAddr = remote
 		for k, v := range hdr {
 			r.Header.Set(k, v)
 		}
@@ -42,6 +44,11 @@ func TestLocalToken(t *testing.T) {
 		if code, tok := req(c.host, c.hdr); code != http.StatusForbidden || tok != "" {
 			t.Errorf("%s: want 403, got %d %q", name, code, tok)
 		}
+	}
+	// A forged Host header from another machine on the network.
+	remote = "192.168.1.50:41000"
+	if code, tok := req("localhost:8080", map[string]string{LocalTokenHeader: "1"}); code != http.StatusForbidden || tok != "" {
+		t.Fatalf("forged Host from the LAN: %d %q", code, tok)
 	}
 	off := NewHandler(Options{Store: fakeStore{version: 1}, APIToken: "secret"})
 	r := httptest.NewRequest(http.MethodGet, "/api/v1/auth/local-token", nil)

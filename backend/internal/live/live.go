@@ -23,9 +23,12 @@ package live
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -78,6 +81,10 @@ type State struct {
 	// DisarmReason says why the last disarm happened.
 	DisarmReason string `json:"disarm_reason,omitempty"`
 	DisarmSource string `json:"disarm_source,omitempty"` // api | cli | auto | startup
+	// Nonce matches the arming marker file written when Jason armed. A
+	// restored or copied database carries an armed state without the
+	// matching marker, so it disarms at startup.
+	Nonce string `json:"nonce,omitempty"`
 }
 
 // DryRunOrder is an order dry-run mode logged instead of sending.
@@ -104,9 +111,16 @@ type Deps struct {
 	// Tripwires lists active stop conditions (kill switch engaged,
 	// reconciliation halted, loss limit hit). Any of them disarms.
 	Tripwires func(ctx context.Context) []string
-	Alert     func(ctx context.Context, kind, title, body string)
-	Audit     func(ctx context.Context, action string, details map[string]any)
-	Now       func() time.Time
+	// Price is the ask, rounded up, used to value open market buys and
+	// new orders for the capital cap. Nil or an error fails closed.
+	Price func(ctx context.Context, symbol string) (money.Cents, error)
+	// MarkerPath is the arming marker file (outside the database, never
+	// backed up). Arming writes a random nonce to it and to the state;
+	// startup disarms unless both match. Required to arm.
+	MarkerPath string
+	Alert      func(ctx context.Context, kind, title, body string)
+	Audit      func(ctx context.Context, action string, details map[string]any)
+	Now        func() time.Time
 }
 
 // Manager holds the arming state.
@@ -143,17 +157,30 @@ func New(ctx context.Context, d Deps) (*Manager, error) {
 		return nil, err
 	}
 	if st.Armed {
+		reason := ""
 		switch {
 		case !d.Config.Active:
-			_, err = m.disarm(ctx, st, "live trading is no longer configured", "startup")
+			reason = "live trading is no longer configured"
 		case st.CapCents != d.Config.MaxCapital:
-			_, err = m.disarm(ctx, st, fmt.Sprintf("LIVE_MAX_CAPITAL changed from %s to %s; arm again with the new amount", st.CapCents, d.Config.MaxCapital), "startup")
+			reason = fmt.Sprintf("LIVE_MAX_CAPITAL changed from %s to %s; arm again with the new amount", st.CapCents, d.Config.MaxCapital)
+		case !m.markerMatches(st):
+			reason = "the arming record does not match this installation (database restored or copied?); arm again"
 		}
-		if err != nil {
-			return nil, err
+		if reason != "" {
+			if _, err := m.disarm(ctx, st, reason, "startup"); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return m, nil
+}
+
+func (m *Manager) markerMatches(st State) bool {
+	if m.d.MarkerPath == "" || st.Nonce == "" {
+		return false
+	}
+	b, err := os.ReadFile(m.d.MarkerPath)
+	return err == nil && strings.TrimSpace(string(b)) == st.Nonce
 }
 
 // Config returns the startup configuration.
@@ -210,13 +237,25 @@ func (m *Manager) Arm(ctx context.Context, phrase, source string) (State, error)
 	if len(b) > 0 {
 		return State{}, fmt.Errorf("cannot arm: %d readiness requirement(s) not met: %s", len(b), strings.Join(b, "; "))
 	}
+	if m.d.MarkerPath == "" {
+		return State{}, errors.New("cannot arm: no arming marker path configured")
+	}
 	now := m.d.Now().UTC()
 	st, err := m.State(ctx)
 	if err != nil {
 		return State{}, err
 	}
-	st.Armed, st.ArmedAt, st.ArmedBy, st.CapCents = true, &now, source, m.d.Config.MaxCapital
+	var nb [16]byte
+	if _, err := rand.Read(nb[:]); err != nil {
+		return State{}, err
+	}
+	nonce := hex.EncodeToString(nb[:])
+	if err := os.WriteFile(m.d.MarkerPath, []byte(nonce+"\n"), 0o600); err != nil {
+		return State{}, fmt.Errorf("cannot arm: writing the arming marker: %w", err)
+	}
+	st.Armed, st.ArmedAt, st.ArmedBy, st.CapCents, st.Nonce = true, &now, source, m.d.Config.MaxCapital, nonce
 	if err := m.save(ctx, st); err != nil {
+		_ = os.Remove(m.d.MarkerPath)
 		return State{}, err
 	}
 	m.d.Audit(ctx, "live_armed", map[string]any{"source": source, "cap_cents": int64(st.CapCents)})
@@ -241,7 +280,10 @@ func (m *Manager) Disarm(ctx context.Context, reason, source string) (State, err
 
 func (m *Manager) disarm(ctx context.Context, st State, reason, source string) (State, error) {
 	now := m.d.Now().UTC()
-	st.Armed, st.DisarmedAt, st.DisarmReason, st.DisarmSource = false, &now, reason, source
+	st.Armed, st.DisarmedAt, st.DisarmReason, st.DisarmSource, st.Nonce = false, &now, reason, source, ""
+	if m.d.MarkerPath != "" {
+		_ = os.Remove(m.d.MarkerPath) // even if saving fails, startup will not find a match
+	}
 	if err := m.save(ctx, st); err != nil {
 		return State{}, err
 	}
@@ -284,9 +326,10 @@ func (m *Manager) entryAllowed(ctx context.Context) (bool, string) {
 }
 
 // Exposure is the money at risk in the live account: the cost basis of
-// every position plus open buy orders (at their limit price, or at
-// fallback per share for a market order).
-func (m *Manager) Exposure(ctx context.Context, fallback money.Cents) (money.Cents, error) {
+// every position plus the unfilled part of open buy orders, valued at
+// their limit price or, for a market order, at that symbol's current ask.
+// A price that cannot be read is an error (fail closed).
+func (m *Manager) Exposure(ctx context.Context) (money.Cents, error) {
 	if m.d.Remote == nil {
 		return 0, errors.New("live account not connected")
 	}
@@ -319,20 +362,46 @@ func (m *Manager) Exposure(ctx context.Context, fallback money.Cents) (money.Cen
 		if qty <= 0 {
 			continue
 		}
-		px := fallback
-		if o.LimitPrice != nil {
-			if lp, err := alpacapaper.ParsePrice(*o.LimitPrice, true); err == nil {
-				px = lp
-			}
+		px, err := m.orderPrice(ctx, o.Symbol, o.LimitPrice)
+		if err != nil {
+			return 0, fmt.Errorf("open buy %s %s: %w", o.Symbol, o.ID, err)
 		}
 		total += money.ValueUp(px, qty)
 	}
 	return total, nil
 }
 
+// orderPrice is a limit price when given, else the symbol's ask.
+func (m *Manager) orderPrice(ctx context.Context, symbol string, limit *string) (money.Cents, error) {
+	if limit != nil && *limit != "" {
+		return alpacapaper.ParsePrice(*limit, true)
+	}
+	if m.d.Price == nil {
+		return 0, errors.New("no price source for a market order")
+	}
+	px, err := m.d.Price(ctx, symbol)
+	if err != nil {
+		return 0, fmt.Errorf("no price for %s: %w", symbol, err)
+	}
+	if px <= 0 {
+		return 0, fmt.Errorf("no price for %s", symbol)
+	}
+	return px, nil
+}
+
+// capCheck reports whether adding cost keeps money at risk within the cap.
+func (m *Manager) capCheck(ctx context.Context, cost money.Cents) (bool, string) {
+	exp, err := m.Exposure(ctx)
+	if err != nil {
+		return false, fmt.Sprintf("live exposure unreadable (fail closed): %v", err)
+	}
+	c := m.d.Config.MaxCapital
+	return exp+cost <= c, fmt.Sprintf("at risk %s + this order %s, cap %s (LIVE_MAX_CAPITAL)", exp, cost, c)
+}
+
 // GuardChecks are the live pre-trade checks for a sized entry (added to
 // the safeguards' Guard). They are blocking; errors fail closed.
-func (m *Manager) GuardChecks(ctx context.Context, estCost, estPrice money.Cents) []risk.Check {
+func (m *Manager) GuardChecks(ctx context.Context, estCost money.Cents) []risk.Check {
 	if !m.d.Config.Active {
 		return nil
 	}
@@ -346,13 +415,8 @@ func (m *Manager) GuardChecks(ctx context.Context, estCost, estPrice money.Cents
 		ok, why := m.entryAllowed(ctx)
 		add("live_armed", ok, "%s", why)
 	}
-	cap := m.d.Config.MaxCapital
-	exp, err := m.Exposure(ctx, estPrice)
-	if err != nil {
-		add("live_capital_cap", false, "live exposure unreadable (fail closed): %v", err)
-		return out
-	}
-	add("live_capital_cap", exp+estCost <= cap, "at risk %s + this order %s, cap %s (LIVE_MAX_CAPITAL)", exp, estCost, cap)
+	ok, why := m.capCheck(ctx, estCost)
+	add("live_capital_cap", ok, "%s", why)
 	return out
 }
 
@@ -409,7 +473,7 @@ func (m *Manager) Status(ctx context.Context) (View, error) {
 		v.Blockers = append(v.Blockers, "TRADING_MODE=live and LIVE_TRADING_ENABLED=true are not both set")
 		return v, nil
 	}
-	if e, err := m.Exposure(ctx, 0); err != nil {
+	if e, err := m.Exposure(ctx); err != nil {
 		v.ExposureError = err.Error()
 	} else {
 		v.ExposureCents = &e

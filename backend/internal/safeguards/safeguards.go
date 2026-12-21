@@ -173,6 +173,9 @@ type Deps struct {
 	Now                  func() time.Time
 	// Loss feeds the account-level loss and order-rate limits (limits.go).
 	Loss LossDeps
+	// OnTrip is called at once when the kill switch is engaged or
+	// reconciliation halts (the live lock disarms on it, D-057). Optional.
+	OnTrip func(ctx context.Context, reason string)
 }
 
 // Manager runs the safeguards.
@@ -280,6 +283,7 @@ func (m *Manager) Engage(ctx context.Context, reason, source string, flatten boo
 	if err := m.save(ctx, KeyKillSwitch, k); err != nil {
 		return k, err
 	}
+	m.trip(ctx, "kill switch engaged: "+reason)
 	m.d.Alert(ctx, "emergency", "Kill switch engaged", reason+". New entries are blocked.")
 	if flatten {
 		err := m.d.Engine.EmergencyStop(ctx, "kill switch: "+reason)
@@ -304,6 +308,16 @@ func (m *Manager) Release(ctx context.Context, source string) (KillSwitch, error
 	prev, err := m.KillSwitchState(ctx)
 	if err != nil {
 		return prev, err
+	}
+	ls, err := m.LossStatus(ctx)
+	if err != nil {
+		return prev, err
+	}
+	if !prev.Engaged && !ls.Halted {
+		// Releasing a switch that is already off changes nothing; in
+		// particular it must not reset the loss limits' peak equity and
+		// weekly start.
+		return prev, nil
 	}
 	now := m.d.Now().UTC()
 	k := KillSwitch{Engaged: false, Source: source, At: &now}
@@ -456,6 +470,7 @@ func (m *Manager) Reconcile(ctx context.Context) (ReconcileState, error) {
 		s.Problems, s.LastMismatchAt, s.CleanSince = problems, &now, nil
 		if s.Streak >= mismatchStreak && !s.Halted {
 			s.Halted, s.HaltedAt = true, &now
+			m.trip(ctx, "reconciliation halted on a mismatch")
 			m.d.Alert(ctx, "risk_halt", "Reconciliation mismatch: entries halted",
 				fmt.Sprintf("%d problem(s), e.g. %s. Check the broker account, then clear the halt in Settings.", len(problems), problems[0]))
 		}
@@ -783,6 +798,10 @@ func (m *Manager) Tripwires(ctx context.Context) []string {
 	return out
 }
 
+// informational are readiness items that are notes by design, never
+// requirements.
+var informational = map[string]bool{"live_locked": true, "day_trading": true}
+
 // Blockers lists the readiness requirements that are not met (arming
 // needs none).
 func (m *Manager) Blockers(ctx context.Context) ([]string, error) {
@@ -792,9 +811,22 @@ func (m *Manager) Blockers(ctx context.Context) ([]string, error) {
 	}
 	out := []string{}
 	for _, it := range r.Items {
-		if it.Status == "not_met" {
+		switch {
+		case it.Status == "met":
+		case it.Status == "info" && informational[it.ID]:
+		case it.Status == "info" && !m.d.Static.LiveBrokerActive:
+		default:
+			// not_met, or an info item standing in for a check that
+			// must pass before real money (e.g. broker_account read
+			// from the simulator): fail closed.
 			out = append(out, it.Title+": "+it.Detail)
 		}
 	}
 	return out, nil
+}
+
+func (m *Manager) trip(ctx context.Context, reason string) {
+	if m.d.OnTrip != nil {
+		m.d.OnTrip(ctx, reason)
+	}
 }
