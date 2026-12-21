@@ -639,3 +639,22 @@ func TestCycleSkippedWhenPrepareFails(t *testing.T) {
 		t.Fatalf("%+v", run)
 	}
 }
+
+// A scheduled run that could not look up splits is due again, a few times.
+func TestScheduledRunRetriesAfterPrepareFails(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t, nil)
+	r.ap.cfg.Prepare = func(context.Context, []string, string, string) error { return errors.New("offline") }
+	last := func() string { v, _, _ := r.store.State(ctx, stateWeekly); return v }
+	for i := range maxRetries {
+		if err := r.ap.scheduled(ctx, "weekly", stateWeekly, "2026-W27"); err != nil || last() != "" {
+			t.Fatalf("try %d: %v, marked %q", i+1, err, last())
+		}
+		if want := r.now.Add(retryEvery); !r.ap.notBefore.Equal(want) {
+			t.Fatalf("next try %s, want %s", r.ap.notBefore, want)
+		}
+	}
+	if err := r.ap.scheduled(ctx, "weekly", stateWeekly, "2026-W27"); err != nil || last() != "2026-W27" || !r.ap.notBefore.IsZero() {
+		t.Fatalf("must give up: %v, marked %q", err, last())
+	}
+}

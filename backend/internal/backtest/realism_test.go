@@ -65,7 +65,12 @@ func TestEstimateSpread(t *testing.T) {
 
 func TestSpreadUsesEarlierDaysOnlyAndNeverNarrows(t *testing.T) {
 	calm, wide := bouncyBars(3, 10, 0, 0.5), bouncyBars(4, 20, 80, 2)
-	r := &replay{bars: map[string][]market.Bar{"CALM": calm, "WIDE": wide}, tfDur: 5 * time.Minute, spreadBps: 10}
+	var sessions []market.Session
+	for d := range 20 {
+		open := wide[d*78].Start
+		sessions = append(sessions, market.Session{Date: open.Format(time.DateOnly), Open: open, Close: open.Add(390 * time.Minute)})
+	}
+	r := &replay{cal: market.NewCalendar(sessions, sessions[0].Date, sessions[19].Date), bars: map[string][]market.Bar{"CALM": calm, "WIDE": wide}, tfDur: 5 * time.Minute, spreadBps: 10}
 	r.now = wide[0].Start
 	if got := r.spreadFor("WIDE"); got != 10 {
 		t.Errorf("first day has no history, spread %.1f, want the flat 10", got)
@@ -81,6 +86,19 @@ func TestSpreadUsesEarlierDaysOnlyAndNeverNarrows(t *testing.T) {
 	r.spreads = nil
 	if got := r.spreadFor("WIDE"); got != before {
 		t.Errorf("look-ahead: %.2f became %.2f", before, got)
+	}
+	// Thin after-hours bars with a wide bounce do not count.
+	var withLate []market.Bar
+	for d := range 10 {
+		withLate = append(withLate, calm[d*78:(d+1)*78]...)
+		for k, b := range bouncyBars(uint64(d), 1, 150, 2) {
+			b.Start = sessions[d].Close.Add(time.Duration(k) * 5 * time.Minute)
+			withLate = append(withLate, b)
+		}
+	}
+	r.bars["CALM"], r.spreads = withLate, nil
+	if got := r.spreadFor("CALM"); got != 10 {
+		t.Errorf("after-hours bars raised the spread to %.1f", got)
 	}
 	if got := r.halfSpreadAt("CALM", 4); got != 0.005 {
 		t.Errorf("half spread of a $4 stock %.4f, want half a cent", got)

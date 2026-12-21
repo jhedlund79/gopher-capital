@@ -75,6 +75,10 @@ type Autopilot struct {
 	step     string // what it is doing
 	settings Settings
 	cancel   context.CancelFunc
+
+	// Used by Loop only: retries of a scheduled run, and when the next is due.
+	retries   int
+	notBefore time.Time
 }
 
 // New builds an Autopilot and loads its settings.
@@ -279,6 +283,7 @@ func (a *Autopilot) evaluate(ctx context.Context, run *Run, log *slog.Logger) er
 				return ctx.Err()
 			}
 			run.Outcome = "Stock splits could not be checked (" + err.Error() + "), so candidates could be judged on false price jumps. Nothing was changed."
+			run.retry = true
 			return errSkip
 		}
 	}

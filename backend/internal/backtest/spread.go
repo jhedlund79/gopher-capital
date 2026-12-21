@@ -2,6 +2,7 @@ package backtest
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"time"
 
@@ -60,24 +61,40 @@ func (r *replay) spreadFor(sym string) float64 {
 	if s, ok := r.spreads[sym]; ok && s.day == day {
 		return s.bps
 	}
-	bars := r.bars[sym]
-	end := sort.Search(len(bars), func(i int) bool { return market.ExchangeDate(bars[i].Start) >= day })
-	start, sessions, last := end, 0, ""
-	for start > 0 {
-		if d := market.ExchangeDate(bars[start-1].Start); d != last {
-			if sessions == spreadSessions {
-				break
-			}
-			sessions, last = sessions+1, d
-		}
-		start--
-	}
-	bps := math.Max(r.spreadBps, estimateSpreadBps(bars[start:end], r.tfDur))
+	bps := math.Max(r.spreadBps, estimateSpreadBps(r.earlierSessions(sym, day), r.tfDur))
 	if r.spreads == nil {
 		r.spreads = map[string]daySpread{}
 	}
 	r.spreads[sym] = daySpread{day: day, bps: bps}
 	return bps
+}
+
+// earlierSessions are sym's regular-hours bars of the last spreadSessions
+// sessions before day. SIP history also has thin pre-market and after-hours
+// bars, whose wide spreads say nothing about trading in the session.
+func (r *replay) earlierSessions(sym, day string) []market.Bar {
+	bars := r.bars[sym]
+	i := sort.Search(len(bars), func(i int) bool { return market.ExchangeDate(bars[i].Start) >= day })
+	var out []market.Bar
+	var sess market.Session
+	known, sessions, last := false, 0, ""
+	for i--; i >= 0; i-- {
+		b := bars[i]
+		if d := market.ExchangeDate(b.Start); d != last {
+			if sess, known = r.cal.SessionOn(d); known {
+				if sessions == spreadSessions {
+					break
+				}
+				sessions++
+			}
+			last = d
+		}
+		if known && !b.Start.Before(sess.Open) && b.Start.Before(sess.Close) {
+			out = append(out, b)
+		}
+	}
+	slices.Reverse(out)
+	return out
 }
 
 // halfSpreadAt is half the spread as dollars per share at price: never less

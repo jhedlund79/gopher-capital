@@ -127,6 +127,25 @@ func (a *App) refreshUniverse(sync bool) {
 	}()
 }
 
+// hasHistory reports whether bars reach back 25 days without a hole. A
+// symbol that left the universe and came back has old bars and a gap.
+func hasHistory(bars []market.Bar, now time.Time) bool {
+	const longestClosure = 5 * 24 * time.Hour // a holiday weekend is under 4
+	if len(bars) == 0 || !bars[0].Start.Before(now.AddDate(0, 0, -25)) {
+		return false
+	}
+	for i, b := range bars {
+		next := now
+		if i+1 < len(bars) {
+			next = bars[i+1].Start
+		}
+		if next.Sub(b.Start) > longestClosure {
+			return false
+		}
+	}
+	return true
+}
+
 // backfillHistory fetches ~35 days of bars for symbols that do not have
 // them yet (relative volume and the trend filter need several sessions).
 func (a *App) backfillHistory(ctx context.Context, symbols []string) {
@@ -139,7 +158,7 @@ func (a *App) backfillHistory(ctx context.Context, symbols []string) {
 	var need []string
 	for _, s := range symbols {
 		bars, err := a.market.StoredBars(ctx, s, tf, from, now)
-		if err == nil && len(bars) > 0 && bars[0].Start.Before(now.AddDate(0, 0, -25)) {
+		if err == nil && hasHistory(bars, now) {
 			continue // already has history
 		}
 		need = append(need, s)

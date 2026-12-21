@@ -187,6 +187,12 @@ func (p *Portfolio) advance(panel *Panel) error {
 		}
 		return money.Cents(math.Round(float64(cost) * now / base)), nil
 	}
+	// noPrice: nothing now, or nothing on the last rebalance day to compare
+	// with (a reused ticker).
+	noPrice := func(sym string) bool {
+		b, ok := idx[p.BasisDate]
+		return math.IsNaN(price(sym, len(dates)-1)) || ok && math.IsNaN(price(sym, b))
+	}
 	started := market.ExchangeDate(p.StartedAt)
 	for i, date := range dates {
 		if date <= p.LastDate || date < started {
@@ -195,7 +201,7 @@ func (p *Portfolio) advance(panel *Panel) error {
 		total := p.Cash
 		for k := range p.Positions {
 			x := &p.Positions[k]
-			if x.Stale = math.IsNaN(price(x.Symbol, len(dates)-1)); !x.Stale {
+			if x.Stale = noPrice(x.Symbol); !x.Stale {
 				v, err := worth(x.Symbol, x.Cost, p.BasisDate, i)
 				if err != nil {
 					return err

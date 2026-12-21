@@ -202,6 +202,11 @@ func TestPortfolioHoldingWithoutPrices(t *testing.T) {
 	if x := p.Positions[1]; !x.Stale || x.Value != 50000 || p.Positions[0].Stale || p.Stats.Value != 100000 {
 		t.Fatalf("%+v %+v", p.Positions, p.Stats)
 	}
+	// The ticker is reused by another company with newer prices only.
+	reused := map[string][]market.Bar{"SPY": spy[:17], "A": a[:17], "GONE": gone[15:17]}
+	if pn, err := BuildPanel(reused, "SPY"); err != nil || p.advance(pn) != nil || !p.Positions[1].Stale || p.Stats.Value != 100000 {
+		t.Fatalf("reused ticker: %v %+v", err, p.Positions)
+	}
 	p.Pending = &Pending{Picks: []string{"A", "GONE"}, Slots: 2, CostBps: 0}
 	if err := p.advance(panel(20, nil)); err != nil || len(p.Positions) != 1 || p.Positions[0].Symbol != "A" || p.Stats.Value != 100000 {
 		t.Fatalf("%v %+v", err, p.Positions)

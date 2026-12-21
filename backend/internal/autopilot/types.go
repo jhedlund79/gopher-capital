@@ -245,6 +245,8 @@ type Run struct {
 	Sources    map[string]string `json:"sources"` // source → "n candidates" or the error
 	ChangeID   int64             `json:"change_id,omitempty"`
 	DurationMs int64             `json:"duration_ms"`
+
+	retry bool // skipped for a passing reason: worth trying again soon
 }
 
 // Settings are the autopilot's own knobs. None of them reaches a risk
