@@ -227,3 +227,7 @@ AI-designed strategies are declarative RuleSpec JSON over a fixed feature whitel
 ## D-053 Order updates by streaming — 2026-12-21
 - With the paper broker active and `BROKER_TRADE_STREAM=true` (default), the app keeps a WebSocket to `wss://paper-api.alpaca.markets/stream` (no other host accepted; library `github.com/coder/websocket`), authenticates and listens to `trade_updates`.
 - Events are only a wake-up: within ~250 ms the engine runs the broker's normal REST order refresh (`Engine.ProcessOrders`), which books fills by cumulative delta. Duplicated, missed or out-of-order events change nothing; the once-a-minute processing stays as the fallback. Reconnects back off up to a minute. The ops page shows the connection, and a `trade_stream` self-check fails (non-critical) while it is down.
+
+## D-054 Chaos tests — 2026-12-21
+- `alpacapaper/chaos_test.go` runs 12 seeded random sessions (60 steps each) of buys, sells, order processing, Alpaca-side fills/cancels and process restarts, with 30% of requests failing as connection refused, a proxy 503, or a response lost after Alpaca handled it. After the network heals: no client order id reached Alpaca twice, every local order is final with the same filled quantity as Alpaca, and the local position equals Alpaca's net fills. Run with `-race`; reproducible by seed.
+- Ollama outages are covered by the AI package tests (gate fails safe: no trade).
