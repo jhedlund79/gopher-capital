@@ -1,0 +1,283 @@
+package rsu
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
+)
+
+// Data is the source of closing prices (market.Service).
+type Data interface {
+	AdjustedDaily(ctx context.Context, symbols []string, from, to time.Time) (map[string][]market.Bar, market.Feed, string, error)
+}
+
+// Store keeps the tracker. SaveBatch writes everything or nothing.
+type Store interface {
+	Settings(ctx context.Context) (Settings, Quote, bool, error)
+	SaveSettings(ctx context.Context, s Settings, q Quote, now time.Time) error
+	Vests(ctx context.Context) ([]Vest, error)
+	Sales(ctx context.Context) ([]Sale, error)
+	SaveBatch(ctx context.Context, vests []Vest, sales []Sale, now time.Time) error // ID 0 = new
+	DeleteVest(ctx context.Context, id int64) (bool, error)                         // and its sales
+	DeleteSale(ctx context.Context, id int64) (bool, error)
+}
+
+// DefaultSymbol is the stock tracked until the settings say otherwise.
+const DefaultSymbol = "AXP"
+
+// ErrNotFound means there is no such vest or sale.
+var ErrNotFound = errors.New("not found")
+
+// InputError is a problem with what was entered or uploaded.
+type InputError struct{ Err error }
+
+func (e InputError) Error() string { return e.Err.Error() }
+func (e InputError) Unwrap() error { return e.Err }
+
+func input(err error) error {
+	if err == nil {
+		return nil
+	}
+	return InputError{err}
+}
+
+// Service is the company stock tracker.
+type Service struct {
+	store Store
+	data  Data // nil without Alpaca keys
+	now   func() time.Time
+	log   *slog.Logger
+
+	mu       sync.Mutex // one change at a time: checks read before they write
+	quoteErr string
+	checked  string // symbol and New York date of the last price check
+}
+
+// New builds a Service. data may be nil.
+func New(store Store, data Data, now func() time.Time, log *slog.Logger) *Service {
+	if now == nil {
+		now = time.Now
+	}
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	return &Service{store: store, data: data, now: now, log: log}
+}
+
+func (s *Service) settings(ctx context.Context) (Settings, Quote, error) {
+	set, q, ok, err := s.store.Settings(ctx)
+	if err == nil && !ok {
+		set = Settings{Symbol: DefaultSymbol}
+	}
+	return set, q, err
+}
+
+// View returns everything, worked out for today.
+func (s *Service) View(ctx context.Context) (View, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	set, q, err := s.settings(ctx)
+	if err != nil {
+		return View{}, err
+	}
+	vests, sales, err := s.load(ctx)
+	if err != nil {
+		return View{}, err
+	}
+	v, err := Compute(set, q, vests, sales, market.ExchangeDate(s.now()))
+	v.QuoteError = s.quoteErr
+	return v, err
+}
+
+func (s *Service) load(ctx context.Context) ([]Vest, []Sale, error) {
+	vests, err := s.store.Vests(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	sales, err := s.store.Sales(ctx)
+	return vests, sales, err
+}
+
+// SetSettings saves the ticker and the other savings.
+func (s *Service) SetSettings(ctx context.Context, n Settings) error {
+	if err := n.Validate(); err != nil {
+		return input(err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, q, err := s.settings(ctx)
+	if err != nil {
+		return err
+	}
+	if old.Symbol != n.Symbol {
+		vests, err := s.store.Vests(ctx)
+		if err != nil {
+			return err
+		}
+		if len(vests) > 0 {
+			return input(fmt.Errorf("the vests entered are for %s; delete them before tracking another stock", old.Symbol))
+		}
+		q, s.quoteErr = Quote{}, ""
+	}
+	return s.store.SaveSettings(ctx, n, q, s.now())
+}
+
+// SaveVest adds (ID 0) or changes a vest typed in by hand.
+func (s *Service) SaveVest(ctx context.Context, v Vest) error {
+	if err := v.Validate(); err != nil {
+		return input(err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	vests, sales, err := s.load(ctx)
+	if err != nil {
+		return err
+	}
+	v.Source, v.Key = "manual", ""
+	if v.ID != 0 {
+		i := slices.IndexFunc(vests, func(x Vest) bool { return x.ID == v.ID })
+		if i < 0 {
+			return ErrNotFound
+		}
+		v.Source, v.Key = vests[i].Source, vests[i].Key // still the same line of the file
+		if err := checkSales(v, sales); err != nil {
+			return input(err)
+		}
+	}
+	return s.store.SaveBatch(ctx, []Vest{v}, nil, s.now())
+}
+
+// AddSale records shares sold from one vest.
+func (s *Service) AddSale(ctx context.Context, x Sale) error {
+	if err := x.Validate(); err != nil {
+		return input(err)
+	}
+	if x.Date > market.ExchangeDate(s.now()) {
+		return input(errors.New("the sale date is in the future"))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	vests, sales, err := s.load(ctx)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(vests, func(v Vest) bool { return v.ID == x.VestID })
+	if i < 0 {
+		return ErrNotFound
+	}
+	x.ID, x.Source, x.Key = 0, "manual", ""
+	if err := checkSales(vests[i], append(sales, x)); err != nil {
+		return input(err)
+	}
+	return s.store.SaveBatch(ctx, nil, []Sale{x}, s.now())
+}
+
+// DeleteVest removes a vest and its sales.
+func (s *Service) DeleteVest(ctx context.Context, id int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return found(s.store.DeleteVest(ctx, id))
+}
+
+// DeleteSale removes a sale.
+func (s *Service) DeleteSale(ctx context.Context, id int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return found(s.store.DeleteSale(ctx, id))
+}
+
+func found(ok bool, err error) error {
+	if err == nil && !ok {
+		return ErrNotFound
+	}
+	return err
+}
+
+// Import reads a downloaded file and returns what it would change; with
+// apply it also saves that. The file itself is not kept.
+func (s *Service) Import(ctx context.Context, data []byte, apply bool) (Plan, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	set, _, err := s.settings(ctx)
+	if err != nil {
+		return Plan{}, err
+	}
+	p, err := parse(data, set.Symbol)
+	if err != nil {
+		return Plan{}, input(err)
+	}
+	vests, sales, err := s.load(ctx)
+	if err != nil {
+		return Plan{}, err
+	}
+	out := plan(p, vests, sales)
+	if !apply {
+		return out, nil
+	}
+	var nv []Vest
+	var ns []Sale
+	for _, c := range out.Changes {
+		if c.Action != "add" && c.Action != "update" {
+			continue
+		}
+		if c.Vest != nil {
+			nv = append(nv, *c.Vest)
+		} else if c.Sale != nil {
+			ns = append(ns, *c.Sale)
+		}
+	}
+	if err := s.store.SaveBatch(ctx, nv, ns, s.now()); err != nil {
+		return Plan{}, err
+	}
+	out.Applied = true
+	return out, nil
+}
+
+// Tick fetches the latest closing price once a day while there is something
+// to value.
+func (s *Service) Tick(ctx context.Context) {
+	if s.data == nil {
+		return
+	}
+	s.mu.Lock()
+	set, q, err := s.settings(ctx)
+	vests, verr := s.store.Vests(ctx)
+	now := s.now()
+	key := set.Symbol + " " + market.ExchangeDate(now)
+	due := err == nil && verr == nil && len(vests) > 0 && s.checked != key
+	s.mu.Unlock()
+	if !due {
+		return
+	}
+	bars, _, _, err := s.data.AdjustedDaily(ctx, []string{set.Symbol}, now.AddDate(0, 0, -14), now)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err == nil && len(bars[set.Symbol]) == 0 {
+		err = fmt.Errorf("no recent prices for %s", set.Symbol)
+	}
+	if err != nil {
+		s.quoteErr = err.Error()
+		s.log.Warn("company stock price", "err", err)
+		return
+	}
+	// Settings may have changed during the download.
+	cur, _, err := s.settings(ctx)
+	if err != nil || cur.Symbol != set.Symbol {
+		return
+	}
+	last := slices.MaxFunc(bars[set.Symbol], func(a, b market.Bar) int { return a.Start.Compare(b.Start) })
+	n := Quote{Price: PriceFromFloat(last.Close), Date: market.ExchangeDate(last.Start)}
+	if n != q {
+		if err := s.store.SaveSettings(ctx, cur, n, now); err != nil {
+			s.quoteErr = err.Error()
+			return
+		}
+	}
+	s.quoteErr, s.checked = "", key
+}

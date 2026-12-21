@@ -1,0 +1,178 @@
+package rsu
+
+import (
+	"archive/zip"
+	"bytes"
+	"strings"
+	"testing"
+
+	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+)
+
+func sh(f float64) money.Shares { return microShares(f) }
+
+func TestValueRoundsToNearestCent(t *testing.T) {
+	for _, c := range []struct {
+		p    float64
+		q    float64
+		want money.Cents
+	}{{312.4375, 10, 312438}, {312.4374, 10, 312437}, {0.005, 1, 1}, {999_999, 9_999_999, 999998900000100}, {0, 5, 0}} {
+		if got := value(PriceFromFloat(c.p), sh(c.q)); got != c.want {
+			t.Errorf("%v × %v = %d, want %d", c.p, c.q, got, c.want)
+		}
+	}
+}
+
+func TestLongTermStartsTheDayAfterOneYear(t *testing.T) {
+	for vest, want := range map[string]string{"2025-03-01": "2026-03-02", "2023-02-28": "2024-03-01", "2024-02-28": "2025-03-01", "2024-02-29": "2025-03-01", "2025-12-31": "2027-01-01"} {
+		d, _ := checkDate(vest)
+		if got := longTermOn(d).Format("2006-01-02"); got != want {
+			t.Errorf("vest %s: long-term from %s, want %s", vest, got, want)
+		}
+	}
+}
+
+func TestComputeLotsAndTotals(t *testing.T) {
+	other := money.Cents(3_000_000)
+	set := Settings{Symbol: "AXP", OtherSavings: &other}
+	q := Quote{Price: PriceFromFloat(400), Date: "2026-12-18"}
+	vests := []Vest{
+		{ID: 1, Date: "2025-01-15", Shares: sh(100), Withheld: sh(40), Price: PriceFromFloat(300)},
+		{ID: 2, Date: "2026-01-15", Shares: sh(50), Withheld: sh(20), Price: PriceFromFloat(420)},
+		{ID: 3, Date: "2026-07-15", Shares: sh(10)}, // price not known
+		{ID: 4, Date: "2027-01-15", Shares: sh(80)},
+	}
+	sales := []Sale{{VestID: 1, Date: "2026-01-15", Shares: sh(10), Proceeds: 350_000}, {VestID: 1, Date: "2026-01-16", Shares: sh(10), Proceeds: 350_000}}
+	v, err := Compute(set, q, vests, sales, "2026-12-21")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := v.Lots[3]
+	if a.ID != 1 || a.Held != sh(40) || a.Basis != 1_200_000 || *a.Gain != 400_000 || !a.LongTerm || a.Income != 3_000_000 {
+		t.Fatalf("lot 1: %+v", a)
+	}
+	if a.Sales[0].LongTerm || !a.Sales[1].LongTerm || *a.Sales[0].Gain != 50_000 {
+		t.Fatalf("sales around the one-year mark: %+v", a.Sales)
+	}
+	b := v.Lots[2]
+	if b.LongTerm || b.LongTermOn != "2027-01-16" || b.DaysToLong != 26 || *b.Gain != -60_000 {
+		t.Fatalf("lot 2: %+v", b)
+	}
+	if c := v.Lots[1]; !c.NeedsPrice || c.Gain != nil || c.Value != 400_000 {
+		t.Fatalf("lot 3: %+v", c)
+	}
+	tt := v.Totals
+	if tt.Held != sh(80) || tt.Value != 3_200_000 || tt.LongTermGain != 400_000 || tt.ShortTermGain != -60_000 || tt.MissingPrice != 1 ||
+		tt.UpcomingShares != sh(80) || tt.UpcomingValue != 3_200_000 || tt.NextVest != "2027-01-15" {
+		t.Fatalf("totals: %+v", tt)
+	}
+	if want := 3_200_000.0 / 6_200_000; tt.Share == nil || *tt.Share != want {
+		t.Fatalf("share of savings %v, want %v", tt.Share, want)
+	}
+	set.OtherSavings = nil
+	if v, _ := Compute(set, q, vests, sales, "2026-12-21"); v.Totals.Share != nil {
+		t.Fatal("share of savings without the other savings")
+	}
+}
+
+const releases = "\uFEFFVest Date,Order Number,Plan,Type,Status,Price,Quantity,Net Cash Proceeds,Net Share Proceeds,Tax Payment Method\n" +
+	"15-Jan-2026,ORD1,2024 Award,Release,Complete,\"$312.4375\",\"1,050.000\",$0.00,630.000,Withhold to Cover\n" +
+	"15-Jan-2026,ORD2,2025 Award,Release,Complete,$312.4375,20,$0.00,12,Withhold to Cover\n" +
+	"15-Feb-2026,ORD3,2025 Award,Sale,Complete,$312.4375,20,$0.00,12,\n" +
+	"15-Mar-2026,ORD4,2025 Award,Release,Cancelled,$312.4375,20,$0.00,12,\n" +
+	"\"Please note that this report is for information only.\",,,,,,,,,\n"
+
+func TestParseReleasesReport(t *testing.T) {
+	p, err := parse([]byte(releases), "AXP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.sales || len(p.rows) != 2 || len(p.skipped) != 2 {
+		t.Fatalf("parsed %+v", p)
+	}
+	v := p.rows[0].vest
+	if v.Date != "2026-01-15" || v.Shares != sh(1050) || v.Withheld != sh(420) || v.Price != 312_437_500 || v.Grant != "2024 Award" {
+		t.Fatalf("vest %+v", v)
+	}
+	if p.rows[0].line != 2 || p.skipped[0].Line != 4 {
+		t.Fatalf("line numbers: %d, %+v", p.rows[0].line, p.skipped)
+	}
+}
+
+const gains = "Account summary for tax year 2026\n\nRecord Type,Symbol,Plan Type,Quantity,Date Acquired,Adjusted Cost Basis,Date Sold,Total Proceeds,Vest Date,Grant Number\n" +
+	"Summary,AXP,,30,,,,\"$10,000.00\",,\n" +
+	"Sell,AXP,RS,10,01/15/2026,3000,03/02/2026,\"$3,300.10\",01/15/2026,G1\n" +
+	"Sell,AXP,ESPP,10,01/15/2026,3000,03/02/2026,\"$3,300.10\",,\n" +
+	"Sell,MSFT,RS,10,01/15/2026,3000,03/02/2026,\"$3,300.10\",01/15/2026,G1\n" +
+	"Sell,AXP,RS,10,01/15/2020,3000,03/02/2026,\"$3,300.10\",01/15/2020,G1\n"
+
+func TestPlanIsIdempotentAndMatchesManualEntries(t *testing.T) {
+	p, err := parse([]byte(releases), "AXP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manual := Vest{ID: 7, Date: "2026-01-15", Shares: sh(20), Withheld: sh(8), Source: "manual", Grant: "My 2025 grant"}
+	pl := plan(p, []Vest{manual}, nil)
+	if pl.Adds != 1 || pl.Updates != 1 || pl.Skips != 2 {
+		t.Fatalf("plan %+v", pl)
+	}
+	if u := pl.Changes[1].Vest; u.ID != 7 || u.Price != 312_437_500 || u.Grant != "My 2025 grant" {
+		t.Fatalf("update %+v", u)
+	}
+	stored := []Vest{*pl.Changes[0].Vest, *pl.Changes[1].Vest}
+	stored[0].ID = 8
+	if again := plan(p, stored, nil); again.Same != 2 || again.Adds+again.Updates != 0 {
+		t.Fatalf("second import: %+v", again)
+	}
+
+	g, err := parse([]byte(gains), "AXP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp := plan(g, stored, nil)
+	if sp.Kind != "sales" || sp.Adds != 1 || sp.Skips != 3 {
+		t.Fatalf("sales plan %+v", sp)
+	}
+	s := *sp.Changes[0].Sale
+	if s.Proceeds != 330_010 || s.Date != "2026-03-02" || s.VestID == 0 {
+		t.Fatalf("sale %+v", s)
+	}
+	if again := plan(g, stored, []Sale{s}); again.Same != 1 || again.Adds != 0 {
+		t.Fatalf("second sales import %+v", again)
+	}
+}
+
+func TestParseXLSX(t *testing.T) {
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	put := func(name, body string) {
+		w, _ := z.Create(name)
+		_, _ = w.Write([]byte(body))
+	}
+	put("xl/sharedStrings.xml", `<sst xmlns="x"><si><t>Release Date</t></si><si><r><t>Shares </t></r><r><t>Vested</t></r></si><si><t>Shares Withheld</t></si></sst>`)
+	put("xl/worksheets/sheet1.xml", `<worksheet xmlns="x"><sheetData><row><c r="A1" t="inlineStr"><is><t>My report</t></is></c></row>
+		<row><c r="A3" t="s"><v>0</v></c><c r="C3" t="s"><v>1</v></c><c r="D3" t="s"><v>2</v></c></row>
+		<row><c r="A4"><v>46037</v></c><c r="C4"><v>12.5</v></c><c r="D4"><v>4.5</v></c></row></sheetData></worksheet>`)
+	_ = z.Close()
+	p, err := parse(buf.Bytes(), "AXP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := p.rows[0].vest; len(p.rows) != 1 || v.Date != "2026-01-15" || v.Shares != sh(12.5) || v.Withheld != sh(4.5) {
+		t.Fatalf("rows %+v", p.rows)
+	}
+}
+
+func TestParseRefusesWhatItCannotUse(t *testing.T) {
+	for name, c := range map[string]struct{ body, want string }{
+		"pdf":                    {"%PDF-1.7", "PDF files"},
+		"empty":                  {"", "empty"},
+		"other":                  {"Hello,World\n1,2\n", "no vest"},
+		"sales without the vest": {"Execution Date,Order Number,Plan,Type,Order Status,Price,Quantity\n01/02/2026,1,AXP,Sale,Complete,$1,2\n", "Execution Date"},
+		"zip":                    {"PK\x03\x04junk", "cannot be read"},
+	} {
+		if _, err := parse([]byte(c.body), "AXP"); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
