@@ -8,7 +8,10 @@ import { SafeguardsCard } from './SafeguardsCard'
 const view = (over: Partial<SafeguardsView> = {}): SafeguardsView => ({
   kill_switch: { engaged: false, flattened: false },
   reconciliation: { halted: false, problems: [], broker: 'alpaca_paper', mismatch_streak: 0, checked_at: '2026-12-18T15:00:00Z' },
-  config: { max_order_notional_cents: 25_000, price_collar_bps: 50, max_quote_age_seconds: 30, enforce_settlement: true, flatten_on_kill: false },
+  config: { max_order_notional_cents: 25_000, price_collar_bps: 50, max_quote_age_seconds: 30, enforce_settlement: true, flatten_on_kill: false,
+    max_weekly_loss_pct: 5, max_drawdown_pct: 10, max_entries_per_minute: 4, max_orders_per_day: 20 },
+  loss_limits: { account_id: 'acct1', peak_equity_cents: 100_500, halted: false, equity_cents: 100_000, week_start_equity_cents: 100_200,
+    weekly_loss_pct: 0.2, drawdown_pct: 0.5, orders_today: 3, entries_last_minute: 0, checked_at: '2026-12-18T15:00:00Z' },
   account: {
     source: 'alpaca_paper', type: 'cash', multiplier: 1, cash_cents: 100_000, buying_power_cents: 90_000,
     non_marginable_buying_power_cents: 90_000, equity_cents: 100_000, unsettled_proceeds_cents: 10_000, settled_cash_cents: 90_000,
@@ -23,6 +26,32 @@ const view = (over: Partial<SafeguardsView> = {}): SafeguardsView => ({
 afterEach(() => vi.unstubAllGlobals())
 
 describe('SafeguardsCard', () => {
+  it('shows loss limits, broker-held stops and a margin account traded as cash', async () => {
+    const v = view({
+      account: { ...view().account!, broker_type: 'margin', multiplier: 4 },
+      reconciliation: { ...view().reconciliation, cash_drift_cents: 12 },
+    })
+    const stops = {
+      enabled: true,
+      active: [{ client_id: 'mt-stop-x', account_id: 'acct1', symbol: 'AAPL', seq: 1, qty: 1_500_000, stop_cents: 9_850, status: 'working',
+        broker_status: 'new', filled_qty: 0, created_at: '2026-12-18T15:00:00Z', updated_at: '2026-12-18T15:00:00Z' }],
+      recent: [],
+    }
+    vi.stubGlobal('fetch', vi.fn((url: string) =>
+      Promise.resolve(new Response(JSON.stringify(url.endsWith('/broker/stops') ? stops : v), { status: 200 }))))
+    render(<SafeguardsCard token={{ kind: 'auto', token: 't0k' }} />)
+    const limits = await screen.findByTestId('loss-limits')
+    expect(limits).toHaveTextContent('Within limits')
+    expect(limits).toHaveTextContent('limit 5.0%')
+    expect(screen.getByTestId('broker-type-note')).toHaveTextContent('traded as cash')
+    expect(screen.getByText(/cash drift \$0\.12/)).toBeInTheDocument()
+    const st = screen.getByTestId('protective-stops')
+    await waitFor(() => expect(st).toHaveTextContent('1 working'))
+    expect(st).toHaveTextContent('AAPL')
+    expect(st).toHaveTextContent('$98.50')
+    expect(screen.getByLabelText('Max drawdown (%)')).toHaveValue(10)
+  })
+
   it('shows the paper broker and engages the kill switch with the bearer token', async () => {
     let state = view()
     const calls: { method: string; url: string; body?: string; auth?: string }[] = []

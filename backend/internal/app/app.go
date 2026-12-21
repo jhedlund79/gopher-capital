@@ -198,6 +198,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Lab:           &api.LabOptions{Lab: a.lab},
 		Ops:           a.OpsStatus,
 		Calibration:   a.CalibrationStatus,
+		Stops:         a.StopsStatus,
 	})
 	if handler, err = a.withFrontend(handler); err != nil {
 		db.Close()

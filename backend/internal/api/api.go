@@ -68,6 +68,9 @@ type Options struct {
 	// Calibration, when set, serves GET /api/v1/calibration: real paper
 	// fills against the simulator's slippage assumption.
 	Calibration func(ctx context.Context) (any, error)
+	// Stops, when set, serves GET /api/v1/broker/stops: the protective
+	// stop orders held at Alpaca paper for the current account.
+	Stops func(ctx context.Context) (any, error)
 }
 
 // symbols returns the live universe, or static when no provider is set.
@@ -116,6 +119,16 @@ func NewHandler(o Options) http.Handler {
 			v, err := o.Calibration(r.Context())
 			if err != nil {
 				writeError(w, http.StatusInternalServerError, "calibration unavailable")
+				return
+			}
+			writeJSON(w, http.StatusOK, v)
+		})
+	}
+	if o.Stops != nil {
+		mux.HandleFunc("GET /api/v1/broker/stops", func(w http.ResponseWriter, r *http.Request) {
+			v, err := o.Stops(r.Context())
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "stops unavailable")
 				return
 			}
 			writeJSON(w, http.StatusOK, v)

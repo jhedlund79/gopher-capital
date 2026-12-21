@@ -8,6 +8,7 @@ import { RiskProfilesCard } from '@/components/RiskProfiles'
 import { MarketFiltersCard } from '@/components/MarketFiltersCard'
 import { LiveReadinessCard } from '@/components/LiveReadinessCard'
 import { SafeguardsCard } from '@/components/SafeguardsCard'
+import { OpsCard } from '@/components/OpsCard'
 import { StrategySettings } from '@/components/StrategySettings'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -426,6 +427,7 @@ export function SettingsPage() {
       <StrategySettings key={strategyRev} token={token} onSaved={() => setProfileRev((x) => x + 1)} />
       <AlertsCard view={view} token={token} onSaved={setView} />
       <SafeguardsCard token={token} />
+      <OpsCard />
       <LiveReadinessCard tradingMode={view.trading_mode} liveEnabled={view.live_trading_enabled} />
     </div>
   )

@@ -1054,6 +1054,21 @@ components:
         ok: { type: boolean }
         detail: { type: string }
         critical: { type: boolean, description: A failing critical check makes the heartbeat report unhealthy }
+    ProtectiveStop:
+      type: object
+      properties:
+        client_id: { type: string }
+        account_id: { type: string }
+        symbol: { type: string }
+        seq: { type: integer }
+        qty: { type: integer, description: micro-shares }
+        stop_cents: { type: integer }
+        status: { type: string, enum: [pending, working, done] }
+        broker_status: { type: string }
+        filled_qty: { type: integer }
+        note: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
     CalibrationSide:
       type: object
       properties:
@@ -1976,6 +1991,21 @@ paths:
       operationId: getOps
       responses:
         "200": { description: Ops status, content: { application/json: { schema: { $ref: "#/components/schemas/OpsView" } } } }
+  /broker/stops:
+    get:
+      summary: Protective stop orders held at Alpaca paper for the current account (D-044)
+      operationId: getBrokerStops
+      responses:
+        "200":
+          description: Active and recent stops
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: { type: boolean }
+                  active: { type: array, items: { $ref: "#/components/schemas/ProtectiveStop" } }
+                  recent: { type: array, items: { $ref: "#/components/schemas/ProtectiveStop" } }
   /calibration:
     get:
       summary: Real Alpaca paper fills measured against the quote at submit, compared with SIM_SLIPPAGE_BPS (D-048)

@@ -66,7 +66,7 @@ export function OverviewPage() {
           <CardHeader>
             <CardTitle>Open positions</CardTitle>
             <CardDescription>
-              Marked at the bid. Every position is closed before the market closes. Session ends {exchangeTime(v.session.ends_at)}.
+              Marked at the bid. Every position is closed before the market closes. {v.session.continuous ? 'Continuous session: no planned end.' : `Session ends ${exchangeTime(v.session.ends_at)}.`}
             </CardDescription>
           </CardHeader>
           <CardContent>

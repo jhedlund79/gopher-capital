@@ -40,7 +40,8 @@ const run: AutopilotRun = {
 const status = (over: Partial<AutopilotStatus> = {}): AutopilotStatus => ({
   settings: { enabled: true, paused: false, nightly: true, weekly: true, use_ai: true, nightly_candidates: 8, weekly_candidates: 24, oos_pct: 30,
     min_trades: 6, margin_pct: 10, margin_cents: 200, max_drawdown_worsen_pct: 10, max_step_pct: 25, cooldown_hours: 72, monitor_sessions: 5,
-    rollback_drawdown_mult: 1.5 },
+    rollback_drawdown_mult: 1.5, require_approval: false, max_drift_pct: 50, holdout_budget: 40, consistency_blocks: 3 },
+  approval_required: false, anchors: { momentum: { rsi_min: 50 } }, holdout: { out_from: '2026-11-20', out_sessions: 21, peeks: 12 },
   next_run: '2026-12-21T21:45:00Z', next_run_kind: 'nightly', last_run: run, monitoring: promotion, recent: promotion,
   sources: ['tuner:search', 'tuner:ai'], never_tuned: ['Daily loss limit', 'Per-trade risk cap ($5)'], bounds: {}, counts: { promote: 1, reject: 1 },
   ...over,
@@ -60,6 +61,7 @@ beforeEach(() => {
       : url.includes('/autopilot/revert/') ? { ...promotion, id: 8, action: 'revert', status: 'done' }
       : url.includes('/autopilot/settings') ? { ...current.settings, ...(JSON.parse(String(init?.body)) as object) }
       : url.includes('/autopilot/run') ? { run_id: 'ap_2' }
+      : url.includes('/autopilot/approve/') ? { ...promotion, id: 9, status: 'monitoring' }
       : current
     return Promise.resolve(new Response(JSON.stringify(body), { status: url.includes('/autopilot/run') ? 202 : 200 }))
   }))
@@ -83,6 +85,19 @@ describe('AutopilotPage', () => {
     expect(within(screen.getByTestId('change-6')).getByText('template text')).toBeInTheDocument()
     expect(within(screen.getByTestId('change-6')).queryByRole('button', { name: /Revert/ })).toBeNull()
     expect(screen.getByText('Daily loss limit')).toBeInTheDocument()
+  })
+
+  it('shows the holdout budget and approves a proposal with the token', async () => {
+    current = status({ approval_required: true, proposed: { ...promotion, id: 9, status: 'proposed' } })
+    page()
+    const card = await screen.findByTestId('autopilot-proposal')
+    expect(card).toHaveTextContent('Proposed change #9')
+    expect(screen.getByTestId('overfit-guards')).toHaveTextContent('12 / 40')
+    expect(screen.getByTestId('overfit-guards')).toHaveTextContent('Required')
+    fireEvent.click(within(card).getByRole('button', { name: /Approve and apply/ }))
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/autopilot/approve/9') && c.init?.method === 'POST')).toBe(true))
+    const call = calls.find((c) => c.url.endsWith('/autopilot/approve/9'))
+    expect((call?.init?.headers as Record<string, string>).Authorization).toBe('Bearer tok')
   })
 
   it('reverts a promotion with the token after confirmation', async () => {

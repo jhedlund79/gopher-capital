@@ -58,7 +58,9 @@ const run = {
 
 const status = {
   settings: { enabled: true, paused: false, nightly: true, weekly: true, use_ai: true, nightly_candidates: 8, weekly_candidates: 24, oos_pct: 30, min_trades: 6,
-    margin_pct: 10, margin_cents: 200, max_drawdown_worsen_pct: 10, max_step_pct: 25, cooldown_hours: 72, monitor_sessions: 5, rollback_drawdown_mult: 1.5 },
+    margin_pct: 10, margin_cents: 200, max_drawdown_worsen_pct: 10, max_step_pct: 25, cooldown_hours: 72, monitor_sessions: 5, rollback_drawdown_mult: 1.5,
+    require_approval: false, max_drift_pct: 50, holdout_budget: 40, consistency_blocks: 3 },
+  approval_required: false, anchors: { momentum: { rsi_min: 50 } }, holdout: { out_from: '2026-11-20', out_sessions: 21, peeks: 9 },
   next_run: new Date(now + 5 * 3600_000).toISOString(), next_run_kind: 'nightly', last_run: run, monitoring: promotion, recent: promotion,
   sources: ['tuner:search', 'tuner:ai'], bounds: {}, counts: { promote: 3, rollback: 1, revert: 0, reject: 5 },
   never_tuned: ['Daily loss limit', 'Per-trade risk cap ($5)', 'Max exposure (≤ starting capital)', 'Max position value', 'Max open positions',

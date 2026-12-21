@@ -6,6 +6,95 @@ export interface SafeguardConfig {
   max_quote_age_seconds: number
   enforce_settlement: boolean
   flatten_on_kill: boolean
+  /** Account loss limits (D-043): engage the kill switch and flatten. */
+  max_weekly_loss_pct: number
+  max_drawdown_pct: number
+  /** Runaway-order breaker: engages the kill switch without flattening. */
+  max_entries_per_minute: number
+  max_orders_per_day: number
+}
+
+export interface LossState {
+  account_id: string
+  peak_equity_cents: number
+  peak_at?: string
+  armed_at?: string
+  halted: boolean
+  reason?: string
+  halted_at?: string
+  equity_cents: number
+  week_start_equity_cents: number
+  weekly_loss_pct: number
+  drawdown_pct: number
+  orders_today: number
+  entries_last_minute: number
+  checked_at?: string
+}
+
+export interface ProtectiveStop {
+  client_id: string
+  account_id: string
+  symbol: string
+  seq: number
+  /** micro-shares */
+  qty: number
+  stop_cents: number
+  status: 'pending' | 'working' | 'done'
+  broker_status: string
+  filled_qty: number
+  note?: string
+  created_at: string
+  updated_at: string
+}
+
+export interface StopsView {
+  enabled: boolean
+  active: ProtectiveStop[]
+  recent: ProtectiveStop[]
+}
+
+export interface OpsCheck {
+  name: string
+  ok: boolean
+  detail: string
+  critical: boolean
+}
+
+export interface OpsView {
+  healthy: boolean
+  problems: string[] | null
+  checks: OpsCheck[] | null
+  checked_at?: string
+  heartbeat: { enabled: boolean; last_ping?: string; last_ok: boolean; healthy: boolean; summary: string; error?: string; interval_seconds: number; fail_url_set: boolean }
+  remote_kill: { enabled: boolean; connected: boolean; error?: string; last_command?: string }
+  last_sleep?: { ended: string; duration_ns: number }
+  power: { system_sleep_minutes: number; autorestart: boolean; known: boolean }
+  caffeinate: boolean
+}
+
+export interface CalibrationSide {
+  n: number
+  mean_bps: number
+  median_bps: number
+  p75_bps: number
+  p90_bps: number
+  worst_bps: number
+  spread_bps: number
+}
+
+export interface Calibration {
+  generated_at: string
+  since: string
+  configured_bps: number
+  buy: CalibrationSide
+  sell: CalibrationSide
+  all: CalibrationSide
+  recommended_bps: number
+  status: 'insufficient_data' | 'ok' | 'optimistic'
+  min_samples: number
+  message: string
+  auto: boolean
+  effective_bps: number
 }
 
 export interface KillSwitch {
@@ -25,6 +114,8 @@ export interface ReconcileState {
   last_mismatch_at?: string
   clean_since?: string
   mismatch_streak: number
+  /** Cash movement drift vs Alpaca (D-045); absent until measured. */
+  cash_drift_cents?: number
 }
 
 export interface DayTradeInfo {
@@ -39,6 +130,8 @@ export interface AccountSnapshot {
   source: 'simulator' | 'alpaca_paper'
   type: 'cash' | 'margin'
   multiplier: number
+  /** The broker's own type when ACCOUNT_TYPE=cash treats a margin account as cash. */
+  broker_type?: 'cash' | 'margin'
   status?: string
   cash_cents: number
   buying_power_cents: number
@@ -55,6 +148,7 @@ export interface AccountSnapshot {
 export interface SafeguardsView {
   kill_switch: KillSwitch
   reconciliation: ReconcileState
+  loss_limits: LossState
   config: SafeguardConfig
   account?: AccountSnapshot
   account_error?: string

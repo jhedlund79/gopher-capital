@@ -4,6 +4,8 @@ import { useState } from 'react'
 import { ApiTokenField } from '@/components/ApiTokenField'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Dialog,
@@ -31,12 +33,13 @@ export function SimControls({ view, onChange }: { view?: SimulationView; onChang
   const status = view?.session?.status
   const active = status === 'running' || status === 'paused'
 
+  const [continuous, setContinuous] = useState(false)
   const run = async (action: SimAction) => {
     setBusy(action)
     setError('')
     setDone('')
     try {
-      await controlSimulation(action, token)
+      await controlSimulation(action, token, 'dashboard', { continuous: action === 'start' && continuous })
       rememberManualToken(tokenState)
       setDone(`${action.replace('-', ' ')}: done`)
       onChange?.()
@@ -63,11 +66,22 @@ export function SimControls({ view, onChange }: { view?: SimulationView; onChang
           </Alert>
         )}
         {done && <p className="text-muted-foreground text-sm capitalize">{done}</p>}
+        {!active && (
+          <div className="flex items-start justify-between gap-4 rounded-md border p-3">
+            <div className="space-y-0.5">
+              <Label htmlFor="sim-continuous">Run continuously</Label>
+              <p className="text-muted-foreground text-xs">
+                No planned end: the session keeps trading day after day until you end it. Off runs the 30-day research session.
+              </p>
+            </div>
+            <Switch id="sim-continuous" checked={continuous} onCheckedChange={setContinuous} />
+          </div>
+        )}
       </CardContent>
       <CardFooter className="flex flex-wrap gap-2">
         {!active && (
           <Button disabled={!token || busy !== null} onClick={() => run('start')}>
-            <Play /> Start 30-day simulation
+            <Play /> {continuous ? 'Start continuous session' : 'Start 30-day simulation'}
           </Button>
         )}
         {status === 'running' && (

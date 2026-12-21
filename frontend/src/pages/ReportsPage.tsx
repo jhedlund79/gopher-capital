@@ -99,7 +99,7 @@ function Final({ r, stored, storedAt }: { r: FinalReport; stored: boolean; store
           {!r.complete && <Badge variant="secondary">Session still {sess.status}</Badge>}
         </div>
         <p className="text-muted-foreground text-sm">
-          {exchangeTime(sess.started_at)} to {exchangeTime(sess.ended_at ?? sess.ends_at)} · {sess.duration_days} calendar days ·{' '}
+          {exchangeTime(sess.started_at)} to {sess.continuous && !sess.ended_at ? 'now' : exchangeTime(sess.ended_at ?? sess.ends_at)} · {sess.continuous ? 'continuous' : `${sess.duration_days} calendar days`} ·{' '}
           {stored ? `stored ${etShort(storedAt ?? r.generated_at)}` : `computed ${etShort(r.generated_at)}`}
         </p>
       </div>

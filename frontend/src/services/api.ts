@@ -144,11 +144,11 @@ export const applyProfile = (id: string, token: string) =>
   postJSON<ProfilesView>(`/profiles/${encodeURIComponent(id)}/apply`, token, {})
 
 /** Sends a simulation control request. The API token is required. */
-export async function controlSimulation(action: SimAction, token: string, reason = 'dashboard'): Promise<void> {
+export async function controlSimulation(action: SimAction, token: string, reason = 'dashboard', opts: { continuous?: boolean } = {}): Promise<void> {
   const res = await fetch(`${BASE}/simulation/${action}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(action === 'start' ? { name: reason } : { reason }),
+    body: JSON.stringify(action === 'start' ? { name: reason, ...(opts.continuous ? { continuous: true } : {}) } : { reason }),
   })
   if (!res.ok) {
     let detail = ''
@@ -272,6 +272,15 @@ export const runAutopilot = (token: string) => postJSON<{ run_id: string }>('/au
 export const cancelAutopilot = (token: string) => postJSON<{ cancelled: boolean }>('/autopilot/cancel', token, {})
 
 /** Undoes an automatic promotion. The API token is required (audited). */
+/** Approves the pending proposal (approval mode). */
+export const approveAutopilotChange = (id: number, token: string) => postJSON<AutopilotChange>(`/autopilot/approve/${id}`, token, {})
+
+/** Dismisses the pending proposal. */
+export const dismissAutopilotChange = (id: number, token: string) => postJSON<AutopilotChange>(`/autopilot/dismiss/${id}`, token, {})
+
+/** Accepts the current parameters as the new drift anchors. */
+export const reanchorAutopilot = (token: string) => postJSON<unknown>('/autopilot/reanchor', token, {})
+
 export const revertAutopilotChange = (id: number, token: string) => postJSON<AutopilotChange>(`/autopilot/revert/${id}`, token, {})
 
 export const saveAutopilotSettings = (patch: Partial<AutopilotSettings>, token: string) =>

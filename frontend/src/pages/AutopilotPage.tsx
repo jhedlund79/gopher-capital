@@ -1,4 +1,4 @@
-import { ArrowRight, Brain, CircleCheck, CircleX, FileText, Lock, Pause, Play, ShieldCheck, Square, Undo2, WandSparkles } from 'lucide-react'
+import { ArrowRight, Brain, Check, CircleCheck, CircleX, FileText, Lock, Pause, Play, ShieldCheck, Square, Undo2, WandSparkles, X } from 'lucide-react'
 import { useCallback, useState } from 'react'
 
 import { ApiTokenField } from '@/components/ApiTokenField'
@@ -35,6 +35,9 @@ import {
   getAutopilot,
   getAutopilotCandidates,
   getAutopilotHistory,
+  approveAutopilotChange,
+  dismissAutopilotChange,
+  reanchorAutopilot,
   revertAutopilotChange,
   runAutopilot,
   saveAutopilotSettings,
@@ -347,7 +350,7 @@ function Leaderboard({ run, running, step }: { run: AutopilotRun | null; running
   )
 }
 
-type NumKey = 'margin_pct' | 'margin_cents' | 'max_drawdown_worsen_pct' | 'max_step_pct' | 'min_trades' | 'cooldown_hours' | 'monitor_sessions' | 'oos_pct' | 'nightly_candidates' | 'weekly_candidates' | 'rollback_drawdown_mult'
+type NumKey = 'max_drift_pct' | 'holdout_budget' | 'consistency_blocks' | 'margin_pct' | 'margin_cents' | 'max_drawdown_worsen_pct' | 'max_step_pct' | 'min_trades' | 'cooldown_hours' | 'monitor_sessions' | 'oos_pct' | 'nightly_candidates' | 'weekly_candidates' | 'rollback_drawdown_mult'
 
 const numFields: { k: NumKey; label: string; help: string; scale?: number }[] = [
   { k: 'margin_pct', label: 'Beat by (%)', help: 'Out-of-sample net P&L must beat the current settings by this share…' },
@@ -361,6 +364,9 @@ const numFields: { k: NumKey; label: string; help: string; scale?: number }[] = 
   { k: 'oos_pct', label: 'Held out (%)', help: 'Most recent sessions kept for out-of-sample' },
   { k: 'nightly_candidates', label: 'Nightly candidates', help: '1–24' },
   { k: 'weekly_candidates', label: 'Weekly candidates', help: '1–60, Saturdays' },
+  { k: 'max_drift_pct', label: 'Max drift (%)', help: 'Total distance from the anchor, as % of the range' },
+  { k: 'holdout_budget', label: 'Holdout budget', help: 'Replays per holdout before it must roll forward' },
+  { k: 'consistency_blocks', label: 'Consistency blocks', help: 'Holdout blocks; may trail in at most one' },
 ]
 
 function SettingsCard({ s, st, token, setToken, onSaved }: {
@@ -388,7 +394,7 @@ function SettingsCard({ s, st, token, setToken, onSaved }: {
       setBusy(false)
     }
   }
-  const toggle = (k: 'nightly' | 'weekly' | 'use_ai', label: string, help: string) => (
+  const toggle = (k: 'nightly' | 'weekly' | 'use_ai' | 'require_approval', label: string, help: string) => (
     <label className="flex items-start gap-3 rounded-lg border p-3">
       <Switch checked={form[k]} onCheckedChange={(c) => setForm({ ...form, [k]: c })} aria-label={label} />
       <span className="space-y-0.5">
@@ -407,10 +413,11 @@ function SettingsCard({ s, st, token, setToken, onSaved }: {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           {toggle('nightly', 'Nightly run', 'After the close on trading days')}
           {toggle('weekly', 'Weekly deeper run', 'Saturdays, more candidates')}
           {toggle('use_ai', 'Local AI', 'tuner:ai suggestions and plain-English explanations')}
+          {toggle('require_approval', 'Ask before applying', 'Winners wait for your approval (always on with real money)')}
         </div>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {numFields.map((f) => (
@@ -443,6 +450,87 @@ function SettingsCard({ s, st, token, setToken, onSaved }: {
         </div>
       </CardContent>
     </Card>
+  )
+}
+
+/** A winner waiting for approval (approval mode, D-047). */
+function ProposalCard({ ch, token, onDone }: { ch: AutopilotChange; token: TokenState; onDone: () => void }) {
+  const [busy, setBusy] = useState('')
+  const [msg, setMsg] = useState('')
+  const t = tokenOf(token)
+  const act = async (kind: 'approve' | 'dismiss') => {
+    setBusy(kind)
+    setMsg('')
+    try {
+      await (kind === 'approve' ? approveAutopilotChange(ch.id, t) : dismissAutopilotChange(ch.id, t))
+      rememberManualToken(token)
+      onDone()
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy('')
+    }
+  }
+  const expires = new Date(new Date(ch.created_at).getTime() + 72 * 3600_000).toISOString()
+  return (
+    <Card className="border-foreground/40 border-2" data-testid="autopilot-proposal">
+      <CardHeader>
+        <CardTitle>Proposed change #{ch.id} · {ch.strategy_id}</CardTitle>
+        <CardDescription>
+          Passed every guardrail and is waiting for you. Nothing changes until you approve; it is re-checked against the current settings first.
+          Expires {exchangeTime(expires)}.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <DiffTable diff={ch.diff} />
+        {ch.explanation && <p className="text-muted-foreground text-sm">{ch.explanation}</p>}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" disabled={!t || !!busy} onClick={() => act('approve')}><Check /> Approve and apply</Button>
+          <Button size="sm" variant="outline" disabled={!t || !!busy} onClick={() => act('dismiss')}><X /> Dismiss</Button>
+          {msg && <span className="text-sm font-medium" role="alert">{msg}</span>}
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+/** Drift anchors and the holdout budget: limits on how far and how often tuning may chase the data. */
+function OverfitGuards({ st, token, onDone }: { st: AutopilotStatus; token: TokenState; onDone: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const s = st.settings
+  const h = st.holdout
+  const anchored = Object.keys(st.anchors ?? {})
+  const t = tokenOf(token)
+  const reanchor = async () => {
+    setBusy(true)
+    setMsg('')
+    try {
+      await reanchorAutopilot(t)
+      rememberManualToken(token)
+      setMsg('Anchors reset to the current parameters.')
+      onDone()
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-3" data-testid="overfit-guards">
+      <Kpi label="Approval" value={st.approval_required ? 'Required' : 'Automatic'}
+        sub={st.approval_required ? 'Winners wait for you (72 h)' : 'Winners apply when every guardrail passes'} />
+      <Kpi label="Holdout budget" value={h ? `${h.peeks} / ${s.holdout_budget}` : `0 / ${s.holdout_budget}`}
+        sub={h ? `${h.out_sessions} held-out sessions from ${h.out_from}` : 'No replay on the current holdout yet'} />
+      <Kpi label="Drift anchors" value={`±${s.max_drift_pct}%`}
+        sub={
+          <span className="flex flex-wrap items-center gap-2">
+            {anchored.length ? `${anchored.length} strateg${anchored.length === 1 ? 'y' : 'ies'} anchored` : 'Set on first run'}
+            <Button size="sm" variant="ghost" className="h-6 px-2" disabled={!t || busy} onClick={reanchor}>Re-anchor here</Button>
+            {msg && <span role="status">{msg}</span>}
+          </span>
+        } />
+    </div>
   )
 }
 
@@ -503,6 +591,8 @@ function Body({ st, reload, token, setToken }: { st: AutopilotStatus; reload: ()
         <Kpi label="Changes" value={st.counts.promote ?? 0}
           sub={`${st.counts.rollback ?? 0} rolled back · ${st.counts.revert ?? 0} reverted · ${st.counts.reject ?? 0} rejected`} />
       </div>
+      {st.proposed && <ProposalCard ch={st.proposed} token={token} onDone={reload} />}
+      <OverfitGuards st={st} token={token} onDone={reload} />
       {st.monitoring && (
         <Alert>
           <ShieldCheck />

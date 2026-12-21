@@ -195,6 +195,8 @@ export interface SimSession {
   ends_at: string
   ended_at?: string
   notes?: string
+  /** No planned end (production mode, D-046); ends_at is far in the future. */
+  continuous?: boolean
 }
 
 export interface SimAccount {
@@ -1010,7 +1012,7 @@ export interface AutopilotParamDiff {
 }
 
 export type AutopilotAction = 'promote' | 'rollback' | 'revert' | 'reject'
-export type AutopilotChangeStatus = 'monitoring' | 'confirmed' | 'rolled_back' | 'reverted' | 'superseded' | 'rejected' | 'done'
+export type AutopilotChangeStatus = 'monitoring' | 'confirmed' | 'rolled_back' | 'reverted' | 'superseded' | 'rejected' | 'done' | 'proposed' | 'dismissed' | 'expired'
 
 export interface AutopilotChange {
   id: number
@@ -1086,6 +1088,14 @@ export interface AutopilotSettings {
   cooldown_hours: number
   monitor_sessions: number
   rollback_drawdown_mult: number
+  /** Winners become proposals a person approves (always on with real money, D-047). */
+  require_approval: boolean
+  /** Each parameter stays within this % of its range from its anchor. */
+  max_drift_pct: number
+  /** Out-of-sample replays one holdout allows before it must roll forward. */
+  holdout_budget: number
+  /** Holdout blocks; a winner may trail the current settings in at most one. */
+  consistency_blocks: number
 }
 
 export interface AutopilotBound {
@@ -1108,6 +1118,12 @@ export interface AutopilotStatus {
   never_tuned: string[]
   bounds: Record<string, Record<string, AutopilotBound>>
   counts: Partial<Record<AutopilotAction, number>>
+  /** Winner waiting for approval (approval mode). */
+  proposed?: AutopilotChange
+  approval_required: boolean
+  holdout?: { out_from: string; out_sessions: number; peeks: number }
+  /** Parameters each strategy may drift from (max_drift_pct). */
+  anchors: Record<string, Record<string, unknown>> | null
 }
 
 export interface AutopilotCandidates {

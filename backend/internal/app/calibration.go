@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/alpacapaper"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/calibration"
 )
 
@@ -79,4 +80,36 @@ func (a *App) slippageFor(r calibration.Report) float64 {
 		return a.cfg.SimSlippageBps
 	}
 	return calibration.Effective(a.cfg.SimSlippageBps, r)
+}
+
+// StopsView is GET /api/v1/broker/stops.
+type StopsView struct {
+	// Enabled is true when the paper broker places protective stops.
+	Enabled bool                         `json:"enabled"`
+	Active  []alpacapaper.ProtectiveStop `json:"active"`
+	Recent  []alpacapaper.ProtectiveStop `json:"recent"`
+}
+
+// StopsStatus builds GET /api/v1/broker/stops for the current account.
+func (a *App) StopsStatus(ctx context.Context) (any, error) {
+	v := StopsView{Enabled: a.cfg.PaperBrokerActive() && a.cfg.PaperBrokerStops,
+		Active: []alpacapaper.ProtectiveStop{}, Recent: []alpacapaper.ProtectiveStop{}}
+	acct := a.engine.AccountID(ctx)
+	if acct == "" {
+		return v, nil
+	}
+	var err error
+	if v.Active, err = a.db.Stops().ActiveStops(ctx, acct); err != nil {
+		return nil, err
+	}
+	if v.Recent, err = a.db.Stops().RecentStops(ctx, acct, 20); err != nil {
+		return nil, err
+	}
+	if v.Active == nil {
+		v.Active = []alpacapaper.ProtectiveStop{}
+	}
+	if v.Recent == nil {
+		v.Recent = []alpacapaper.ProtectiveStop{}
+	}
+	return v, nil
 }

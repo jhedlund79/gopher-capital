@@ -22,8 +22,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { ago, usd } from '@/lib/format'
 import { rememberManualToken, tokenOf, type TokenState } from '@/lib/token'
-import { clearReconcileHalt, getSafeguards, reconcileNow, saveSafeguardConfig, setKillSwitch } from '@/services/safeguards'
-import type { SafeguardConfig, SafeguardsView } from '@/types/safeguards'
+import { clearReconcileHalt, getSafeguards, getStops, reconcileNow, saveSafeguardConfig, setKillSwitch } from '@/services/safeguards'
+import type { SafeguardConfig, SafeguardsView, StopsView } from '@/types/safeguards'
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -188,6 +188,7 @@ function Reconciliation({ view, token, onChange }: { view: SafeguardsView; token
         </Badge>
         <span className="text-muted-foreground text-xs">
           Local book vs {brokerLabel(r.broker || view.broker)} · checked {ago(r.checked_at)} · every minute
+          {r.cash_drift_cents !== undefined && ` · cash drift ${usd(r.cash_drift_cents)}`}
         </span>
         <div className="ml-auto flex gap-2">
           <Button size="sm" variant="outline" disabled={!t || busy !== ''} onClick={() => run('check')}>
@@ -233,6 +234,11 @@ function BrokerAccount({ view }: { view: SafeguardsView }) {
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="text-sm font-medium">Broker account</h3>
         <Badge variant="outline">{a.type === 'cash' ? 'Cash account' : `Margin ×${a.multiplier}`}</Badge>
+        {a.broker_type && a.broker_type !== a.type && (
+          <span className="text-muted-foreground text-xs" data-testid="broker-type-note">
+            Alpaca account is {a.broker_type} ×{a.multiplier}; traded as cash (ACCOUNT_TYPE=cash)
+          </span>
+        )}
         {a.blocked && <Badge variant="destructive">{a.blocked_reason}</Badge>}
         <span className="text-muted-foreground text-xs">
           {a.source === 'alpaca_paper' ? 'Read from Alpaca paper' : 'Local ledger'} · {ago(a.fetched_at)}
@@ -302,6 +308,17 @@ function Limits({ view, token, onSaved }: { view: SafeguardsView; token: TokenSt
         <NumField id="sg-age" label="Max quote age (s)" help="Older quotes block entries."
           value={c.max_quote_age_seconds} onChange={(v) => set({ max_quote_age_seconds: v })} />
       </div>
+      <h3 className="pt-2 text-sm font-medium">Account loss limits and order-rate breaker</h3>
+      <div className="grid gap-4 sm:grid-cols-4">
+        <NumField id="sg-weekly" label="Max weekly loss (%)" help="Of equity since Monday's open. Breach: kill switch + close all." step={0.5}
+          value={c.max_weekly_loss_pct} onChange={(v) => set({ max_weekly_loss_pct: v })} />
+        <NumField id="sg-dd" label="Max drawdown (%)" help="From the equity peak. Breach: kill switch + close all." step={0.5}
+          value={c.max_drawdown_pct} onChange={(v) => set({ max_drawdown_pct: v })} />
+        <NumField id="sg-rate" label="Max entries / minute" help="More means a runaway loop: kill switch, positions kept."
+          value={c.max_entries_per_minute} onChange={(v) => set({ max_entries_per_minute: v })} />
+        <NumField id="sg-day" label="Max orders / day" help="Entries and exits in this session today. More: kill switch, positions kept."
+          value={c.max_orders_per_day} onChange={(v) => set({ max_orders_per_day: v })} />
+      </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-0.5">
@@ -328,6 +345,90 @@ function Limits({ view, token, onSaved }: { view: SafeguardsView; token: TokenSt
   )
 }
 
+const pct = (v: number) => `${v.toFixed(1)}%`
+
+function LossLimits({ view }: { view: SafeguardsView }) {
+  const l = view.loss_limits
+  const c = view.config
+  if (!l) return null
+  return (
+    <div className="space-y-3" data-testid="loss-limits">
+      <div className="flex flex-wrap items-center gap-3">
+        <h3 className="text-sm font-medium">Account loss limits</h3>
+        <Badge variant={l.halted ? 'destructive' : 'outline'}>{l.halted ? 'Breached' : 'Within limits'}</Badge>
+        <span className="text-muted-foreground text-xs">checked {ago(l.checked_at)} · every minute</span>
+      </div>
+      {l.halted && (
+        <Alert variant="destructive">
+          <TriangleAlert />
+          <AlertTitle>Kill switch engaged by a loss limit</AlertTitle>
+          <AlertDescription>{l.reason ?? 'Limit breached'}. Releasing the kill switch re-arms the limits from the current equity.</AlertDescription>
+        </Alert>
+      )}
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <Stat label="Weekly loss" value={pct(l.weekly_loss_pct)} hint={`limit ${pct(c.max_weekly_loss_pct)}`} />
+        <Stat label="Drawdown from peak" value={pct(l.drawdown_pct)} hint={`limit ${pct(c.max_drawdown_pct)} · peak ${usd(l.peak_equity_cents)}`} />
+        <Stat label="Entries last minute" value={String(l.entries_last_minute)} hint={`limit ${c.max_entries_per_minute}`} />
+        <Stat label="Orders today" value={String(l.orders_today)} hint={`limit ${c.max_orders_per_day}`} />
+      </div>
+    </div>
+  )
+}
+
+const shares = (micro: number) => (micro / 1e6).toLocaleString(undefined, { maximumFractionDigits: 6 })
+
+/** Protective stop orders resting at Alpaca paper (D-044). */
+function ProtectiveStops() {
+  const [v, setV] = useState<StopsView | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    const load = () => getStops().then((x) => (setV(x), setError('')), (e: unknown) => setError(errText(e)))
+    load()
+    const t = setInterval(load, 30_000)
+    return () => clearInterval(t)
+  }, [])
+  return (
+    <div className="space-y-3" data-testid="protective-stops">
+      <div className="flex flex-wrap items-center gap-3">
+        <h3 className="text-sm font-medium">Broker-held stops</h3>
+        {v && <Badge variant="outline">{v.enabled ? `${v.active.length} working` : 'Off'}</Badge>}
+        <span className="text-muted-foreground text-xs">
+          {v?.enabled
+            ? 'A stop order rests at Alpaca for every open position, so a stop still fires if this Mac is down.'
+            : 'Paper broker only: set BROKER_PROTECTIVE_STOPS=true. The simulator checks stops itself.'}
+        </span>
+      </div>
+      {error && <p className="text-destructive text-sm">{error}</p>}
+      {v && v.active.length > 0 && (
+        <div className="overflow-x-auto rounded-md border">
+          <table className="w-full text-sm">
+            <thead className="text-muted-foreground text-xs">
+              <tr className="border-b">
+                <th className="px-3 py-2 text-left font-medium">Symbol</th>
+                <th className="px-3 py-2 text-right font-medium">Shares</th>
+                <th className="px-3 py-2 text-right font-medium">Stop</th>
+                <th className="px-3 py-2 text-left font-medium">Status</th>
+                <th className="px-3 py-2 text-left font-medium">Updated</th>
+              </tr>
+            </thead>
+            <tbody>
+              {v.active.map((p) => (
+                <tr key={p.client_id} className="border-b last:border-0">
+                  <td className="px-3 py-2 font-mono">{p.symbol}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{shares(p.qty)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{usd(p.stop_cents)}</td>
+                  <td className="px-3 py-2">{p.broker_status || p.status}</td>
+                  <td className="text-muted-foreground px-3 py-2">{ago(p.updated_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** Settings: kill switch, reconciliation, broker account and pre-trade checks. */
 export function SafeguardsCard({ token }: { token: TokenState }) {
   const [view, error, reload, setView] = useSafeguards()
@@ -348,7 +449,11 @@ export function SafeguardsCard({ token }: { token: TokenState }) {
         <Separator />
         <Reconciliation view={view} token={token} onChange={reload} />
         <Separator />
+        <LossLimits view={view} />
+        <Separator />
         <BrokerAccount view={view} />
+        <Separator />
+        <ProtectiveStops />
         <Separator />
         <Limits key={JSON.stringify(view.config)} view={view} token={token} onSaved={setView} />
       </CardContent>

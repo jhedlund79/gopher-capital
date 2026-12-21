@@ -3,7 +3,10 @@
 export const safeguardsView = {
   kill_switch: { engaged: false, flattened: false, source: 'dashboard', at: '2026-12-21T14:00:00Z' },
   reconciliation: { halted: false, problems: [], broker: 'simulator', mismatch_streak: 0, checked_at: '2026-12-21T15:04:00Z', clean_since: '2026-12-21T09:00:00Z' },
-  config: { max_order_notional_cents: 25_000, price_collar_bps: 50, max_quote_age_seconds: 30, enforce_settlement: true, flatten_on_kill: false },
+  config: { max_order_notional_cents: 25_000, price_collar_bps: 50, max_quote_age_seconds: 30, enforce_settlement: true, flatten_on_kill: false,
+    max_weekly_loss_pct: 5, max_drawdown_pct: 10, max_entries_per_minute: 4, max_orders_per_day: 20 },
+  loss_limits: { account_id: 'acct_1', peak_equity_cents: 100_620, peak_at: '2026-12-18T20:00:00Z', halted: false, equity_cents: 100_190,
+    week_start_equity_cents: 100_400, weekly_loss_pct: 0.21, drawdown_pct: 0.43, orders_today: 4, entries_last_minute: 0, checked_at: '2026-12-21T15:04:00Z' },
   account: {
     source: 'simulator', type: 'cash', multiplier: 1, cash_cents: 98_450, buying_power_cents: 85_210, non_marginable_buying_power_cents: 85_210,
     equity_cents: 100_190, unsettled_proceeds_cents: 13_240, settled_cash_cents: 85_210, blocked: false,
@@ -32,7 +35,35 @@ export const readiness = {
   ],
 }
 
+export const opsView = {
+  healthy: true,
+  problems: [],
+  checked_at: '2026-12-21T15:02:00Z',
+  checks: [
+    { name: 'clock', ok: true, critical: true, detail: 'within 0s of Alpaca' },
+    { name: 'disk', ok: true, critical: true, detail: '182340 MB free' },
+    { name: 'sleep', ok: true, critical: false, detail: 'kept awake by caffeinate (launchd agent)' },
+    { name: 'power_restart', ok: true, critical: false, detail: 'restarts after a power failure' },
+  ],
+  heartbeat: { enabled: true, last_ping: '2026-12-21T15:04:00Z', last_ok: true, healthy: true, summary: 'ok', interval_seconds: 60, fail_url_set: true },
+  remote_kill: { enabled: true, connected: true },
+  power: { system_sleep_minutes: 0, autorestart: true, known: true },
+  caffeinate: true,
+}
+
+const calSide = { n: 18, mean_bps: 2.1, median_bps: 1.6, p75_bps: 3.9, p90_bps: 6.2, worst_bps: 11.4, spread_bps: 3.2 }
+export const calibration = {
+  generated_at: '2026-12-21T15:00:00Z', since: '2026-09-22T15:00:00Z', configured_bps: 5, buy: calSide, sell: calSide, all: calSide,
+  recommended_bps: 0, status: 'insufficient_data', min_samples: 30,
+  message: 'Not enough measured paper fills yet to judge the slippage setting.', auto: true, effective_bps: 5,
+}
+
+export const stops = { enabled: false, active: [], recent: [] }
+
 export function safeguardsFixture(p: string): unknown {
+  if (p === '/ops') return opsView
+  if (p === '/calibration') return calibration
+  if (p === '/broker/stops') return stops
   if (p === '/safeguards') return safeguardsView
   if (p === '/safeguards/readiness') return readiness
   if (p === '/safeguards/kill-switch') return safeguardsView.kill_switch

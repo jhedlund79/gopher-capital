@@ -1,4 +1,4 @@
-import type { KillSwitch, Readiness, ReconcileState, SafeguardConfig, SafeguardsView } from '@/types/safeguards'
+import type { Calibration, KillSwitch, OpsView, Readiness, ReconcileState, SafeguardConfig, SafeguardsView, StopsView } from '@/types/safeguards'
 
 const BASE = '/api/v1'
 
@@ -43,3 +43,21 @@ export const saveSafeguardConfig = (c: SafeguardConfig, token: string) =>
 export const reconcileNow = (token: string) => request<ReconcileState>('/safeguards/reconcile', authed('POST', token))
 
 export const clearReconcileHalt = (token: string) => request<ReconcileState>('/safeguards/reconcile/clear', authed('POST', token))
+
+export const getOps = (signal?: AbortSignal) =>
+  request<OpsView>('/ops', { signal }).then((v) => {
+    if (typeof v?.healthy !== 'boolean') throw new Error('unexpected ops response')
+    return v
+  })
+
+export const getCalibration = (signal?: AbortSignal) =>
+  request<Calibration>('/calibration', { signal }).then((v) => {
+    if (!v?.status || !v.all) throw new Error('unexpected calibration response')
+    return v
+  })
+
+export const getStops = (signal?: AbortSignal) =>
+  request<StopsView>('/broker/stops', { signal }).then((v) => {
+    if (!Array.isArray(v?.active)) throw new Error('unexpected stops response')
+    return v
+  })
