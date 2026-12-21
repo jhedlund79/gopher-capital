@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/backtest"
@@ -57,6 +59,9 @@ func (a *App) backtestConfig() backtest.Config {
 		Regime:      a.regimeForBacktest(),
 		HistoryFeed: a.market.HistoryFeed(),
 	}
+	if a.cfg.AlpacaConfigured() {
+		cfg.Splits = a.backtestSplits
+	}
 	if note, ok := a.historyRefused.Load().(string); ok && note != "" {
 		// The subscription refused the history feed: replay what was stored
 		// (the live feed) and say why, instead of suggesting a download.
@@ -64,6 +69,55 @@ func (a *App) backtestConfig() backtest.Config {
 		cfg.Notes = append(cfg.Notes, note)
 	}
 	return cfg
+}
+
+// splitCacheFor is how long a split list is reused: a comparison or an
+// autopilot run replays the same range many times.
+const splitCacheFor = 6 * time.Hour
+
+type splitCache struct {
+	mu   sync.Mutex
+	list map[string]splitEntry
+}
+
+type splitEntry struct {
+	at     time.Time
+	splits []market.Split
+}
+
+// backtestSplits lists the splits in a replayed range (a read-only Alpaca
+// call, cached). Errors are not cached.
+func (a *App) backtestSplits(ctx context.Context, symbols []string, from, to string) ([]market.Split, error) {
+	sp, ok := a.market.Splits()
+	if !ok {
+		return nil, errors.New("the market data provider has no split list")
+	}
+	key := from + "|" + to + "|" + strings.Join(symbols, ",")
+	c := &a.btSplits
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if e, ok := c.list[key]; ok && time.Since(e.at) < splitCacheFor {
+		return e.splits, nil
+	}
+	f, err := time.Parse(time.DateOnly, from)
+	if err != nil {
+		return nil, err
+	}
+	t, err := time.Parse(time.DateOnly, to)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	list, err := sp.Splits(ctx, symbols, f, t)
+	if err != nil {
+		return nil, err
+	}
+	if c.list == nil || len(c.list) > 200 {
+		c.list = map[string]splitEntry{}
+	}
+	c.list[key] = splitEntry{at: time.Now(), splits: list}
+	return list, nil
 }
 
 func enabledIDs(sts []strategy.Strategy) []string {

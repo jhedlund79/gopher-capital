@@ -24,7 +24,7 @@ test('backtest page compares presets with walk-forward and AI checks', async ({ 
   await page.goto('/#/backtest')
   await page.getByRole('radio', { name: 'Compare' }).click()
   await expect(page.getByTestId('compare-options')).toBeVisible()
-  await expect(page.getByText('Up to 8 replays · runs one at a time, cancellable')).toBeVisible()
+  await expect(page.getByText('Up to 20 replays · runs one at a time, cancellable')).toBeVisible()
   if (dir) await page.locator('form').screenshot({ path: `${dir}/compare-form.png` })
   await page.getByText('Presets, November').click()
   const detail = page.getByTestId('comparison-detail')
@@ -51,4 +51,18 @@ test('settings has the trade-protection rules, off by default', async ({ page })
   await rising.click()
   await expect(rising).toBeChecked()
   if (dir) await page.locator('[data-slot=card]', { has: rising }).screenshot({ path: `${dir}/protection.png` })
+})
+
+test('a comparison over several held-out periods shows each one and the total', async ({ page }) => {
+  await page.goto('/#/backtest')
+  await page.getByText('Rising stop, autumn').click()
+  const detail = page.getByTestId('comparison-detail')
+  await expect(detail.getByTestId('walk-forward-rolling').getByText('Following the pick')).toBeVisible()
+  await expect(detail.getByRole('columnheader', { name: /Period 3/ })).toBeVisible()
+  await detail.getByRole('radio', { name: 'Period 1' }).click()
+  await expect(detail.getByText('over held-out period 1')).toBeVisible()
+  if (dir) {
+    await page.waitForTimeout(600)
+    await detail.screenshot({ path: `${dir}/comparison-rolling.png` })
+  }
 })

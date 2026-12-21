@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
 )
 
@@ -26,12 +27,13 @@ const (
 )
 
 // Comparison bounds: a comparison is at most MaxVariants variants, each
-// replayed once (or twice with an out-of-sample split), plus at most two AI
-// runs, so at most 10 backtests.
+// replayed once, or twice per held-out period (at most MaxFolds), plus at
+// most two AI runs, so at most 34 backtests on parts of the range.
 const (
 	MaxVariants = 4
 	MinOOSPct   = 10
 	MaxOOSPct   = 50
+	MaxFolds    = 4
 	// minSplitSessions is the fewest sessions each side of a split needs.
 	minSplitSessions = 3
 	// maxCurvePoints bounds each stored equity curve in a comparison.
@@ -54,6 +56,10 @@ type CompareRequest struct {
 	// out-of-sample part. The variant with the best in-sample result is
 	// marked as the one a walk-forward selection would have chosen.
 	OOSPct int `json:"oos_pct,omitempty"`
+	// Folds, when above 1, repeats that check over several windows that roll
+	// forward through the range, so one lucky or unlucky held-out period does
+	// not decide (D-065). It needs OOSPct.
+	Folds int `json:"folds,omitempty"`
 	// AICompare replays the current settings with and without stored local
 	// AI reviews as a gate (never calling a model).
 	AICompare bool `json:"ai_compare,omitempty"`
@@ -83,6 +89,12 @@ func (c CompareRequest) Validate() error {
 	if c.OOSPct != 0 && (c.OOSPct < MinOOSPct || c.OOSPct > MaxOOSPct) {
 		return fmt.Errorf("out-of-sample share must be 0 or between %d%% and %d%%", MinOOSPct, MaxOOSPct)
 	}
+	if c.Folds < 0 || c.Folds > MaxFolds {
+		return fmt.Errorf("held-out periods must be 1 to %d", MaxFolds)
+	}
+	if c.Folds > 1 && c.OOSPct == 0 {
+		return errors.New("several held-out periods need an out-of-sample share")
+	}
 	return nil
 }
 
@@ -105,6 +117,49 @@ type CompareRow struct {
 	Full        *Segment `json:"full,omitempty"`          // no split
 	InSample    *Segment `json:"in_sample,omitempty"`     // with a split
 	OutOfSample *Segment `json:"out_of_sample,omitempty"` // with a split
+	// Folds and HeldOut are set with several held-out periods, in the order
+	// of Comparison.Folds.
+	Folds   []FoldResult `json:"folds,omitempty"`
+	HeldOut *HeldOut     `json:"held_out,omitempty"`
+}
+
+// FoldResult is one variant's two replays in one window.
+type FoldResult struct {
+	InSample    *Segment `json:"in_sample"`
+	OutOfSample *Segment `json:"out_of_sample"`
+}
+
+// HeldOut adds up results over the held-out periods. Each period starts
+// again from the starting capital, so the P&Ls are summed, not compounded.
+type HeldOut struct {
+	NetPnL     money.Cents `json:"net_pnl_cents"`
+	Trades     int         `json:"trades"`
+	Periods    int         `json:"periods"`
+	Profitable int         `json:"profitable_periods"`
+	// WithoutBest is the total without the best period: a gain that turns
+	// into a loss here came from one stretch of market.
+	WithoutBest money.Cents `json:"without_best_cents"`
+}
+
+func sumHeldOut(segs []*Segment) *HeldOut {
+	h := &HeldOut{}
+	best := money.Cents(math.MinInt64)
+	for _, s := range segs {
+		if s == nil {
+			continue
+		}
+		h.Periods++
+		h.NetPnL += s.Metrics.NetPnL
+		h.Trades += s.Metrics.Trades
+		if s.Metrics.NetPnL > 0 {
+			h.Profitable++
+		}
+		best = max(best, s.Metrics.NetPnL)
+	}
+	if h.Periods > 0 {
+		h.WithoutBest = h.NetPnL - best
+	}
+	return h
 }
 
 // Split describes a walk-forward (in-sample / out-of-sample) split.
@@ -136,15 +191,19 @@ type AIComparison struct {
 
 // Comparison is a stored comparison study.
 type Comparison struct {
-	ID         string         `json:"id"`
-	Name       string         `json:"name"`
-	CreatedAt  time.Time      `json:"created_at"`
-	Request    CompareRequest `json:"request"`
-	Rows       []CompareRow   `json:"rows"`
-	Split      *Split         `json:"split,omitempty"`
-	AI         *AIComparison  `json:"ai,omitempty"`
-	Warnings   []string       `json:"warnings"`
-	DurationMs int64          `json:"duration_ms"`
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	CreatedAt time.Time      `json:"created_at"`
+	Request   CompareRequest `json:"request"`
+	Rows      []CompareRow   `json:"rows"`
+	Split     *Split         `json:"split,omitempty"` // one held-out period
+	Folds     []Split        `json:"folds,omitempty"` // several, oldest first
+	// WalkForward follows the selected variant of each window through its
+	// held-out period (set with Folds).
+	WalkForward *HeldOut      `json:"walk_forward,omitempty"`
+	AI          *AIComparison `json:"ai,omitempty"`
+	Warnings    []string      `json:"warnings"`
+	DurationMs  int64         `json:"duration_ms"`
 }
 
 // ComparisonSummary is the list view of a comparison.
@@ -157,6 +216,7 @@ type ComparisonSummary struct {
 	Symbols   []string  `json:"symbols"`
 	Variants  []string  `json:"variants"`
 	OOSPct    int       `json:"oos_pct"`
+	Folds     int       `json:"folds,omitempty"`
 	AI        bool      `json:"ai_compare"`
 	// Best is the variant with the best headline result (out-of-sample
 	// when split), for the list view.
@@ -166,7 +226,7 @@ type ComparisonSummary struct {
 // Summary returns the list view.
 func (c Comparison) Summary() ComparisonSummary {
 	s := ComparisonSummary{ID: c.ID, Name: c.Name, CreatedAt: c.CreatedAt, From: c.Request.From, To: c.Request.To,
-		Symbols: c.Request.Symbols, Variants: c.Request.Variants, OOSPct: c.Request.OOSPct, AI: c.Request.AICompare}
+		Symbols: c.Request.Symbols, Variants: c.Request.Variants, OOSPct: c.Request.OOSPct, Folds: len(c.Folds), AI: c.Request.AICompare}
 	if s.Variants == nil {
 		s.Variants = []string{}
 	}
@@ -176,7 +236,10 @@ func (c Comparison) Summary() ComparisonSummary {
 		if seg == nil {
 			seg = r.OutOfSample
 		}
-		if seg != nil && int(seg.Metrics.NetPnL) > best {
+		switch {
+		case r.HeldOut != nil && int(r.HeldOut.NetPnL) > best:
+			best, s.Best = int(r.HeldOut.NetPnL), r.Variant
+		case seg != nil && int(seg.Metrics.NetPnL) > best:
 			best, s.Best = int(seg.Metrics.NetPnL), r.Variant
 		}
 	}
@@ -256,6 +319,7 @@ type step struct {
 	part    string // full | in_sample | out_of_sample | without_ai | with_ai
 	from    string
 	to      string
+	fold    int // index into Comparison.Folds
 }
 
 var partLabels = map[string]string{"full": "", "in_sample": "in-sample", "out_of_sample": "out-of-sample",
@@ -280,20 +344,26 @@ func (m *Manager) runCompare(ctx context.Context, id string, req CompareRequest,
 		labels[v] = label
 	}
 	if req.OOSPct > 0 {
-		sp, err := m.split(ctx, req)
+		folds, err := m.split(ctx, req)
 		if err != nil {
 			return c, err
 		}
-		c.Split = sp
-		for _, v := range req.Variants {
-			plan = append(plan, step{v, labels[v], "in_sample", sp.InFrom, sp.InTo})
+		if len(folds) == 1 {
+			c.Split = &folds[0]
+		} else {
+			c.Folds = folds
 		}
-		for _, v := range req.Variants {
-			plan = append(plan, step{v, labels[v], "out_of_sample", sp.OutFrom, sp.OutTo})
+		for i, sp := range folds {
+			for _, v := range req.Variants {
+				plan = append(plan, step{v, labels[v], "in_sample", sp.InFrom, sp.InTo, i})
+			}
+			for _, v := range req.Variants {
+				plan = append(plan, step{v, labels[v], "out_of_sample", sp.OutFrom, sp.OutTo, i})
+			}
 		}
 	} else {
 		for _, v := range req.Variants {
-			plan = append(plan, step{v, labels[v], "full", req.From, req.To})
+			plan = append(plan, step{v, labels[v], "full", req.From, req.To, 0})
 		}
 	}
 	var verdicts map[string]AIVerdict
@@ -305,9 +375,9 @@ func (m *Manager) runCompare(ctx context.Context, id string, req CompareRequest,
 		if c.AI.Available {
 			// Reuse the current-settings full run when there is one.
 			if !(slices.Contains(req.Variants, VariantCurrent) && req.OOSPct == 0) {
-				plan = append(plan, step{VariantCurrent, "Current settings", "without_ai", req.From, req.To})
+				plan = append(plan, step{VariantCurrent, "Current settings", "without_ai", req.From, req.To, 0})
 			}
-			plan = append(plan, step{VariantCurrent, "Current settings", "with_ai", req.From, req.To})
+			plan = append(plan, step{VariantCurrent, "Current settings", "with_ai", req.From, req.To, 0})
 		}
 	}
 	m.update(func(j *Job) { j.StepsTotal = len(plan) })
@@ -315,6 +385,9 @@ func (m *Manager) runCompare(ctx context.Context, id string, req CompareRequest,
 	rows := map[string]*CompareRow{}
 	for _, v := range req.Variants {
 		rows[v] = &CompareRow{Variant: v, Label: labels[v]}
+		if len(c.Folds) > 0 {
+			rows[v].Folds = make([]FoldResult, len(c.Folds))
+		}
 	}
 	for i, st := range plan {
 		if err := ctx.Err(); err != nil {
@@ -323,6 +396,9 @@ func (m *Manager) runCompare(ctx context.Context, id string, req CompareRequest,
 		stepName := st.label
 		if pl := partLabels[st.part]; pl != "" {
 			stepName += " · " + pl
+			if len(c.Folds) > 0 && (st.part == "in_sample" || st.part == "out_of_sample") {
+				stepName += fmt.Sprintf(" %d of %d", st.fold+1, len(c.Folds))
+			}
 		}
 		m.update(func(j *Job) { j.Step, j.StepsDone, j.Done, j.Total = stepName, i, 0, 0 })
 		cfg, _, err := m.resolve(base, st.variant)
@@ -356,22 +432,35 @@ func (m *Manager) runCompare(ctx context.Context, id string, req CompareRequest,
 		}
 		seg := &Segment{RunID: res.ID, From: st.from, To: st.to, ParamsHash: res.ParamsHash, Params: res.Params,
 			Limits: res.Limits, Metrics: res.Metrics, Equity: downsample(res.Equity, maxCurvePoints)}
-		switch st.part {
-		case "full":
+		part, inFold := st.part, len(c.Folds) > 0
+		switch {
+		case inFold && part == "in_sample":
+			rows[st.variant].Folds[st.fold].InSample = seg
+		case inFold && part == "out_of_sample":
+			rows[st.variant].Folds[st.fold].OutOfSample = seg
+		case part == "full":
 			rows[st.variant].Full = seg
-		case "in_sample":
+		case part == "in_sample":
 			rows[st.variant].InSample = seg
-		case "out_of_sample":
+		case part == "out_of_sample":
 			rows[st.variant].OutOfSample = seg
-		case "without_ai":
+		case part == "without_ai":
 			c.AI.WithoutAI = seg
-		case "with_ai":
+		case part == "with_ai":
 			c.AI.WithAI = seg
 		}
 	}
 	m.update(func(j *Job) { j.StepsDone = len(plan) })
 	for _, v := range req.Variants {
-		c.Rows = append(c.Rows, *rows[v])
+		r := rows[v]
+		if len(r.Folds) > 0 {
+			outs := make([]*Segment, len(r.Folds))
+			for i, f := range r.Folds {
+				outs[i] = f.OutOfSample
+			}
+			r.HeldOut = sumHeldOut(outs)
+		}
+		c.Rows = append(c.Rows, *r)
 	}
 	if c.AI != nil && c.AI.Available {
 		if c.AI.WithoutAI == nil {
@@ -386,7 +475,16 @@ func (m *Manager) runCompare(ctx context.Context, id string, req CompareRequest,
 		}
 	}
 	if c.Split != nil {
-		c.Split.Selected = selectInSample(c.Rows)
+		c.Split.Selected = selectInSample(c.Rows, func(r CompareRow) *Segment { return r.InSample })
+	}
+	if len(c.Folds) > 0 && len(c.Rows) > 0 {
+		var picked []*Segment
+		for i := range c.Folds {
+			sel := selectInSample(c.Rows, func(r CompareRow) *Segment { return r.Folds[i].InSample })
+			c.Folds[i].Selected = sel
+			picked = append(picked, rows[sel].Folds[i].OutOfSample)
+		}
+		c.WalkForward = sumHeldOut(picked)
 	}
 	c.Warnings = compareWarnings(c)
 	c.DurationMs = time.Since(began).Milliseconds()
@@ -414,8 +512,9 @@ func (m *Manager) planAI(ctx context.Context, req CompareRequest, out *AICompari
 	return nil
 }
 
-// split divides the range's stored sessions into in-sample and out-of-sample.
-func (m *Manager) split(ctx context.Context, req CompareRequest) (*Split, error) {
+// split divides the range's stored sessions into in-sample and out-of-sample
+// parts: one split of the whole range, or one per window with Folds.
+func (m *Manager) split(ctx context.Context, req CompareRequest) ([]Split, error) {
 	from, _ := time.ParseInLocation(time.DateOnly, req.From, market.Exchange)
 	to, _ := time.ParseInLocation(time.DateOnly, req.To, market.Exchange)
 	cal, err := m.cfg.Source.StoredCalendar(ctx, from, to.AddDate(0, 0, 1))
@@ -431,28 +530,45 @@ func (m *Manager) split(ctx context.Context, req CompareRequest) (*Split, error)
 			days = append(days, s.Date)
 		}
 	}
-	out := int(math.Round(float64(len(days)) * float64(req.OOSPct) / 100))
-	out = max(out, minSplitSessions)
-	in := len(days) - out
+	return splitDays(days, req.OOSPct, max(req.Folds, 1))
+}
+
+// splitDays cuts days into folds windows of the same length. Each window
+// holds out its last oosPct%, and the next window starts one held-out part
+// later, so the held-out parts follow each other without overlap up to the
+// last day.
+func splitDays(days []string, oosPct, folds int) ([]Split, error) {
+	share := float64(oosPct) / 100
+	window := float64(len(days)) / (1 + float64(folds-1)*share)
+	out := max(int(math.Round(window*share)), minSplitSessions)
+	in := len(days) - folds*out
 	if in < minSplitSessions {
+		if folds > 1 {
+			return nil, fmt.Errorf("%d trading sessions are too few for %d held-out periods: each part needs at least %d. Use a longer range or fewer periods", len(days), folds, minSplitSessions)
+		}
 		return nil, fmt.Errorf("%d trading sessions are too few to split: each side needs at least %d", len(days), minSplitSessions)
 	}
-	return &Split{OOSPct: req.OOSPct, InFrom: days[0], InTo: days[in-1], OutFrom: days[in], OutTo: days[len(days)-1],
-		InSessions: in, OutSessions: out, Rule: "best in-sample net P&L (ties: smaller drawdown)"}, nil
+	var list []Split
+	for i := range folds {
+		from, cut := i*out, i*out+in
+		list = append(list, Split{OOSPct: oosPct, InFrom: days[from], InTo: days[cut-1], OutFrom: days[cut], OutTo: days[cut+out-1],
+			InSessions: in, OutSessions: out, Rule: "best in-sample net P&L (ties: smaller drawdown)"})
+	}
+	return list, nil
 }
 
 // selectInSample picks the variant a walk-forward selection would choose.
-func selectInSample(rows []CompareRow) string {
+func selectInSample(rows []CompareRow, inSample func(CompareRow) *Segment) string {
 	best := -1
 	for i, r := range rows {
-		if r.InSample == nil {
+		if inSample(r) == nil {
 			continue
 		}
 		if best < 0 {
 			best = i
 			continue
 		}
-		a, b := r.InSample.Metrics, rows[best].InSample.Metrics
+		a, b := inSample(r).Metrics, inSample(rows[best]).Metrics
 		if a.NetPnL > b.NetPnL || (a.NetPnL == b.NetPnL && a.MaxDrawdown < b.MaxDrawdown) {
 			best = i
 		}
@@ -472,11 +588,24 @@ func compareWarnings(c Comparison) []string {
 				trades += s.Metrics.Trades
 			}
 		}
+		if r.HeldOut != nil {
+			trades += r.HeldOut.Trades
+		}
 	}
 	if len(c.Rows) > 0 && trades == 0 {
 		out = append(out, "No variant traded in this period, so the comparison says nothing about which is better. Try a longer range or more symbols.")
 	} else if len(c.Rows) > 0 && trades < 10*len(c.Rows) {
 		out = append(out, fmt.Sprintf("Only %d trades across all variants: differences this small are mostly noise.", trades))
+	}
+	if h := c.WalkForward; h != nil && h.Trades > 0 {
+		switch {
+		case h.NetPnL <= 0:
+			out = append(out, fmt.Sprintf("Always using the best variant so far lost money over the %d held-out periods: picking from past results did not work here.", h.Periods))
+		case 2*h.Profitable <= h.Periods:
+			out = append(out, fmt.Sprintf("Only %d of %d held-out periods made money: the total depends on a few good stretches.", h.Profitable, h.Periods))
+		case h.WithoutBest <= 0:
+			out = append(out, "Without its best held-out period the walk-forward result is not a profit: one stretch of market made it.")
+		}
 	}
 	if c.Split != nil && c.Split.Selected != "" {
 		for _, r := range c.Rows {

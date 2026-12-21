@@ -31,7 +31,7 @@ func (d dailyBars) StoredBars(_ context.Context, sym string, _ market.Timeframe,
 // entry filter (nil when the filter is off). Index intraday bars are added
 // to the replay so they are only visible once complete; daily bars are
 // filtered by regime.Evaluate to sessions before the simulated date.
-func setupRegime(ctx context.Context, src Source, rp *replay, cfg Config, sessions []market.Session, h hash.Hash) (simulation.EntryFilter, []string, error) {
+func setupRegime(ctx context.Context, src Source, rp *replay, cfg Config, sessions []market.Session, splits []market.Split, h hash.Hash) (simulation.EntryFilter, []string, error) {
 	if cfg.Regime == nil || !cfg.Regime.Enabled {
 		return nil, nil, nil
 	}
@@ -46,6 +46,7 @@ func setupRegime(ctx context.Context, src Source, rp *replay, cfg Config, sessio
 			return nil, nil, err
 		}
 		sort.Slice(db, func(i, j int) bool { return db[i].Start.Before(db[j].Start) })
+		splitAdjust(sym, db, splits, last.Date)
 		daily[sym] = db
 		before := 0
 		for _, b := range db {
@@ -64,6 +65,7 @@ func setupRegime(ctx context.Context, src Source, rp *replay, cfg Config, sessio
 				return nil, nil, err
 			}
 			sort.Slice(ib, func(i, j int) bool { return ib[i].Start.Before(ib[j].Start) })
+			splitAdjust(sym, ib, splits, last.Date)
 			rp.bars[sym] = ib
 			for _, b := range ib {
 				fmt.Fprintf(h, "%s%d%.4f%.4f", sym, b.Start.Unix(), b.High, b.Close)

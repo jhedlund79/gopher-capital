@@ -1,0 +1,80 @@
+package backtest
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"strings"
+
+	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
+)
+
+// Bars are stored unadjusted, so a split shows up as a price jump that never
+// happened. A replay restates every bar before a split's ex-date in the
+// shares of the end of the range: price ÷ ratio, volume × ratio (D-065).
+
+// splitAdjust restates bars (sorted by start) in place for sym's splits with
+// an ex-date up to last (an exchange date), and returns the splits applied.
+func splitAdjust(sym string, bars []market.Bar, splits []market.Split, last string) []market.Split {
+	var applied []market.Split
+	if len(bars) == 0 {
+		return nil
+	}
+	first := market.ExchangeDate(bars[0].Start)
+	for _, s := range splits {
+		k := s.Ratio()
+		if s.Symbol != sym || k <= 0 || k == 1 || math.IsInf(k, 0) || s.ExDate <= first || s.ExDate > last {
+			continue
+		}
+		for i := range bars {
+			b := &bars[i]
+			if market.ExchangeDate(b.Start) >= s.ExDate {
+				break
+			}
+			b.Open, b.High, b.Low, b.Close, b.VWAP = b.Open/k, b.High/k, b.Low/k, b.Close/k, b.VWAP/k
+			b.Volume = int64(math.Round(float64(b.Volume) * k))
+		}
+		applied = append(applied, s)
+	}
+	return applied
+}
+
+// suspectSplits finds overnight moves that look like an unknown split: the
+// price roughly halves (or more) or doubles between two sessions.
+func suspectSplits(bars []market.Bar) []string {
+	var out []string
+	for i := 1; i < len(bars); i++ {
+		a, b := bars[i-1], bars[i]
+		if a.Close <= 0 || b.Open <= 0 || market.ExchangeDate(a.Start) == market.ExchangeDate(b.Start) {
+			continue
+		}
+		if r := a.Close / b.Open; r > 1.8 || r < 1/1.8 {
+			out = append(out, market.ExchangeDate(b.Start))
+		}
+	}
+	return out
+}
+
+// loadSplits asks for the splits in the replayed history. Not knowing them is
+// a warning, not a failure: the replay still runs on the prices as stored.
+func loadSplits(ctx context.Context, cfg Config, symbols []string, from, to string) ([]market.Split, string) {
+	if cfg.Splits == nil {
+		return nil, "Stock splits were not checked (no Alpaca connection), so a split in this range would look like a real price jump."
+	}
+	list, err := cfg.Splits(ctx, symbols, from, to)
+	if err != nil {
+		return nil, "Stock splits could not be checked (" + err.Error() + "), so a split in this range would look like a real price jump."
+	}
+	return list, ""
+}
+
+func describeSplits(list []market.Split) string {
+	if len(list) == 0 {
+		return "none in range"
+	}
+	out := make([]string, len(list))
+	for i, s := range list {
+		out[i] = fmt.Sprintf("%s %g-for-%g on %s", s.Symbol, s.NewRate, s.OldRate, s.ExDate)
+	}
+	return strings.Join(out, ", ") + ": earlier prices restated in new shares"
+}

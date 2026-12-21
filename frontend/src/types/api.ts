@@ -432,6 +432,7 @@ export interface BacktestList {
 export interface CompareRequest extends BacktestRequest {
   variants: string[] // current | conservative | balanced | aggressive | rising_stop | limit_similar
   oos_pct?: number // 0 = no split; 10..50
+  folds?: number // held-out periods, 1..4
   ai_compare?: boolean
 }
 
@@ -450,6 +451,30 @@ export interface ComparisonRow {
   full?: ComparisonSegment
   in_sample?: ComparisonSegment
   out_of_sample?: ComparisonSegment
+  /** One entry per window, in the order of Comparison.folds. */
+  folds?: { in_sample: ComparisonSegment; out_of_sample: ComparisonSegment }[]
+  held_out?: HeldOut
+}
+
+/** Results added up over several held-out periods. */
+export interface HeldOut {
+  net_pnl_cents: number
+  trades: number
+  periods: number
+  profitable_periods: number
+  without_best_cents: number
+}
+
+export interface ComparisonSplit {
+  oos_pct: number
+  in_from: string
+  in_to: string
+  out_from: string
+  out_to: string
+  in_sessions: number
+  out_sessions: number
+  selected?: string
+  rule: string
 }
 
 export interface Comparison {
@@ -458,17 +483,9 @@ export interface Comparison {
   created_at: string
   request: CompareRequest
   rows: ComparisonRow[]
-  split?: {
-    oos_pct: number
-    in_from: string
-    in_to: string
-    out_from: string
-    out_to: string
-    in_sessions: number
-    out_sessions: number
-    selected?: string
-    rule: string
-  }
+  split?: ComparisonSplit
+  folds?: ComparisonSplit[]
+  walk_forward?: HeldOut
   ai?: {
     available: boolean
     reason: string
@@ -489,6 +506,7 @@ export interface ComparisonSummary {
   symbols: string[]
   variants: string[]
   oos_pct: number
+  folds?: number
   ai_compare: boolean
   best?: string
 }

@@ -590,6 +590,7 @@ components:
           properties:
             variants: { type: array, maxItems: 4, items: { type: string, enum: [current, conservative, balanced, aggressive, rising_stop, limit_similar] }, description: "rising_stop and limit_similar are the current settings with that one protection rule switched on" }
             oos_pct: { type: integer, description: "0 = no split; 10..50 = hold out the last N% of sessions (walk-forward / out-of-sample)" }
+            folds: { type: integer, minimum: 1, maximum: 4, description: "Held-out periods: above 1, windows roll forward through the range and each holds out its last oos_pct%. Needs oos_pct." }
             ai_compare: { type: boolean, description: Also replay the current settings with stored local-AI reviews as a gate (never calls a model) }
     ComparisonSegment:
       type: object
@@ -602,6 +603,27 @@ components:
         limits: { type: object }
         metrics: { $ref: "#/components/schemas/BacktestMetrics" }
         equity: { type: array, maxItems: 300, items: { type: object, properties: { time: { type: string, format: date-time }, equity_cents: { type: integer } } } }
+    ComparisonSplit:
+      type: object
+      properties:
+        oos_pct: { type: integer }
+        in_from: { type: string, format: date }
+        in_to: { type: string, format: date }
+        out_from: { type: string, format: date }
+        out_to: { type: string, format: date }
+        in_sessions: { type: integer }
+        out_sessions: { type: integer }
+        selected: { type: string, description: Variant a walk-forward selection picks (best in-sample net P&L) }
+        rule: { type: string }
+    HeldOut:
+      type: object
+      description: Held-out periods added up (each starts from the starting capital). In walk_forward, the variant selected before each period is followed.
+      properties:
+        net_pnl_cents: { type: integer }
+        trades: { type: integer }
+        periods: { type: integer }
+        profitable_periods: { type: integer }
+        without_best_cents: { type: integer, description: Total without the best period }
     Comparison:
       type: object
       properties:
@@ -619,18 +641,14 @@ components:
               full: { $ref: "#/components/schemas/ComparisonSegment" }
               in_sample: { $ref: "#/components/schemas/ComparisonSegment" }
               out_of_sample: { $ref: "#/components/schemas/ComparisonSegment" }
-        split:
-          type: object
-          properties:
-            oos_pct: { type: integer }
-            in_from: { type: string, format: date }
-            in_to: { type: string, format: date }
-            out_from: { type: string, format: date }
-            out_to: { type: string, format: date }
-            in_sessions: { type: integer }
-            out_sessions: { type: integer }
-            selected: { type: string, description: Variant a walk-forward selection picks (best in-sample net P&L) }
-            rule: { type: string }
+              folds:
+                type: array
+                description: With several held-out periods, one entry per window
+                items: { type: object, properties: { in_sample: { $ref: "#/components/schemas/ComparisonSegment" }, out_of_sample: { $ref: "#/components/schemas/ComparisonSegment" } } }
+              held_out: { $ref: "#/components/schemas/HeldOut" }
+        split: { $ref: "#/components/schemas/ComparisonSplit" }
+        folds: { type: array, description: "Set instead of split when folds > 1, oldest first", items: { $ref: "#/components/schemas/ComparisonSplit" } }
+        walk_forward: { $ref: "#/components/schemas/HeldOut" }
         ai:
           type: object
           properties:
@@ -652,6 +670,7 @@ components:
         symbols: { type: array, items: { type: string } }
         variants: { type: array, items: { type: string } }
         oos_pct: { type: integer }
+        folds: { type: integer, description: Held-out periods when more than one }
         ai_compare: { type: boolean }
         best: { type: string }
     RiskProfile:
@@ -1786,7 +1805,7 @@ paths:
         "503": { description: No Alpaca market data configured, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /backtests/compare:
     post:
-      summary: Run several variants (risk profiles / current settings) over the same data, optionally with an out-of-sample split and an AI-gate comparison. At most 10 replays; one job at a time.
+      summary: Run several variants (risk profiles / current settings) over the same data, optionally with an out-of-sample split and an AI-gate comparison. At most 34 replays; one job at a time.
       operationId: compareBacktests
       security: [{ bearerToken: [] }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CompareRequest" } } } }

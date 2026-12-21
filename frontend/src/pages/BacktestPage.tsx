@@ -63,9 +63,10 @@ function NewRun({ list, onStarted }: { list: BacktestList; onStarted: (job: Back
   const profiles = list.profiles ?? []
   const [variants, setVariants] = useState<string[]>(() => profiles.map((p) => p.id))
   const [oos, setOos] = useState('30')
+  const [folds, setFolds] = useState('3')
   const [aiCompare, setAICompare] = useState(true)
   const variantOptions = [{ id: 'current', name: 'Current settings', summary: 'Your saved risk limits and strategy parameters' }, ...profiles, ...protectionVariants]
-  const replays = variants.length * (oos === '0' ? 1 : 2) + (aiCompare ? 2 : 0)
+  const replays = variants.length * (oos === '0' ? 1 : 2 * Number(folds)) + (aiCompare ? 2 : 0)
   const compareOK = mode === 'single' || variants.length > 0 || aiCompare
 
   const submit = async (e: FormEvent) => {
@@ -78,7 +79,7 @@ function NewRun({ list, onStarted }: { list: BacktestList; onStarted: (job: Back
         ...(strategies.selected.length ? { strategies: strategies.selected } : {}) }
       const job = mode === 'compare'
         ? await startComparison({ ...base, variants: variantOptions.map((v) => v.id).filter((v) => variants.includes(v)),
-          oos_pct: Number(oos), ai_compare: aiCompare }, token)
+          oos_pct: Number(oos), folds: oos === '0' ? undefined : Number(folds), ai_compare: aiCompare }, token)
         : await startBacktest({ ...base, profile: profile === 'current' ? undefined : profile }, token)
       rememberManualToken(tokenState)
       onStarted(job)
@@ -190,8 +191,17 @@ function NewRun({ list, onStarted }: { list: BacktestList; onStarted: (job: Back
                     {['20', '30', '40', '50'].map((v) => <SelectItem key={v} value={v}>Hold out the last {v}%</SelectItem>)}
                   </SelectContent>
                 </Select>
+                {oos !== '0' && (
+                  <Select value={folds} onValueChange={setFolds}>
+                    <SelectTrigger className="w-full" aria-label="Held-out periods"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="1">Once, at the end</SelectItem>
+                      {['2', '3', '4'].map((v) => <SelectItem key={v} value={v}>{v} periods, one after another</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                )}
                 <p className="text-muted-foreground text-xs">
-                  Variants are compared on the earlier part, then checked on the held-out sessions they never saw.
+                  Variants are compared on the earlier part, then checked on held-out sessions they never saw. Several periods show if a result repeats or was one lucky stretch.
                 </p>
               </div>
               <div className="space-y-2">
