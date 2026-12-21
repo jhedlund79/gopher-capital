@@ -532,3 +532,10 @@ func (c *Client) PlaceOrder(ctx context.Context, r OrderRequest) (Order, error) 
 func (c *Client) CancelOrder(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/v2/orders/"+url.PathEscape(id), nil, nil, nil)
 }
+
+// ParseShares parses an Alpaca quantity string into micro-shares.
+func ParseShares(s string) (money.Shares, error) { return parseShares(s) }
+
+// ParsePrice parses an Alpaca price string into cents, rounding up (for
+// costs) or down.
+func ParsePrice(s string, up bool) (money.Cents, error) { return priceCents(s, up) }

@@ -62,7 +62,7 @@ type Config struct {
 	MarketSyncEnabled  bool // background polling of Alpaca while the market is open
 	MarketSyncInterval int  // seconds between polls
 
-	TradingMode string // simulation | paper
+	TradingMode string // simulation | paper | live
 	// PaperBrokerEnabled routes orders to the Alpaca PAPER account (never
 	// live) when TradingMode is also "paper". Off by default.
 	PaperBrokerEnabled bool
@@ -74,7 +74,20 @@ type Config struct {
 	PaperTradeStream          bool
 	SimulationStartingCapital int
 	SimulationDurationDays    int
-	LiveTradingEnabled        bool
+	// LiveTradingEnabled allows the locked live broker (D-057). It is only
+	// valid together with TRADING_MODE=live, and even then real orders
+	// need Jason to arm live trading; nothing in the app sets it.
+	LiveTradingEnabled bool
+	// LiveMaxCapital (dollars) is the hard ceiling on money at risk in the
+	// live account. Arming states it in the typed phrase; a changed value
+	// disarms at startup.
+	LiveMaxCapital float64
+	// LiveDryRun (default true) runs against the live account but sends
+	// no order: each one is logged and recorded as "dry run: not sent".
+	LiveDryRun bool
+	// LiveKeychainService is the macOS Keychain service holding the live
+	// API key id (account "key_id") and secret (account "secret").
+	LiveKeychainService string
 
 	// Risk limits (dollars unless noted; PROJECT.md §6 defaults).
 	RiskMaxOpenPositions int
@@ -280,6 +293,9 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		SimulationStartingCapital: atoi("SIMULATION_STARTING_CAPITAL", "1000"),
 		SimulationDurationDays:    atoi("SIMULATION_DURATION_DAYS", "30"),
 		LiveTradingEnabled:        atob("LIVE_TRADING_ENABLED", "false"),
+		LiveMaxCapital:            atof("LIVE_MAX_CAPITAL", "100"),
+		LiveDryRun:                atob("LIVE_DRY_RUN", "true"),
+		LiveKeychainService:       get("LIVE_KEYCHAIN_SERVICE", "microtrader-alpaca-live"),
 		PaperBrokerEnabled:        atob("PAPER_BROKER_ENABLED", "false"),
 		PaperBrokerStops:          atob("BROKER_PROTECTIVE_STOPS", "true"),
 		PaperTradeStream:          atob("BROKER_TRADE_STREAM", "true"),
@@ -352,8 +368,9 @@ func (c Config) validate() []error {
 	if c.DatabasePath == "" {
 		errs = append(errs, errors.New("DATABASE_PATH is required"))
 	}
-	// Hard safety rules: only simulation exists, and live trading can never be
-	// switched on by configuration in the initial phases.
+	// Hard safety rules: live needs both TRADING_MODE=live and
+	// LIVE_TRADING_ENABLED=true, and even then only Jason's arming lets a
+	// real order out (D-057).
 	switch c.TradingMode {
 	case "simulation":
 	case "paper":
@@ -361,11 +378,28 @@ func (c Config) validate() []error {
 		if c.PaperBrokerEnabled && !c.AlpacaConfigured() {
 			errs = append(errs, errors.New("TRADING_MODE=paper with PAPER_BROKER_ENABLED=true needs ALPACA_API_KEY and ALPACA_SECRET_KEY (paper keys)"))
 		}
+	case "live":
+		// Real money (D-057): the live broker, locked behind arming.
+		if !c.LiveTradingEnabled {
+			errs = append(errs, errors.New("TRADING_MODE=live needs LIVE_TRADING_ENABLED=true"))
+		}
+		if c.PaperBrokerEnabled {
+			errs = append(errs, errors.New("TRADING_MODE=live cannot be combined with PAPER_BROKER_ENABLED=true; set it to false"))
+		}
+		if !c.AlpacaConfigured() {
+			errs = append(errs, errors.New("TRADING_MODE=live still needs ALPACA_API_KEY and ALPACA_SECRET_KEY (paper keys, for market data); live keys come from the Keychain"))
+		}
+		if c.LiveKeychainService == "" {
+			errs = append(errs, errors.New("LIVE_KEYCHAIN_SERVICE must not be empty"))
+		}
 	default:
-		errs = append(errs, fmt.Errorf("TRADING_MODE must be simulation or paper, got %q", c.TradingMode))
+		errs = append(errs, fmt.Errorf("TRADING_MODE must be simulation, paper or live, got %q", c.TradingMode))
 	}
-	if c.LiveTradingEnabled {
-		errs = append(errs, errors.New("LIVE_TRADING_ENABLED=true is not allowed; live trading is not implemented"))
+	if c.LiveTradingEnabled && c.TradingMode != "live" {
+		errs = append(errs, errors.New("LIVE_TRADING_ENABLED=true is only valid with TRADING_MODE=live"))
+	}
+	if !(c.LiveMaxCapital >= 1 && c.LiveMaxCapital <= 100000) {
+		errs = append(errs, fmt.Errorf("LIVE_MAX_CAPITAL must be between 1 and 100000 dollars, got %v", c.LiveMaxCapital))
 	}
 	if c.SimulationStartingCapital <= 0 {
 		errs = append(errs, errors.New("SIMULATION_STARTING_CAPITAL must be positive"))
@@ -463,9 +497,19 @@ func (c Config) PaperBrokerActive() bool {
 	return c.TradingMode == "paper" && c.PaperBrokerEnabled && !c.LiveTradingEnabled
 }
 
-// EffectiveTradingMode is what the dashboard shows: "paper" only when the
-// paper broker is active, otherwise "simulation".
+// LiveBrokerActive reports whether the live broker is wired in: only with
+// TRADING_MODE=live AND LIVE_TRADING_ENABLED=true (validated together).
+// Real orders still need arming and LIVE_DRY_RUN=false.
+func (c Config) LiveBrokerActive() bool {
+	return c.TradingMode == "live" && c.LiveTradingEnabled
+}
+
+// EffectiveTradingMode is what the dashboard shows: "live" with the live
+// broker, "paper" when the paper broker is active, otherwise "simulation".
 func (c Config) EffectiveTradingMode() string {
+	if c.LiveBrokerActive() {
+		return "live"
+	}
 	if c.PaperBrokerActive() {
 		return "paper"
 	}
@@ -475,7 +519,8 @@ func (c Config) EffectiveTradingMode() string {
 // AlpacaConfigured reports whether Alpaca credentials are present.
 func (c Config) AlpacaConfigured() bool { return c.AlpacaAPIKey != "" && c.AlpacaSecretKey != "" }
 
-// PaperTradingHost is the only Alpaca trading host the app may contact.
+// PaperTradingHost is the Alpaca trading host used for calendar and asset
+// reads (ALPACA_TRADING_URL). Live orders use their own client (D-057).
 const PaperTradingHost = "paper-api.alpaca.markets"
 
 // DefaultMarketSymbols is the initial liquid stock/ETF universe.

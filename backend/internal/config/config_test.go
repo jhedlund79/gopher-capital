@@ -47,17 +47,21 @@ func TestOverrides(t *testing.T) {
 
 func TestRejectsUnsafeOrInvalid(t *testing.T) {
 	cases := map[string]map[string]string{
-		"live trading":         {"LIVE_TRADING_ENABLED": "true"},
-		"non-sim mode":         {"TRADING_MODE": "live"},
-		"bad port":             {"APP_PORT": "abc"},
-		"port range":           {"APP_PORT": "70000"},
-		"bad bool":             {"LIVE_TRADING_ENABLED": "maybe"},
-		"bad env":              {"APP_ENV": "staging"},
-		"bad feed":             {"ALPACA_DATA_FEED": "foo"},
-		"zero capital":         {"SIMULATION_STARTING_CAPITAL": "0"},
-		"bad log level":        {"LOG_LEVEL": "loud"},
-		"paper no keys":        {"TRADING_MODE": "paper", "PAPER_BROKER_ENABLED": "true", "ALPACA_API_KEY": "", "ALPACA_SECRET_KEY": "", "APCA_API_KEY_ID": "", "APCA_API_SECRET_KEY": "", "ALPACA_API_KEY_ID": "", "ALPACA_API_SECRET_KEY": "", "ALPACA_SECRET": ""},
-		"live mode with paper": {"TRADING_MODE": "live", "PAPER_BROKER_ENABLED": "true", "ALPACA_API_KEY": "k", "ALPACA_SECRET_KEY": "s"},
+		"live trading":          {"LIVE_TRADING_ENABLED": "true"},
+		"non-sim mode":          {"TRADING_MODE": "live"},
+		"bad port":              {"APP_PORT": "abc"},
+		"port range":            {"APP_PORT": "70000"},
+		"bad bool":              {"LIVE_TRADING_ENABLED": "maybe"},
+		"bad env":               {"APP_ENV": "staging"},
+		"bad feed":              {"ALPACA_DATA_FEED": "foo"},
+		"zero capital":          {"SIMULATION_STARTING_CAPITAL": "0"},
+		"bad log level":         {"LOG_LEVEL": "loud"},
+		"paper no keys":         {"TRADING_MODE": "paper", "PAPER_BROKER_ENABLED": "true", "ALPACA_API_KEY": "", "ALPACA_SECRET_KEY": "", "APCA_API_KEY_ID": "", "APCA_API_SECRET_KEY": "", "ALPACA_API_KEY_ID": "", "ALPACA_API_SECRET_KEY": "", "ALPACA_SECRET": ""},
+		"live mode with paper":  {"TRADING_MODE": "live", "PAPER_BROKER_ENABLED": "true", "ALPACA_API_KEY": "k", "ALPACA_SECRET_KEY": "s"},
+		"live enabled in paper": {"TRADING_MODE": "paper", "LIVE_TRADING_ENABLED": "true", "ALPACA_API_KEY": "k", "ALPACA_SECRET_KEY": "s"},
+		"live paper broker on":  {"TRADING_MODE": "live", "LIVE_TRADING_ENABLED": "true", "PAPER_BROKER_ENABLED": "true", "ALPACA_API_KEY": "k", "ALPACA_SECRET_KEY": "s"},
+		"live cap zero":         {"LIVE_MAX_CAPITAL": "0"},
+		"live cap huge":         {"LIVE_MAX_CAPITAL": "1000000"},
 	}
 	for name, env := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -216,5 +220,22 @@ func TestOpsConfig(t *testing.T) {
 				t.Fatalf("expected error for %v", env)
 			}
 		})
+	}
+}
+
+func TestLiveBrokerSelection(t *testing.T) {
+	c, err := FromLookup(lookupFrom(map[string]string{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.LiveBrokerActive() || c.LiveTradingEnabled || !c.LiveDryRun || c.LiveMaxCapital != 100 || c.EffectiveTradingMode() != "simulation" {
+		t.Fatalf("live defaults: %+v", c)
+	}
+	c, err = FromLookup(lookupFrom(map[string]string{"TRADING_MODE": "live", "LIVE_TRADING_ENABLED": "true", "ALPACA_API_KEY": "k", "ALPACA_SECRET_KEY": "s"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.LiveBrokerActive() || c.PaperBrokerActive() || c.EffectiveTradingMode() != "live" || !c.LiveDryRun {
+		t.Fatalf("live selection: %+v", c)
 	}
 }
