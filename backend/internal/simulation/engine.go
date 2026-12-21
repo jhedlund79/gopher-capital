@@ -110,6 +110,9 @@ type Engine struct {
 	lastSnapshot time.Time
 	// raises remembers each position's stop raises, by entry order.
 	raises map[string][]stopRaise
+	// risingSince is when the rising stop was last switched on or changed
+	// while running: prices from before it do not move a stop.
+	risingSince time.Time
 }
 
 // ErrNoSession means there is no active session.
@@ -147,13 +150,18 @@ func (e *Engine) Limits() risk.Limits {
 }
 
 // SetLimits replaces the risk limits for future decisions (dashboard
-// Settings). Open positions keep their stops and targets.
+// Settings). Open positions keep their stops and targets, except that a
+// rising stop follows prices from now on.
 func (e *Engine) SetLimits(l risk.Limits) error {
 	if err := l.Validate(); err != nil {
 		return err
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	old := e.cfg.Limits
+	if l.RisingStop && (!old.RisingStop || l.RisingStopStartR != old.RisingStopStartR || l.RisingStopDistanceR != old.RisingStopDistanceR) {
+		e.risingSince = e.m.Now()
+	}
 	e.cfg.Limits = l
 	return nil
 }

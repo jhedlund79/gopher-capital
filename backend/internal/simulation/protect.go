@@ -53,8 +53,8 @@ type stopRaise struct {
 
 // stopDuring is the stop that was in force when bar b began, with the exit
 // reason. A raise while the bar formed does not count for it: its low may
-// have come first. Raises made before a restart are not remembered; bars from
-// then are held to the first stop, which was in force all along.
+// have come first. Of the raises made before a restart only the last is known;
+// older bars are held to the first stop, which was in force all along.
 func (e *Engine) stopDuring(ctx context.Context, p broker.Position, b market.Bar) (money.Cents, string) {
 	first, err := e.initialStop(ctx, p)
 	if err != nil || p.Stop <= first {
@@ -92,13 +92,16 @@ func (e *Engine) raiseStop(ctx context.Context, p broker.Position, pv PositionVi
 	if first <= 0 || r <= 0 {
 		return "", nil
 	}
-	best := pv.Mark
-	bars, err := e.m.StoredBars(ctx, p.Symbol, e.cfg.Timeframe, p.OpenedAt, now)
+	best, since := pv.Mark, p.OpenedAt
+	if e.risingSince.After(since) {
+		since = e.risingSince
+	}
+	bars, err := e.m.StoredBars(ctx, p.Symbol, e.cfg.Timeframe, since, now)
 	if err != nil {
 		return "", err
 	}
 	for _, b := range bars {
-		if !b.Start.Before(p.OpenedAt) && market.IsComplete(b, now) {
+		if !b.Start.Before(since) && market.IsComplete(b, now) {
 			best = math.Max(best, b.Close)
 		}
 	}
@@ -129,6 +132,9 @@ func (e *Engine) raiseStop(ctx context.Context, p broker.Position, pv PositionVi
 	}
 	if e.raises == nil {
 		e.raises = map[string][]stopRaise{}
+	}
+	if len(e.raises[p.EntryOrderID]) == 0 && old > first { // raised before a restart
+		e.raises[p.EntryOrderID] = []stopRaise{{at: p.UpdatedAt, to: old}}
 	}
 	e.raises[p.EntryOrderID] = append(e.raises[p.EntryOrderID], stopRaise{at: now, to: next})
 	e.log.Info("stop raised", "symbol", p.Symbol, "from", old.String(), "to", next.String())
@@ -205,10 +211,23 @@ func (e *Engine) bucketReturns(ctx context.Context, symbol string, now time.Time
 	if err != nil {
 		return nil, err
 	}
+	dur, err := e.cfg.Timeframe.Duration()
+	if err != nil {
+		return nil, err
+	}
+	cal, err := e.m.CachedCalendar(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Thin pre-market and after-hours trades would blur the comparison.
+	regular := func(b market.Bar) bool {
+		s, ok := cal.SessionOn(market.ExchangeDate(b.Start))
+		return !ok || b.Start.Add(dur).After(s.Open) && b.Start.Before(s.Close)
+	}
 	step := e.similarStep()
 	closes := map[time.Time]float64{}
 	for _, b := range bars {
-		if market.IsComplete(b, now) && b.Close > 0 {
+		if market.IsComplete(b, now) && b.Close > 0 && regular(b) {
 			closes[b.Start.UTC().Truncate(step)] = b.Close // ascending: the last bar wins
 		}
 	}

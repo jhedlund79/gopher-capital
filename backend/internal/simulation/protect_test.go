@@ -3,6 +3,7 @@ package simulation_test
 import (
 	"context"
 	"math"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -285,5 +286,92 @@ func TestStopSavesTheFinalResult(t *testing.T) {
 	}
 	if last.Equity != acct.Cash || last.Equity >= acct.StartingCash {
 		t.Errorf("last snapshot %s, cash %s", last.Equity, acct.Cash)
+	}
+}
+
+// Switching the rule on does not sell a trade over a peak from before.
+func TestRisingStopIgnoresPricesFromBeforeItWasSwitchedOn(t *testing.T) {
+	ev := enterAAPL(t, nil)
+	ev.step(t, 100, 102.1, 100, 102)
+	ev.step(t, 102, 102, 100.4, 100.5)
+	l := ev.e.Limits()
+	l.RisingStop = true
+	if err := ev.e.SetLimits(l); err != nil {
+		t.Fatal(err)
+	}
+	ev.tick(t, ev.m.Now().Add(time.Minute), 100.5)
+	if p, ok := ev.position(t); !ok || p.Stop != 9900 {
+		t.Fatalf("held %v stop %s", ok, p.Stop)
+	}
+	ev.step(t, 100.5, 102.6, 100.5, 102.5) // from here on it follows
+	if p, ok := ev.position(t); !ok || p.Stop < 10130 {
+		t.Fatalf("held %v stop %s", ok, p.Stop)
+	}
+}
+
+// After a restart the stop raised before it is still enforced.
+func TestRisingStopAfterRestart(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "r.db")
+	ev := newEnv(t, path, risingStop)
+	mustStart(t, ev)
+	ev.m.quote("AAPL", 99.99, 100.00)
+	ev.e.HandleSignal(ctx, signal("u1", "AAPL", strategy.ActionEnterLong, ev.m.Now(), 99.00, 110.00), true, "ok")
+	bar := ev.m.Now().Truncate(5 * time.Minute).Add(10 * time.Minute)
+	ev.tick(t, bar.Add(-time.Minute), 102)
+	p, _ := ev.position(t)
+	first := p.Stop
+
+	ev2 := newEnv(t, path, risingStop)
+	if err := ev2.e.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ev2.tick(t, bar.Add(3*time.Minute), 103)
+	if p, _ = ev2.position(t); p.Stop <= first {
+		t.Fatalf("stop %s then %s", first, p.Stop)
+	}
+	ev2.m.bars["AAPL"] = []market.Bar{{Symbol: "AAPL", Timeframe: "5Min", Start: bar, Open: 102, High: 103, Low: 100.5, Close: 103, Volume: 1}}
+	ev2.tick(t, bar.Add(5*time.Minute+30*time.Second), 103)
+	if tr := ev2.lastExit(t); tr.ExitReason != "trailing_stop" || tr.ExitPrice > first.Dollars() {
+		t.Fatalf("stop in force %s: %+v", first, tr)
+	}
+}
+
+// Off-hours prints do not hide that two stocks move together.
+func TestSimilarStockLimitIgnoresOffHours(t *testing.T) {
+	ctx := context.Background()
+	ev := newEnv(t, "", func(c *simulation.Config) { c.Limits.LimitSimilar = true })
+	mustStart(t, ev)
+	add := func(sym string, noise float64) {
+		var bars []market.Bar
+		px, i := 100.0, 0
+		for d := range 9 {
+			open := open1.AddDate(0, 0, d)
+			if wd := open.Weekday(); wd == time.Saturday || wd == time.Sunday {
+				continue
+			}
+			for k := range 160 {
+				i++
+				r := 0.001 * math.Sin(float64(i)*0.37)
+				if k >= 78 {
+					r = 0.01 * math.Sin(float64(i)*noise)
+				}
+				px *= math.Exp(r)
+				bars = append(bars, market.Bar{Symbol: sym, Timeframe: "5Min", Start: open.Add(time.Duration(k) * 5 * time.Minute), Close: px, Volume: 1})
+			}
+		}
+		ev.m.bars[sym] = bars
+	}
+	add("NVDA", 0.9)
+	add("AMD", 0.23)
+	ev.m.set(open1.AddDate(0, 0, 9).Add(time.Hour))
+	for _, s := range []string{"NVDA", "AMD"} {
+		ev.m.quote(s, 99.98, 100)
+	}
+	if out := ev.e.HandleSignal(ctx, signal("a", "NVDA", strategy.ActionEnterLong, ev.m.Now(), 99, 103), true, "ok"); out.Status != "order_submitted" {
+		t.Fatalf("%+v", out)
+	}
+	if out := ev.e.HandleSignal(ctx, signal("b", "AMD", strategy.ActionEnterLong, ev.m.Now(), 99, 103), true, "ok"); out.Status != "rejected_risk" || !strings.Contains(out.Reason, "correlation with NVDA 1.00") {
+		t.Errorf("%+v", out)
 	}
 }
