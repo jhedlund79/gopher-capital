@@ -113,6 +113,36 @@ func (a *Autopilot) NextRun(ctx context.Context) (*time.Time, string) {
 	return nil, ""
 }
 
+// A scheduled run skipped for a passing reason (no network) is tried again
+// this often, this many times.
+const (
+	retryEvery = 10 * time.Minute
+	maxRetries = 6
+)
+
+// scheduled does one due run. It is marked first, so a crash mid-run does not
+// retry in a loop; a run worth retrying is unmarked again.
+func (a *Autopilot) scheduled(ctx context.Context, trig, key, val string) error {
+	prev, _, err := a.cfg.Store.State(ctx, key)
+	if err != nil {
+		return err
+	}
+	if err := a.cfg.Store.PutState(ctx, key, val); err != nil {
+		return err
+	}
+	run, err := a.RunCycle(ctx, trig)
+	if err != nil {
+		a.cfg.Logger.Info("autopilot scheduled run skipped", "trigger", trig, "err", err)
+	}
+	if !run.retry || a.retries >= maxRetries {
+		a.retries, a.notBefore = 0, time.Time{}
+		return nil
+	}
+	a.retries++
+	a.notBefore = a.cfg.Now().Add(retryEvery)
+	return a.cfg.Store.PutState(ctx, key, prev)
+}
+
 // Loop runs scheduled cycles and monitors promotions until ctx is done.
 // Monitoring (and therefore automatic rollback) runs even when the
 // autopilot is paused or switched off.
@@ -127,14 +157,10 @@ func (a *Autopilot) Loop(ctx context.Context) {
 		case <-t.C:
 		}
 		now := a.cfg.Now()
-		if trig, key, val := a.due(ctx, now); trig != "" {
-			// Mark first so a crash mid-run does not retry in a loop.
-			if err := a.cfg.Store.PutState(ctx, key, val); err != nil {
+		if trig, key, val := a.due(ctx, now); trig != "" && !now.Before(a.notBefore) {
+			if err := a.scheduled(ctx, trig, key, val); err != nil {
 				a.cfg.Logger.Error("autopilot schedule", "err", err)
 				continue
-			}
-			if _, err := a.RunCycle(ctx, trig); err != nil {
-				a.cfg.Logger.Info("autopilot scheduled run skipped", "trigger", trig, "err", err)
 			}
 			lastMonitor = a.cfg.Now()
 			continue

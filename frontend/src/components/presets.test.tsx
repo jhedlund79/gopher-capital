@@ -136,4 +136,27 @@ describe('ComparisonDetail', () => {
     expect(within(ai).getByText('+$2.60')).toBeInTheDocument()
     expect(screen.getByText('Side by side')).toBeInTheDocument()
   })
+  it('adds up several held-out periods and follows the pick', async () => {
+    const fold = (from: string, to: string) => ({ oos_pct: 30, in_from: '2026-09-01', in_to: '2026-10-01', out_from: from, out_to: to, in_sessions: 20, out_sessions: 9,
+      selected: 'rising_stop', rule: 'best in-sample net P&L (ties: smaller drawdown)' })
+    const held = { net_pnl_cents: 250, trades: 6, periods: 2, profitable_periods: 1, without_best_cents: -150 }
+    const c: Comparison = {
+      id: 'cmp_3', name: 'Rolling', created_at: '2026-12-20T00:00:00Z', duration_ms: 1000,
+      request: { symbols: ['SPY'], from: '2026-09-01', to: '2026-10-30', variants: ['rising_stop'], oos_pct: 30, folds: 2 },
+      rows: [{ variant: 'rising_stop', label: 'Current + rising stop', held_out: held,
+        folds: [{ in_sample: seg('a', 1, 1), out_of_sample: seg('bt_h1', 400, 3) }, { in_sample: seg('b', 1, 1), out_of_sample: seg('bt_h2', -150, 3) }] }],
+      folds: [fold('2026-10-02', '2026-10-14'), fold('2026-10-15', '2026-10-27')], walk_forward: held, warnings: [],
+    }
+    stubApi({ '/backtests/comparisons/cmp_3': c })
+    const onOpenRun = vi.fn()
+    render(<ComparisonDetail id="cmp_3" onOpenRun={onOpenRun} />)
+    const sum = await screen.findByTestId('walk-forward-rolling')
+    expect(sum).toHaveTextContent('+$2.50')
+    expect(sum).toHaveTextContent('1 of 2')
+    const row = screen.getAllByRole('row').find((r) => r.textContent?.startsWith('Current + rising stop'))!
+    expect(within(row).getAllByLabelText('Picked in-sample')).toHaveLength(2)
+    fireEvent.click(within(row).getAllByRole('button', { name: 'Open run details' })[1])
+    expect(onOpenRun).toHaveBeenCalledWith('bt_h2')
+    expect(screen.getByTestId('pnl-bars')).toHaveTextContent('1 of 2 periods in profit')
+  })
 })

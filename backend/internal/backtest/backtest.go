@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -67,8 +68,9 @@ type Config struct {
 	Execution       sim.Config
 	StartingCapital money.Cents
 	EODExitMinutes  int
-	// QuoteSpreadBps is the assumed full bid/ask spread around each bar
-	// close (default 10 bps), since historical quotes are not replayed.
+	// QuoteSpreadBps is the least full bid/ask spread assumed around each
+	// bar close (default 10 bps), since historical quotes are not replayed.
+	// Stocks whose bars show a wider spread get the wider one (spread.go).
 	QuoteSpreadBps    float64
 	FallbackSpreadBps float64
 	HistorySessions   int
@@ -82,6 +84,9 @@ type Config struct {
 	RunID string
 	// Progress, if set, is called after each replayed session.
 	Progress func(done, total int)
+	// Splits, if set, lists stock splits with an ex-date in [from, to]
+	// (exchange dates), so stored unadjusted bars can be restated.
+	Splits func(ctx context.Context, symbols []string, from, to string) ([]market.Split, error)
 	// AIGate, if set, replays stored local-AI reviews: for each entry signal
 	// it returns the stored verdict by signal UID (found=false when no review
 	// was stored). It must never call a model. Signals without a stored
@@ -292,6 +297,8 @@ type Result struct {
 	Benchmark   []EquityPoint      `json:"benchmark"`
 	DurationMs  int64              `json:"duration_ms"`
 	Fingerprint string             `json:"fingerprint"` // hash of inputs + data, for reproducibility checks
+	// dataWarnings are the Warnings about the data, not about the outcome.
+	dataWarnings []string
 }
 
 // StrategyRun identifies one strategy replayed in a run.
@@ -384,7 +391,7 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 		res.Warnings = append(res.Warnings, feedWarning)
 	}
 	res.Assumptions = map[string]any{
-		"quote_model":      fmt.Sprintf("bid/ask = last completed bar close ± %.1f bps half spread; decisions at bar close", cfg.QuoteSpreadBps/2),
+		"quote_model":      fmt.Sprintf("bid/ask around the last completed bar close: full spread at least %.0f bps and 1 cent, wider for stocks whose last %d sessions show it; decisions at bar close", cfg.QuoteSpreadBps, spreadSessions),
 		"slippage_bps":     cfg.Execution.SlippageBps,
 		"sell_fee_bps":     cfg.Execution.SellFeeBps,
 		"commission_cents": cfg.Execution.CommissionCents,
@@ -399,16 +406,29 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 
 	// Load bars once (history for warm-up plus the range).
 	rp := &replay{cal: cal, bars: map[string][]market.Bar{}, tf: cfg.Timeframe, tfDur: tfDur, feed: feed,
-		validation: src.ValidationConfig(), halfSpread: cfg.QuoteSpreadBps / 2 / 10000}
+		validation: src.ValidationConfig(), spreadBps: cfg.QuoteSpreadBps}
 	h := sha256.New()
-	fmt.Fprintf(h, "%s|%s|%s|%v|%s|%s|%+v|%+v|%v|%d|%v|", feed, req.From, req.To, req.Symbols, cfg.Timeframe, res.ParamsHash, cfg.Limits, cfg.Execution, cfg.QuoteSpreadBps, cfg.StartingCapital, cfg.AIGate != nil)
-	histFrom := sessions[0].Open.AddDate(0, 0, -30)
+	fmt.Fprintf(h, "v2|%s|%s|%s|%v|%s|%s|%+v|%+v|%v|%d|%v|", feed, req.From, req.To, req.Symbols, cfg.Timeframe, res.ParamsHash, cfg.Limits, cfg.Execution, cfg.QuoteSpreadBps, cfg.StartingCapital, cfg.AIGate != nil)
+	histFrom, lastDate := sessions[0].Open.AddDate(0, 0, -30), sessions[len(sessions)-1].Date
+	splitSyms, splitFrom, err := SplitScope(cfg, req.Symbols, sessions[0].Date)
+	if err != nil {
+		return Result{}, err
+	}
+	splits, splitWarning := loadSplits(ctx, cfg, splitSyms, splitFrom, lastDate)
+	if splitWarning != "" {
+		res.Warnings = append(res.Warnings, splitWarning)
+	}
+	var applied []market.Split
 	for _, sym := range req.Symbols {
 		bars, err := loadBars(ctx, sym, cfg.Timeframe, histFrom, sessions[len(sessions)-1].Close.Add(time.Hour))
 		if err != nil {
 			return Result{}, err
 		}
 		sort.Slice(bars, func(i, j int) bool { return bars[i].Start.Before(bars[j].Start) })
+		applied = append(applied, splitAdjust(sym, bars, splits, lastDate)...)
+		if d := suspectSplits(bars); len(d) > 0 {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("%s: the price roughly halved or doubled overnight on %s with no known split. Check it before trusting this result.", sym, strings.Join(d, ", ")))
+		}
 		rp.bars[sym] = bars
 		inRange := 0
 		for _, b := range bars {
@@ -421,17 +441,19 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 			res.Warnings = append(res.Warnings, fmt.Sprintf("%s: no price bars stored for this range; tick \"Download missing history\" (or FETCH=1)", sym))
 		}
 	}
-	regimeFilter, regimeWarnings, err := setupRegime(ctx, src, rp, cfg, sessions, h)
+	regimeFilter, regimeWarnings, err := setupRegime(ctx, src, rp, cfg, sessions, splits, h)
 	if err != nil {
 		return Result{}, err
 	}
 	res.Warnings = append(res.Warnings, regimeWarnings...)
+	res.dataWarnings = slices.Clone(res.Warnings)
 	if cfg.Regime != nil && cfg.Regime.Enabled {
 		res.Assumptions["market_regime"] = fmt.Sprintf("on: %s %d/%d-day EMA, risk-off drawdown %.2f%%, risk-off %s",
 			strings.Join(cfg.Regime.Symbols, "+"), cfg.Regime.FastEMA, cfg.Regime.SlowEMA, cfg.Regime.RiskOffDrawdownPct, cfg.Regime.RiskOffAction)
 	} else {
 		res.Assumptions["market_regime"] = "off"
 	}
+	res.Assumptions["splits"] = describeSplits(applied)
 	res.Assumptions["news"] = "not replayed: no earnings-day or headline filter in backtests"
 	res.Fingerprint = hex.EncodeToString(h.Sum(nil))[:16]
 
@@ -497,11 +519,16 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 		},
 	})
 
+	spreadSum := map[string]float64{}
 	for _, s := range sessions {
 		if err := ctx.Err(); err != nil {
 			return Result{}, err
 		}
 		m.Sessions++
+		rp.now = s.Open
+		for _, sym := range req.Symbols {
+			spreadSum[sym] += rp.spreadFor(sym)
+		}
 		for t := s.Open.Add(tfDur); !t.After(s.Close); t = t.Add(tfDur) {
 			rp.now = t.Add(time.Second)
 			diag.record(sc.Run(ctx, req.Symbols))
@@ -520,6 +547,12 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 			res.Equity = append(res.Equity, EquityPoint{Time: s.Close, Equity: v.Valuation.Equity})
 		}
 	}
+
+	spreads := make([]string, len(req.Symbols))
+	for i, sym := range req.Symbols {
+		spreads[i] = fmt.Sprintf("%s %.0f", sym, spreadSum[sym]/float64(len(sessions)))
+	}
+	res.Assumptions["spread_bps_average"] = strings.Join(spreads, ", ")
 
 	acct := eng.AccountID(ctx)
 	store := scratch.Simulation()

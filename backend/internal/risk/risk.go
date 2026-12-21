@@ -26,6 +26,17 @@ type Limits struct {
 	FractionalShares bool `json:"fractional_shares"`
 	// MinOrderValue is the smallest order allowed (Alpaca's fractional minimum is $1).
 	MinOrderValue money.Cents `json:"min_order_value_cents"`
+
+	// RisingStop moves a position's stop up behind the price (D-063): from
+	// RisingStopStartR initial risks of profit it stays RisingStopDistanceR
+	// below the best price. Off by default; it never lowers a stop.
+	RisingStop          bool    `json:"rising_stop"`
+	RisingStopStartR    float64 `json:"rising_stop_start_r"`
+	RisingStopDistanceR float64 `json:"rising_stop_distance_r"`
+	// LimitSimilar refuses an entry whose recent half-hour returns correlate
+	// above MaxCorrelation with a stock already held (D-064). Off by default.
+	LimitSimilar   bool    `json:"limit_similar"`
+	MaxCorrelation float64 `json:"max_correlation"`
 }
 
 // DefaultLimits are the plan's initial values.
@@ -34,6 +45,7 @@ func DefaultLimits() Limits {
 		MaxOpenPositions: 2, MaxExposure: 50000, MaxPositionValue: 25000,
 		RiskPerTradeMin: 300, RiskPerTradeMax: 500, DailyLossLimit: 1000, MaxTradesPerDay: 3,
 		MaxSignalAge: 10 * time.Minute, MinPrice: 5, FractionalShares: true, MinOrderValue: 100,
+		RisingStopStartR: 1, RisingStopDistanceR: 1, MaxCorrelation: 0.7,
 	}
 }
 
@@ -52,6 +64,10 @@ func (l Limits) Validate() error {
 		return fmt.Errorf("daily loss limit must be positive")
 	case l.MaxTradesPerDay < 1:
 		return fmt.Errorf("max trades per day must be >= 1")
+	case l.RisingStop && !(l.RisingStopStartR >= 0.25 && l.RisingStopStartR <= 5 && l.RisingStopDistanceR >= 0.25 && l.RisingStopDistanceR <= 5):
+		return fmt.Errorf("rising stop start and distance must be 0.25 to 5 times the initial risk")
+	case l.LimitSimilar && !(l.MaxCorrelation >= 0.1 && l.MaxCorrelation <= 0.99):
+		return fmt.Errorf("similar-stock correlation limit must be between 0.1 and 0.99")
 	}
 	return nil
 }

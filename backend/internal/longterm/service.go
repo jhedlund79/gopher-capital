@@ -79,6 +79,7 @@ type View struct {
 	Status    Status          `json:"status"`
 	Ranking   *Ranking        `json:"ranking"`
 	Backtest  *BacktestResult `json:"backtest"`
+	Portfolio *Portfolio      `json:"portfolio"`
 }
 
 // Errors returned by Start*.
@@ -97,11 +98,16 @@ type Service struct {
 	now    func() time.Time
 	log    *slog.Logger
 
+	calendar func(ctx context.Context) (*market.Calendar, error)
+
 	mu       sync.Mutex
 	cfg      Config
 	status   Status
 	ranking  *Ranking
 	backtest *BacktestResult
+	// portfolio is replaced, never changed in place, so View can share it.
+	portfolio *Portfolio
+	checked   string // New York date of the last successful portfolio update
 }
 
 // Options builds a Service. news and scorer may be nil.
@@ -113,12 +119,15 @@ type Options struct {
 	Store  Store
 	Now    func() time.Time
 	Logger *slog.Logger
+	// Calendar tells the paper portfolio which days traded (optional).
+	Calendar func(ctx context.Context) (*market.Calendar, error)
 }
 
 const (
-	keyConfig   = "config"
-	keyRanking  = "ranking"
-	keyBacktest = "backtest"
+	keyConfig    = "config"
+	keyRanking   = "ranking"
+	keyBacktest  = "backtest"
+	keyPortfolio = "portfolio"
 )
 
 // New builds a Service and loads saved state.
@@ -132,7 +141,7 @@ func New(ctx context.Context, o Options) *Service {
 	if o.Base == nil {
 		o.Base = context.Background()
 	}
-	s := &Service{base: o.Base, data: o.Data, news: o.News, scorer: o.Scorer, store: o.Store, now: o.Now, log: o.Logger, cfg: Defaults()}
+	s := &Service{base: o.Base, data: o.Data, news: o.News, scorer: o.Scorer, store: o.Store, now: o.Now, log: o.Logger, calendar: o.Calendar, cfg: Defaults()}
 	if s.store != nil {
 		load := func(key string, v any) {
 			b, ok, err := s.store.LoadLongterm(ctx, key)
@@ -161,6 +170,11 @@ func New(ctx context.Context, o Options) *Service {
 		if b.From != "" {
 			s.backtest = &b
 		}
+		var p Portfolio
+		load(keyPortfolio, &p)
+		if p.Capital > 0 {
+			s.portfolio = &p
+		}
 	}
 	return s
 }
@@ -169,7 +183,7 @@ func New(ctx context.Context, o Options) *Service {
 func (s *Service) View() View {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return View{Available: s.data != nil, AIReady: s.scorer != nil, Config: s.cfg, Status: s.status, Ranking: s.ranking, Backtest: s.backtest}
+	return View{Available: s.data != nil, AIReady: s.scorer != nil, Config: s.cfg, Status: s.status, Ranking: s.ranking, Backtest: s.backtest, Portfolio: s.portfolio}
 }
 
 // SetConfig validates and saves the configuration.
@@ -294,6 +308,9 @@ func (s *Service) rank(ctx context.Context, cfg Config) (*Ranking, error) {
 		return nil, err
 	}
 	i := len(p.Dates) - 1
+	if err := latestDayComplete(p, cfg.Symbols(), i); err != nil {
+		return nil, err
+	}
 	r := &Ranking{AsOf: market.ExchangeDate(p.Dates[i]), Feed: feed, Note: note, Config: cfg, Disclaimer: Disclaimer}
 	if b := p.Closes[cfg.Benchmark]; i >= daysYear && !math.IsNaN(b[i-daysYear]) {
 		r.BenchmarkReturn1Y = b[i]/b[i-daysYear] - 1
@@ -345,6 +362,27 @@ func (s *Service) rank(ctx context.Context, cfg Config) (*Ranking, error) {
 	}
 	r.GeneratedAt = s.now()
 	return r, nil
+}
+
+// latestDayComplete refuses to rank when several stocks that traded this week
+// have no close for the newest day yet: they would count as not eligible, and
+// the paper portfolio would sell them for a month.
+func latestDayComplete(p *Panel, symbols []string, i int) error {
+	trading, missing := 0, 0
+	for _, s := range symbols {
+		if math.IsNaN(lastClose(p.Closes[s], i, staleDays)) {
+			continue // delisted or unknown
+		}
+		trading++
+		if math.IsNaN(lastClose(p.Closes[s], i, 1)) {
+			missing++
+		}
+	}
+	if missing == trading && missing > 0 || missing > 1 && missing*10 > trading {
+		return fmt.Errorf("closing prices for %s are not complete yet (%d of %d stocks missing); trying again later",
+			market.ExchangeDate(p.Dates[i]), missing, trading)
+	}
+	return nil
 }
 
 func (s *Service) scoreOne(ctx context.Context, sym string, since time.Time) NewsScore {

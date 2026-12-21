@@ -5,10 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 )
 
 // memStore keeps runs and comparisons in memory.
@@ -223,6 +227,8 @@ func TestCompareValidatesAndCancels(t *testing.T) {
 		{Request: base, Variants: []string{"a", "b", "c", "d", "e"}},
 		{Request: base, Variants: []string{"current"}, OOSPct: 5},
 		{Request: base, Variants: []string{"nope"}},
+		{Request: base, Variants: []string{"current"}, Folds: 3},
+		{Request: base, Variants: []string{"current"}, OOSPct: 30, Folds: 5},
 	} {
 		if _, err := m.Compare(bad, false); err == nil {
 			t.Fatalf("expected error for %+v", bad)
@@ -256,5 +262,119 @@ func TestCompareValidatesAndCancels(t *testing.T) {
 	}
 	if len(st.cmps) != 0 {
 		t.Fatal("a cancelled comparison must not be saved")
+	}
+}
+
+func TestSplitDays(t *testing.T) {
+	var days []string
+	for i := range 40 {
+		days = append(days, time.Date(2026, 1, 1+i, 0, 0, 0, 0, time.UTC).Format(time.DateOnly))
+	}
+	for _, folds := range []int{1, 2, 3, 4} {
+		got, err := splitDays(days, 30, folds)
+		if err != nil || len(got) != folds {
+			t.Fatalf("%d folds: %v %v", folds, got, err)
+		}
+		at := 0 // index of the next expected held-out day
+		for i, f := range got {
+			in, cut, end := slices.Index(days, f.InFrom), slices.Index(days, f.OutFrom), slices.Index(days, f.OutTo)
+			if days[cut-1] != f.InTo || cut-in != f.InSessions || end-cut+1 != f.OutSessions || f.InSessions != got[0].InSessions {
+				t.Errorf("%d folds, window %d: %+v", folds, i, f)
+			}
+			if i > 0 && cut != at {
+				t.Errorf("%d folds: held-out period %d starts at %d, want %d (no gap, no overlap)", folds, i, cut, at)
+			}
+			at = end + 1
+		}
+		if at != len(days) || got[0].InFrom != days[0] {
+			t.Errorf("%d folds do not cover the range: %+v", folds, got)
+		}
+	}
+	if _, err := splitDays(days[:10], 30, 4); err == nil {
+		t.Error("10 sessions cannot hold 4 periods")
+	}
+}
+
+func TestCompareRollingPeriods(t *testing.T) {
+	st := &memStore{}
+	m := newTestManager(t, st, nil)
+	job, err := m.Compare(CompareRequest{Request: Request{Symbols: []string{"AAA"}, From: "2026-11-16", To: "2026-11-27"},
+		Variants: []string{VariantCurrent, "tight"}, OOSPct: 40, Folds: 2}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := waitJob(t, m); j.Status != "done" || j.StepsTotal != 8 {
+		t.Fatalf("job: %+v", j)
+	}
+	c := st.cmps[job.ID]
+	if c.Split != nil || len(c.Folds) != 2 || len(c.Rows) != 2 || c.WalkForward == nil || c.Summary().Folds != 2 || c.Summary().Best == "" {
+		t.Fatalf("comparison: %+v", c)
+	}
+	if c.Folds[0].OutTo >= c.Folds[1].OutFrom || c.Folds[1].OutTo != "2026-11-27" {
+		t.Errorf("folds: %+v", c.Folds)
+	}
+	var followed int64
+	for i, f := range c.Folds {
+		for _, r := range c.Rows {
+			if r.Full != nil || r.InSample != nil || r.OutOfSample != nil || r.Folds[i].InSample.From != f.InFrom || r.Folds[i].OutOfSample.To != f.OutTo {
+				t.Fatalf("row %s fold %d: %+v", r.Variant, i, r)
+			}
+			if r.Variant == f.Selected {
+				followed += int64(r.Folds[i].OutOfSample.Metrics.NetPnL)
+			}
+		}
+	}
+	if int64(c.WalkForward.NetPnL) != followed || c.WalkForward.Periods != 2 {
+		t.Errorf("walk-forward %+v, want %d", c.WalkForward, followed)
+	}
+	for _, r := range c.Rows {
+		if want := r.Folds[0].OutOfSample.Metrics.NetPnL + r.Folds[1].OutOfSample.Metrics.NetPnL; r.HeldOut.NetPnL != want {
+			t.Errorf("%s held-out total %v, want %v", r.Variant, r.HeldOut.NetPnL, want)
+		}
+	}
+	if !strings.Contains(st.runs[2].Name, "out-of-sample 1 of 2") {
+		t.Errorf("run name %q", st.runs[2].Name)
+	}
+}
+
+func TestSumHeldOut(t *testing.T) {
+	seg := func(p money.Cents) *Segment { return &Segment{Metrics: Metrics{NetPnL: p, Trades: 2}} }
+	h := sumHeldOut([]*Segment{seg(500), seg(-100), seg(-150)})
+	if *h != (HeldOut{NetPnL: 250, Trades: 6, Periods: 3, Profitable: 1, WithoutBest: -250}) {
+		t.Errorf("held out: %+v", h)
+	}
+	w := compareWarnings(Comparison{Rows: []CompareRow{{HeldOut: h}}, WalkForward: h})
+	if !strings.Contains(strings.Join(w, "\n"), "Only 1 of 3 held-out periods made money") {
+		t.Errorf("warnings: %v", w)
+	}
+}
+
+// Data problems reach the comparison, and one lookup serves every variant.
+func TestCompareReportsDataWarnings(t *testing.T) {
+	st := &memStore{}
+	m := newTestManager(t, st, nil)
+	calls := 0
+	base := m.cfg.Config
+	m.cfg.Config = func() Config {
+		c := base()
+		c.Splits = func(context.Context, []string, string, string) ([]market.Split, error) {
+			if calls++; calls > 1 {
+				return nil, nil // Alpaca is back: too late for this comparison
+			}
+			return nil, errors.New("offline")
+		}
+		return c
+	}
+	job, err := m.Compare(CompareRequest{Request: Request{Symbols: []string{"AAA"}, From: "2026-11-16", To: "2026-11-18"},
+		Variants: []string{VariantCurrent, "tight"}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := waitJob(t, m); j.Status != "done" {
+		t.Fatalf("job: %+v", j)
+	}
+	w := strings.Join(st.cmps[job.ID].Warnings, "\n")
+	if calls != 1 || strings.Count(w, "could not be checked (offline)") != 1 {
+		t.Errorf("%d lookups, warnings: %s", calls, w)
 	}
 }

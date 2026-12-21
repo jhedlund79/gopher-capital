@@ -84,6 +84,15 @@ type GuardRequest struct {
 	Quote     sim.Price
 	QuoteOK   bool
 	Now       time.Time
+	// OpenBuys are the buys already working, whose money is spoken for.
+	OpenBuys []OpenBuy
+}
+
+// OpenBuy is the unfilled part of a working buy order.
+type OpenBuy struct {
+	Symbol      string
+	Cost        money.Cents // 0 when it cannot be priced
+	SubmittedAt time.Time
 }
 
 // EntryGuard returns pre-trade safeguard checks for a sized entry. It runs
@@ -108,6 +117,11 @@ type Engine struct {
 	acct         string
 	b            ExecBroker
 	lastSnapshot time.Time
+	// raises remembers each position's stop raises, by entry order.
+	raises map[string][]stopRaise
+	// risingSince is when the rising stop was last switched on or changed
+	// while running: prices from before it do not move a stop.
+	risingSince time.Time
 }
 
 // ErrNoSession means there is no active session.
@@ -145,15 +159,41 @@ func (e *Engine) Limits() risk.Limits {
 }
 
 // SetLimits replaces the risk limits for future decisions (dashboard
-// Settings). Open positions keep their stops and targets.
+// Settings). Open positions keep their stops and targets, except that a
+// rising stop follows prices from now on.
 func (e *Engine) SetLimits(l risk.Limits) error {
 	if err := l.Validate(); err != nil {
 		return err
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	old := e.cfg.Limits
+	if l.RisingStop && (!old.RisingStop || l.RisingStopStartR != old.RisingStopStartR || l.RisingStopDistanceR != old.RisingStopDistanceR) {
+		e.risingSince = e.m.Now()
+	}
 	e.cfg.Limits = l
 	return nil
+}
+
+// RestoreLimits applies saved limits at startup. since is what RisingSince
+// returned when they were saved: a restart is not a change of the rule, so
+// the rising stop still counts the prices from before it.
+func (e *Engine) RestoreLimits(l risk.Limits, since time.Time) error {
+	if err := l.Validate(); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.cfg.Limits, e.risingSince = l, since
+	return nil
+}
+
+// RisingSince is when the rising stop was last switched on or changed (zero
+// if never).
+func (e *Engine) RisingSince() time.Time {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.risingSince
 }
 
 // SetGuard replaces the pre-trade safeguard guard (nil = none).
@@ -451,6 +491,10 @@ func (e *Engine) Stop(ctx context.Context, reason string) error {
 		return errors.New("positions are still open: use emergency stop first")
 	}
 	e.cancelOpen(ctx, "session stopped", func(broker.Order) bool { return true })
+	// Reports read the result from the last snapshot.
+	if err := e.snapshot(ctx, e.m.Now(), true); err != nil {
+		return err
+	}
 	e.event(ctx, "session_aborted", "", "", false, reason, nil)
 	return e.setStatus(ctx, StatusAborted, reason)
 }
@@ -518,9 +562,20 @@ func (e *Engine) positionStrategy(ctx context.Context, p broker.Position) string
 }
 
 func (e *Engine) enter(ctx context.Context, sig strategy.Signal, aiAllowed bool, aiReason string) SignalOutcome {
-	st, err := e.riskState(ctx, sig.Symbol)
+	st, openBuys, err := e.riskState(ctx, sig.Symbol)
 	if err != nil {
 		return SignalOutcome{Status: "error", Reason: err.Error()}
+	}
+	if len(openBuys) > 0 && st.MarketOpen && e.b.Name() != "simulator" {
+		// Book what the broker has filled meanwhile, so the guard does not
+		// count a buy as open that the account already shows. On an error it
+		// does count it, which can only refuse the entry.
+		if err := e.b.Process(ctx); err != nil {
+			e.log.Error("process orders", "err", err)
+		}
+		if st, openBuys, err = e.riskState(ctx, sig.Symbol); err != nil {
+			return SignalOutcome{Status: "error", Reason: err.Error()}
+		}
 	}
 	q, usable, issue := e.pricer.Quote(ctx, sig.Symbol)
 	req := risk.EntryRequest{Symbol: sig.Symbol, SignalTime: sig.GeneratedAt, Stop: sig.Stop, Ask: q.Ask,
@@ -531,6 +586,7 @@ func (e *Engine) enter(ctx context.Context, sig strategy.Signal, aiAllowed bool,
 	if e.cfg.EntryFilter != nil {
 		req.Gates = e.cfg.EntryFilter(ctx, sig.Symbol, st.Now)
 	}
+	req.Gates = append(req.Gates, e.protectionGates(ctx, sig.Symbol, st.Now)...)
 	d := e.cfg.Limits.CheckEntry(st, req)
 	if !d.Allowed {
 		e.event(ctx, "entry_rejected", sig.Symbol, sig.UID, true, d.Reason, map[string]any{"checks": d.Checks})
@@ -538,7 +594,7 @@ func (e *Engine) enter(ctx context.Context, sig strategy.Signal, aiAllowed bool,
 	}
 	if e.cfg.Guard != nil {
 		checks := e.cfg.Guard(ctx, GuardRequest{AccountID: e.acct, Symbol: sig.Symbol, Qty: d.Qty, EstPrice: d.EstPrice,
-			EstCost: d.EstCost, Quote: q, QuoteOK: usable, Now: st.Now})
+			EstCost: d.EstCost, Quote: q, QuoteOK: usable, Now: st.Now, OpenBuys: openBuys})
 		d.Checks = append(d.Checks, checks...)
 		for _, c := range checks {
 			if c.Blocking && !c.Passed {
@@ -641,7 +697,7 @@ func (e *Engine) value(ctx context.Context) (Valuation, error) {
 	return v, nil
 }
 
-func (e *Engine) riskState(ctx context.Context, symbol string) (risk.State, error) {
+func (e *Engine) riskState(ctx context.Context, symbol string) (risk.State, []OpenBuy, error) {
 	now := e.m.Now()
 	open, err := e.isOpen(ctx)
 	if err != nil {
@@ -649,24 +705,27 @@ func (e *Engine) riskState(ctx context.Context, symbol string) (risk.State, erro
 	}
 	v, err := e.value(ctx)
 	if err != nil {
-		return risk.State{}, err
+		return risk.State{}, nil, err
 	}
 	day, err := e.store.EnsureDailyState(ctx, e.acct, market.ExchangeDate(now), v.Equity, now)
 	if err != nil {
-		return risk.State{}, err
+		return risk.State{}, nil, err
 	}
 	trades, err := e.store.CountEntriesSince(ctx, e.acct, exchangeDayStart(now))
 	if err != nil {
-		return risk.State{}, err
+		return risk.State{}, nil, err
 	}
 	orders, err := e.b.Orders(ctx, broker.OrderFilter{OpenOnly: true})
 	if err != nil {
-		return risk.State{}, err
+		return risk.State{}, nil, err
 	}
 	st := risk.State{Now: now, SessionRunning: e.session.Status == StatusRunning && now.Before(e.session.EndsAt),
 		Halted: day.Halted, HaltReason: day.HaltReason, MarketOpen: open, Cash: v.Cash,
 		OpenPositions: len(v.Positions), TradesToday: trades, DayPnL: v.Equity - day.StartEquity}
+	var buys []OpenBuy
+	taken := map[string]bool{} // symbols held or being bought
 	for _, p := range v.Positions {
+		taken[p.Symbol] = true
 		st.Exposure += money.Max(p.MarketValue, p.CostBasis)
 		if p.Symbol == symbol {
 			st.HasPosition = true
@@ -677,17 +736,23 @@ func (e *Engine) riskState(ctx context.Context, symbol string) (risk.State, erro
 			st.HasOpenOrder = true
 		}
 		if o.Side == broker.Buy {
+			if !taken[o.Symbol] { // a pending buy will be a position
+				taken[o.Symbol] = true
+				st.OpenPositions++
+			}
 			px := o.LimitPrice
 			if px == 0 {
 				if q, err := e.pricer.Price(ctx, o.Symbol); err == nil {
 					px = e.b.EstimateBuy(q)
 				}
 			}
-			st.ReservedCash += money.Cents(o.Remaining()) * px
-			st.Exposure += money.Cents(o.Remaining()) * px
+			cost := money.ValueUp(px, o.Remaining())
+			st.ReservedCash += cost
+			st.Exposure += cost
+			buys = append(buys, OpenBuy{Symbol: o.Symbol, Cost: cost, SubmittedAt: o.CreatedAt})
 		}
 	}
-	return st, nil
+	return st, buys, nil
 }
 
 // exit submits a market sell for the whole position unless a sell is
@@ -855,7 +920,12 @@ func (e *Engine) manage(ctx context.Context, sess market.Session, now time.Time,
 		case !toClose.Before(sess.Close):
 			reason = "end_of_day"
 		default:
-			reason, worst = e.stopOrTarget(ctx, p, pv, now)
+			if reason, worst = e.stopOrTarget(ctx, p, pv, now); reason == "" {
+				var err error
+				if reason, err = e.raiseStop(ctx, p, pv, now); err != nil {
+					errs = append(errs, err)
+				}
+			}
 		}
 		if reason == "" {
 			continue
@@ -877,7 +947,7 @@ func (e *Engine) stopOrTarget(ctx context.Context, p broker.Position, pv Positio
 	}
 	if p.Stop > 0 {
 		if bid > 0 && bid <= p.Stop {
-			return "stop", p.Stop
+			return e.stopReason(ctx, p), p.Stop
 		}
 		bars, err := e.m.StoredBars(ctx, p.Symbol, e.cfg.Timeframe, p.OpenedAt, now)
 		if err == nil {
@@ -885,8 +955,10 @@ func (e *Engine) stopOrTarget(ctx context.Context, p broker.Position, pv Positio
 				if b.Start.Before(p.OpenedAt) || !market.IsComplete(b, now) {
 					continue
 				}
-				if money.Down(b.Low) <= p.Stop {
-					return "stop", p.Stop
+				if low := money.Down(b.Low); low <= p.Stop {
+					if stop, reason := e.stopDuring(ctx, p, b); low <= stop {
+						return reason, stop
+					}
 				}
 			}
 		}

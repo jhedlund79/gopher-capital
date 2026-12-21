@@ -69,3 +69,23 @@ func TestTradeUpdateKicksOnce(t *testing.T) {
 		t.Fatal("bursts collapse to one refresh")
 	}
 }
+
+// One list answers every lookup inside its symbols and dates.
+func TestSplitCacheCovers(t *testing.T) {
+	c := splitCache{list: []splitEntry{{symbols: map[string]bool{"AAPL": true, "SPY": true}, from: "2026-01-01", to: "2026-06-30"}}}
+	for _, tc := range []struct {
+		syms     []string
+		from, to string
+		want     bool
+	}{
+		{[]string{"AAPL"}, "2026-02-01", "2026-03-01", true},
+		{[]string{"SPY", "AAPL"}, "2026-01-01", "2026-06-30", true},
+		{[]string{"MSFT"}, "2026-02-01", "2026-03-01", false},
+		{[]string{"AAPL"}, "2025-12-31", "2026-03-01", false},
+		{[]string{"AAPL"}, "2026-02-01", "2026-07-01", false},
+	} {
+		if _, ok := c.find(tc.syms, tc.from, tc.to); ok != tc.want {
+			t.Errorf("%v %s..%s covered = %v", tc.syms, tc.from, tc.to, ok)
+		}
+	}
+}

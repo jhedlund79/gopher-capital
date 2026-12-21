@@ -149,7 +149,7 @@ func TestRunValidatesRequest(t *testing.T) {
 func TestReplayHidesIncompleteBars(t *testing.T) {
 	src := newFakeSource("AAA")
 	open := src.bars["AAA"][0].Start
-	rp := &replay{cal: src.cal, bars: src.bars, tf: "5Min", tfDur: 5 * time.Minute, halfSpread: 0.0005}
+	rp := &replay{cal: src.cal, bars: src.bars, tf: "5Min", tfDur: 5 * time.Minute, spreadBps: 10}
 	rp.now = open.Add(9*time.Minute + 59*time.Second) // second bar still forming
 	got, _ := rp.StoredBars(context.Background(), "AAA", "5Min", open, open.Add(time.Hour))
 	if len(got) != 1 {

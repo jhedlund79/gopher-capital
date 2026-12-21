@@ -3,6 +3,7 @@ import { Fragment, useCallback, useMemo, useState } from 'react'
 
 import { ApiTokenField } from '@/components/ApiTokenField'
 import { CompareChart, type CompareSeries } from '@/components/CompareChart'
+import { LongtermPortfolioCard } from '@/components/LongtermPortfolioCard'
 import { friendlyError } from '@/components/LoadState'
 import { Empty, Kpi } from '@/components/sim'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -20,7 +21,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { usePolling } from '@/hooks/usePolling'
 import { ago, sessionDay } from '@/lib/format'
 import { rememberManualToken, tokenOf, useApiToken, type TokenState } from '@/lib/token'
-import { backtestLongterm, getLongterm, refreshLongterm, saveLongtermConfig } from '@/services/longterm'
+import { backtestLongterm, getLongterm, refreshLongterm, saveLongtermConfig, startLongtermPortfolio, stopLongtermPortfolio } from '@/services/longterm'
 import type { LongtermBacktest, LongtermCandidate, LongtermConfig, LongtermHolding, LongtermView, NewsScore } from '@/types/longterm'
 import type { LiveEventType } from '@/types/api'
 
@@ -347,7 +348,7 @@ function Body({ v, token, setToken, reload }: { v: LongtermView; token: TokenSta
       {(busy || v.status.last_error || msg) && (
         <Alert variant={!busy && (v.status.last_error || msg) ? 'destructive' : 'default'} data-testid="lt-status">
           {busy ? <Loader2 className="animate-spin" /> : <CircleX />}
-          <AlertTitle>{busy ? (v.status.kind === 'backtest' ? 'Backtest running' : 'Refreshing the ranking') : 'Last run failed'}</AlertTitle>
+          <AlertTitle>{busy ? (v.status.kind === 'backtest' ? 'Backtest running' : v.status.kind === 'portfolio' ? 'Updating the paper portfolio' : 'Refreshing the ranking') : 'Last run failed'}</AlertTitle>
           <AlertDescription>{busy ? `${v.status.step ?? ''}…` : friendlyError(msg || v.status.last_error || '')}</AlertDescription>
         </Alert>
       )}
@@ -396,6 +397,13 @@ function Body({ v, token, setToken, reload }: { v: LongtermView; token: TokenSta
           </CardContent>
         </Card>
       )}
+
+      <LongtermPortfolioCard
+        p={v.portfolio ?? null}
+        busy={busy || !v.available}
+        onStart={(cents, replace) => void act(() => startLongtermPortfolio(cents, replace, tokenOf(token)))}
+        onStop={() => void act(() => stopLongtermPortfolio(tokenOf(token)))}
+      />
 
       <BacktestCard bt={v.backtest} busy={busy || !v.available} onRun={(y) => void act(() => backtestLongterm(y, tokenOf(token)))} />
 

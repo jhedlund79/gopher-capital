@@ -102,9 +102,34 @@ export interface LongtermBacktest {
   caveats: string[]
 }
 
+export interface LongtermPortfolio {
+  active: boolean
+  started_at: string
+  stopped_at?: string
+  capital_cents: number
+  benchmark: string
+  cash_cents: number
+  positions: { symbol: string; cost_cents: number; value_cents: number; stale?: boolean }[]
+  basis_date?: string
+  pending?: { signal_date: string; generated_at: string; picks: string[]; slots: number; news_errors: number }
+  last_date?: string
+  points: { date: string; value_cents: number; benchmark_cents: number }[]
+  trades: { signal_date: string; trade_date: string; bought: string[]; sold: string[]; turnover: number; cost_cents: number; news_errors: number }[]
+  stats: {
+    value_cents: number
+    return: number
+    benchmark_value_cents: number
+    benchmark_return: number
+    max_drawdown: number
+    benchmark_max_drawdown: number
+    trading_days: number
+    costs_cents: number
+  }
+}
+
 export interface LongtermStatus {
   running: boolean
-  kind?: 'ranking' | 'backtest'
+  kind?: 'ranking' | 'backtest' | 'portfolio'
   step?: string
   started_at?: string
   last_error?: string
@@ -117,4 +142,5 @@ export interface LongtermView {
   status: LongtermStatus
   ranking: LongtermRanking | null
   backtest: LongtermBacktest | null
+  portfolio?: LongtermPortfolio | null
 }

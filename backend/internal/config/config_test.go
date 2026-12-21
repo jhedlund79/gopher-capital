@@ -60,6 +60,7 @@ func TestRejectsUnsafeOrInvalid(t *testing.T) {
 		"live mode with paper":  {"TRADING_MODE": "live", "PAPER_BROKER_ENABLED": "true", "ALPACA_API_KEY": "k", "ALPACA_SECRET_KEY": "s"},
 		"live enabled in paper": {"TRADING_MODE": "paper", "LIVE_TRADING_ENABLED": "true", "ALPACA_API_KEY": "k", "ALPACA_SECRET_KEY": "s"},
 		"live paper broker on":  {"TRADING_MODE": "live", "LIVE_TRADING_ENABLED": "true", "PAPER_BROKER_ENABLED": "true", "ALPACA_API_KEY": "k", "ALPACA_SECRET_KEY": "s"},
+		"data cost negative":    {"MARKET_DATA_MONTHLY_COST": "-1"},
 		"live cap zero":         {"LIVE_MAX_CAPITAL": "0"},
 		"live cap huge":         {"LIVE_MAX_CAPITAL": "1000000"},
 	}

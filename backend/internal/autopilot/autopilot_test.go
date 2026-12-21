@@ -618,3 +618,43 @@ func TestTemplateTexts(t *testing.T) {
 		}
 	}
 }
+
+// Without shared data (splits) nothing is replayed and nothing changes.
+func TestCycleSkippedWhenPrepareFails(t *testing.T) {
+	r := newRig(t, map[string]res{"b": {in: m(4000, 900, 25, 70), out: m(1500, 900, 10, 30)}}, cand("b"))
+	var from, to string
+	r.ap.cfg.Prepare = func(_ context.Context, _ []string, f, to2 string) error {
+		from, to = f, to2
+		return errors.New("offline")
+	}
+	run := r.run(t)
+	if run.Status != "skipped" || len(r.ev.evals) != 0 || len(r.ev.applied) != 0 || !strings.Contains(run.Outcome, "splits could not be checked (offline)") {
+		t.Fatalf("%+v", run)
+	}
+	if days := sessions(100); from != days[0] || to != days[99] {
+		t.Errorf("prepared %s..%s", from, to)
+	}
+	r.ap.cfg.Prepare = func(context.Context, []string, string, string) error { return nil }
+	if run = r.run(t); run.Status != "done" {
+		t.Fatalf("%+v", run)
+	}
+}
+
+// A scheduled run that could not look up splits is due again, a few times.
+func TestScheduledRunRetriesAfterPrepareFails(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t, nil)
+	r.ap.cfg.Prepare = func(context.Context, []string, string, string) error { return errors.New("offline") }
+	last := func() string { v, _, _ := r.store.State(ctx, stateWeekly); return v }
+	for i := range maxRetries {
+		if err := r.ap.scheduled(ctx, "weekly", stateWeekly, "2026-W27"); err != nil || last() != "" {
+			t.Fatalf("try %d: %v, marked %q", i+1, err, last())
+		}
+		if want := r.now.Add(retryEvery); !r.ap.notBefore.Equal(want) {
+			t.Fatalf("next try %s, want %s", r.ap.notBefore, want)
+		}
+	}
+	if err := r.ap.scheduled(ctx, "weekly", stateWeekly, "2026-W27"); err != nil || last() != "2026-W27" || !r.ap.notBefore.IsZero() {
+		t.Fatalf("must give up: %v, marked %q", err, last())
+	}
+}

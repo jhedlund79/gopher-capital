@@ -81,6 +81,21 @@ const comparison = {
   warnings: ['Aggressive won in-sample but lost money out-of-sample: its in-sample edge did not hold up.'],
 }
 
+const windows = [['2026-09-01', '2026-10-06', '2026-10-07', '2026-10-21'], ['2026-09-16', '2026-10-21', '2026-10-22', '2026-11-05'], ['2026-10-01', '2026-11-05', '2026-11-06', '2026-11-20']]
+const rollingRow = (variant: string, label: string, seed: number, drifts: number[]) => {
+  const folds = windows.map(([a, b, x, y], i) => ({ in_sample: seg(`bt_ri${seed}${i}`, a, b, 25, seed, drifts[i], 20, 11), out_of_sample: seg(`bt_ro${seed}${i}`, x, y, 11, seed + i, drifts[i], 8, 4) }))
+  const pnl = folds.map((f) => f.out_of_sample.metrics.net_pnl_cents)
+  const net = pnl.reduce((a, b) => a + b, 0)
+  return { variant, label, folds, held_out: { net_pnl_cents: net, trades: 24, periods: 3, profitable_periods: pnl.filter((p) => p > 0).length, without_best_cents: net - Math.max(...pnl) } }
+}
+const rollingRows = [rollingRow('current', 'Current settings', 1, [9, -14, 6]), rollingRow('rising_stop', 'Current + rising stop', 2, [12, -6, 11])]
+const rollingComparison = {
+  ...comparison, id: 'cmp_rolling', name: 'Rising stop, autumn', request: { ...comparison.request, from: '2026-09-01', to: '2026-11-20', variants: ['current', 'rising_stop'], folds: 3, ai_compare: false },
+  rows: rollingRows, split: undefined, ai: undefined, warnings: [],
+  folds: windows.map(([in_from, in_to, out_from, out_to]) => ({ oos_pct: 30, in_from, in_to, out_from, out_to, in_sessions: 25, out_sessions: 11, selected: 'rising_stop', rule: 'best in-sample net P&L (ties: smaller drawdown)' })),
+  walk_forward: rollingRows[1].held_out,
+}
+
 const aiComparison = {
   ...comparison, id: 'cmp_ai', name: 'AI gate, December', request: { ...comparison.request, from: '2026-12-01', to: '2026-12-18', variants: ['current'], oos_pct: 0 },
   rows: [{ variant: 'current', label: 'Current settings', full: seg('bt_n1', '2026-12-01', '2026-12-18', 14, 2, 8, 21, 11) }],
@@ -97,10 +112,12 @@ const summary = (c: typeof comparison) => ({ id: c.id, name: c.name, created_at:
 export function presetFixture(p: string, active: Id = 'balanced'): unknown {
   if (p === '/profiles') return profilesView(active)
   if (p === '/backtests') {
-    return { ...backtestList(), comparisons: [summary(comparison), summary(aiComparison as unknown as typeof comparison)],
+    return { ...backtestList(), comparisons: [summary(comparison), summary(aiComparison as unknown as typeof comparison),
+      { ...summary(rollingComparison as unknown as typeof comparison), folds: 3, best: 'rising_stop' }],
       profiles: (Object.keys(meta) as Id[]).map((id) => ({ id, name: meta[id].name, summary: meta[id].summary })) }
   }
   if (p === '/backtests/comparisons/cmp_ai') return aiComparison
+  if (p === '/backtests/comparisons/cmp_rolling') return rollingComparison
   if (p.startsWith('/backtests/comparisons/')) return comparison
   return undefined
 }

@@ -81,6 +81,7 @@ type App struct {
 	ops        *opsState            // heartbeat, phone kill switch, self-check (ops.go)
 	metrics    *api.Metrics         // API request/error/latency counts (ops.go)
 	corp       corpActions          // splits and halt watch (corpactions.go)
+	btSplits   splitCache           // splits for backtests (backtest.go)
 	// tradeStream wakes order processing on Alpaca trade_updates (paper only).
 	tradeStream *alpacapaper.TradeStream
 	orderKick   chan struct{}
@@ -445,6 +446,7 @@ func (a *App) Run(ctx context.Context) error {
 	go a.shadow.Run(ctx)
 	go a.safeguardLoop(ctx)
 	go a.liveLoop(ctx)
+	go a.longtermLoop(ctx)
 	go a.autopilot.Loop(ctx)
 	go a.opsLoop(ctx)
 	if a.tradeStream != nil {

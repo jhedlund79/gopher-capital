@@ -38,6 +38,7 @@ type Data interface {
 	AnalysisForSignal(ctx context.Context, uid string) (ai.Analysis, bool, error)
 	AnalysesSince(ctx context.Context, since time.Time) ([]ai.Analysis, error)
 	StoredBars(ctx context.Context, symbol string, tf market.Timeframe, from, to time.Time) ([]market.Bar, error)
+	StoredBarsFeed(ctx context.Context, feed market.Feed, symbol string, tf market.Timeframe, from, to time.Time) ([]market.Bar, error)
 	SaveReport(ctx context.Context, id, sessionID, kind, period string, body any, now time.Time) error
 }
 
@@ -71,6 +72,7 @@ type Service struct {
 	baseline  Baseline
 	timeframe market.Timeframe
 	now       func() time.Time
+	dataCost  money.Cents // monthly market-data subscription (profit check)
 }
 
 // New builds a Service.

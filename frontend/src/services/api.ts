@@ -6,6 +6,7 @@ import type {
   FinalReport,
   Journal,
   PerformanceView,
+  ProfitCheck,
   SettingsValues,
   SettingsView,
   SimSession,
@@ -173,6 +174,8 @@ const q = (params: Record<string, string | number | undefined>) => {
 }
 
 export const getSessions = (signal?: AbortSignal) => getJSON<{ sessions: SimSession[] }>('/sessions', signal)
+
+export const getProfitCheck = (signal?: AbortSignal) => getJSON<ProfitCheck>('/performance/profit-check', signal)
 
 export const getPerformance = (session?: string, signal?: AbortSignal) =>
   getJSON<PerformanceView>(`/performance${q({ session })}`, signal)

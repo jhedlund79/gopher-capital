@@ -3,6 +3,13 @@
 _Last updated: 2026-12-21_
 
 ## Current phase
+**Five profit and safety features (2026-12-21, branch `claude/project-thread-f5ubw5`, from main; Jason: "start on the other features ... until done"):** 1 profit check, 2 paper portfolio of long-term picks, 3 smarter exits, 4 more realistic backtests, 5 similar-stock limit. No PR yet; not installed on Jason's Mac.
+- 1 done: profit check (D-061): `internal/reports/profit.go`, readiness item `profit_check`, `GET /performance/profit-check`, `MARKET_DATA_MONTHLY_COST`, Performance page card. go test, tsc, lint, Vitest pass; screenshot checked.
+- 2 done: long-term paper portfolio (D-062): `internal/longterm/portfolio.go`, migration 000019, start/stop API, card on the Long-term picks page. Tests as above. Jason starts it with the button.
+- 3 and 5 done: rising stop (D-063) and similar-stock limit (D-064), both off by default: `internal/simulation/protect.go`, settings section `protection`, Settings card, Compare variants `rising_stop` / `limit_similar`. Also fixed `riskState` counting a pending buy about a million times too large (it blocked other entries). Tests: simulation, settings, risk, app; Vitest 74/74; Playwright presets 3/3; screenshots checked.
+- 4 done: realistic backtests (D-065): spread per stock, split-adjusted replays, 2 to 4 held-out periods in Compare. `backtest/spread.go`, `splits.go`, `compare.go`.
+- Review of PR 8 (built-in code review, Jason asked): round 1 found 4 problems, round 2 found 7, round 3 found 4, round 4 found 2, round 5 found 3, round 6 found 3, round 7 found 2, round 8 found 2, round 9 found 2, round 10 found 4; all fixed in D-066. Round 11 found nothing important. Waiting for Jason's yes to merge.
+- All five done. Final checks 2026-12-21: go vet and go test ./... pass; tsc, lint, vite build, Vitest 75/75, Playwright 45 passed / 31 skipped by design. Not yet run against real Alpaca data or Ollama. Next: Jason's yes to a PR into main, then `make upgrade` after a close.
 **UI fix (2026-12-21):** Risk tolerance card no longer overlaps text in narrow columns (Risk & controls page): presets stack below a 42rem container, stats go 2×2 below 17rem (container queries in `RiskSwitch.tsx`). tsc, vitest 68/68, e2e risk-switch 5/5 pass; checked at 1100/1280/1440 px.
 **Phase 8 — 30-day paper run: in progress (set up 2026-12-20 on Jason's MacBook Pro).**
 - Session `sim_ac97e0f218393b43`: $1,000 virtual capital, 30 days, started 2026-12-20, ends 2027-01-19 18:03 UTC. It was already active with no orders or trades, so it was kept and now routes to Alpaca paper. First market open: 2026-12-21 14:30 UTC (7:30 AM Phoenix).

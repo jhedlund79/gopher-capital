@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 
 import { BarList, DailyPnlChart, DrawdownChart } from '@/components/charts'
 import { EquityCurve } from '@/components/EquityCurve'
+import { ProfitCheckCard } from '@/components/ProfitCheckCard'
 import { SessionPicker } from '@/components/SessionPicker'
 import { StrategyResultsTable } from '@/components/StrategyResults'
 import { Empty, Kpi, Pnl } from '@/components/sim'
@@ -107,6 +108,7 @@ export function PerformancePage() {
         </div>
       </div>
       <KpiGrid st={st} />
+      <ProfitCheckCard />
       <div className="grid gap-6 xl:grid-cols-3">
         <Card className="xl:col-span-2">
           <CardHeader>

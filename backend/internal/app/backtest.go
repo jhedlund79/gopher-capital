@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/backtest"
@@ -57,6 +59,9 @@ func (a *App) backtestConfig() backtest.Config {
 		Regime:      a.regimeForBacktest(),
 		HistoryFeed: a.market.HistoryFeed(),
 	}
+	if a.cfg.AlpacaConfigured() {
+		cfg.Splits = a.backtestSplits
+	}
 	if note, ok := a.historyRefused.Load().(string); ok && note != "" {
 		// The subscription refused the history feed: replay what was stored
 		// (the live feed) and say why, instead of suggesting a download.
@@ -64,6 +69,104 @@ func (a *App) backtestConfig() backtest.Config {
 		cfg.Notes = append(cfg.Notes, note)
 	}
 	return cfg
+}
+
+// splitCacheFor is how long a split list is used before asking again.
+const splitCacheFor = 6 * time.Hour
+
+// splitCache keeps recent split lists. A list answers every request inside
+// its symbols and dates, so one lookup serves a whole comparison or
+// autopilot cycle.
+type splitCache struct {
+	mu   sync.Mutex
+	list []splitEntry // newest last
+}
+
+type splitEntry struct {
+	at       time.Time
+	symbols  map[string]bool
+	from, to string
+	splits   []market.Split
+}
+
+func (e splitEntry) covers(symbols []string, from, to string) bool {
+	if from < e.from || to > e.to {
+		return false
+	}
+	for _, s := range symbols {
+		if !e.symbols[s] {
+			return false
+		}
+	}
+	return true
+}
+
+// find returns the newest covering entry.
+func (c *splitCache) find(symbols []string, from, to string) (splitEntry, bool) {
+	for _, e := range slices.Backward(c.list) {
+		if e.covers(symbols, from, to) {
+			return e, true
+		}
+	}
+	return splitEntry{}, false
+}
+
+// backtestSplits lists the splits in a replayed range (a read-only Alpaca
+// call, cached). When Alpaca fails, an older list still serves: past splits
+// do not change.
+func (a *App) backtestSplits(ctx context.Context, symbols []string, from, to string) ([]market.Split, error) {
+	sp, ok := a.market.Splits()
+	if !ok {
+		return nil, errors.New("the market data provider has no split list")
+	}
+	c := &a.btSplits
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	old, known := c.find(symbols, from, to)
+	if known && time.Since(old.at) < splitCacheFor {
+		return old.splits, nil
+	}
+	f, err := time.Parse(time.DateOnly, from)
+	if err != nil {
+		return nil, err
+	}
+	t, err := time.Parse(time.DateOnly, to)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	list, err := sp.Splits(ctx, symbols, f, t)
+	if err != nil {
+		if known {
+			return old.splits, nil
+		}
+		return nil, err
+	}
+	e := splitEntry{at: time.Now(), symbols: map[string]bool{}, from: from, to: to, splits: list}
+	for _, s := range symbols {
+		e.symbols[s] = true
+	}
+	if c.list = append(c.list, e); len(c.list) > 50 {
+		c.list = slices.Delete(c.list, 0, 1)
+	}
+	return list, nil
+}
+
+// prepareAutopilot looks up the splits for a whole autopilot cycle, so every
+// candidate is replayed on the same prices. Without them the cycle must not
+// run: a split would look like a crash.
+func (a *App) prepareAutopilot(ctx context.Context, symbols []string, from, to string) error {
+	cfg := a.backtestConfig()
+	if cfg.Splits == nil {
+		return nil
+	}
+	syms, start, err := backtest.SplitScope(cfg, symbols, from)
+	if err != nil {
+		return err
+	}
+	_, err = cfg.Splits(ctx, syms, start, to)
+	return err
 }
 
 func enabledIDs(sts []strategy.Strategy) []string {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/backtest"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/profiles"
@@ -201,5 +202,61 @@ func TestCompareAPI(t *testing.T) {
 	}
 	if code, l := do(http.MethodGet, "/api/v1/backtests/comparisons", "", ""); code != 200 || len(l["comparisons"].([]any)) != 1 {
 		t.Fatalf("comparisons: %d %v", code, l)
+	}
+}
+
+// The protection variants switch exactly one rule on over the current
+// settings, which keep both off.
+func TestProtectionVariants(t *testing.T) {
+	a, _ := newPresetApp(t)
+	base := a.backtestConfig()
+	if base.Limits.RisingStop || base.Limits.LimitSimilar {
+		t.Fatalf("protection must be off by default: %+v", base.Limits)
+	}
+	for _, name := range []string{backtest.VariantRisingStop, backtest.VariantLimitSimilar} {
+		got, label, err := a.backtestVariant(base, name)
+		if err != nil || !strings.HasPrefix(label, "Current + ") {
+			t.Fatalf("%s: %q %v", name, label, err)
+		}
+		want := base.Limits
+		want.RisingStop, want.LimitSimilar = name == backtest.VariantRisingStop, name == backtest.VariantLimitSimilar
+		if got.Limits != want || got.Limits.Validate() != nil {
+			t.Errorf("%s limits = %+v, want %+v", name, got.Limits, want)
+		}
+	}
+}
+
+// Saving the protection section reaches the running engine.
+func TestProtectionSettingsApply(t *testing.T) {
+	a, do := newPresetApp(t)
+	code, body := do("PUT", "/api/v1/settings", "tok", `{"protection":{"rising_stop":true,"rising_stop_start_r":1,"rising_stop_distance_r":1.5,"limit_similar":true,"max_correlation":0.8}}`)
+	if code != 200 {
+		t.Fatalf("put: %d %v", code, body)
+	}
+	if l := a.engine.Limits(); !l.RisingStop || l.RisingStopDistanceR != 1.5 || !l.LimitSimilar || l.MaxCorrelation != 0.8 {
+		t.Fatalf("engine limits: %+v", l)
+	}
+	if code, body = do("PUT", "/api/v1/settings", "tok", `{"protection":{"rising_stop":true,"max_correlation":3}}`); code != 422 {
+		t.Fatalf("bad values accepted: %d %v", code, body)
+	}
+}
+
+// A restart keeps the time the rising stop was switched on.
+func TestRisingStopSwitchTimeSurvivesRestart(t *testing.T) {
+	env := map[string]string{"DATABASE_PATH": filepath.Join(t.TempDir(), "r.db")}
+	a := newTestApp(t, env)
+	if !a.engine.RisingSince().IsZero() {
+		t.Fatal("never switched on")
+	}
+	if code, body, _ := call(t, a, "PUT", "/api/v1/settings", "tok", `{"protection":{"rising_stop":true,"rising_stop_start_r":1,"rising_stop_distance_r":1,"max_correlation":0.8}}`); code != 200 {
+		t.Fatalf("put: %d %v", code, body)
+	}
+	since := a.engine.RisingSince()
+	if since.IsZero() {
+		t.Fatal("switch time not set")
+	}
+	b := newTestApp(t, env)
+	if !b.engine.Limits().RisingStop || !b.engine.RisingSince().Equal(since) {
+		t.Fatalf("after restart: %v, want %v", b.engine.RisingSince(), since)
 	}
 }

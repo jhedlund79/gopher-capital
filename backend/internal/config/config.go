@@ -82,6 +82,10 @@ type Config struct {
 	// live account. Arming states it in the typed phrase; a changed value
 	// disarms at startup.
 	LiveMaxCapital float64
+	// MarketDataMonthlyCost (dollars) is the market-data subscription the
+	// profit check charges against results. Real money needs the paid SIP
+	// feed, so the default is its price even while paper trading on IEX.
+	MarketDataMonthlyCost float64
 	// LiveDryRun (default true) runs against the live account but sends
 	// no order: each one is logged and recorded as "dry run: not sent".
 	LiveDryRun bool
@@ -294,6 +298,7 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		SimulationDurationDays:    atoi("SIMULATION_DURATION_DAYS", "30"),
 		LiveTradingEnabled:        atob("LIVE_TRADING_ENABLED", "false"),
 		LiveMaxCapital:            atof("LIVE_MAX_CAPITAL", "100"),
+		MarketDataMonthlyCost:     atof("MARKET_DATA_MONTHLY_COST", "99"),
 		LiveDryRun:                atob("LIVE_DRY_RUN", "true"),
 		LiveKeychainService:       get("LIVE_KEYCHAIN_SERVICE", "microtrader-alpaca-live"),
 		PaperBrokerEnabled:        atob("PAPER_BROKER_ENABLED", "false"),
@@ -397,6 +402,9 @@ func (c Config) validate() []error {
 	}
 	if c.LiveTradingEnabled && c.TradingMode != "live" {
 		errs = append(errs, errors.New("LIVE_TRADING_ENABLED=true is only valid with TRADING_MODE=live"))
+	}
+	if !(c.MarketDataMonthlyCost >= 0 && c.MarketDataMonthlyCost <= 10000) {
+		errs = append(errs, fmt.Errorf("MARKET_DATA_MONTHLY_COST must be between 0 and 10000 dollars, got %v", c.MarketDataMonthlyCost))
 	}
 	if !(c.LiveMaxCapital >= 1 && c.LiveMaxCapital <= 100000) {
 		errs = append(errs, fmt.Errorf("LIVE_MAX_CAPITAL must be between 1 and 100000 dollars, got %v", c.LiveMaxCapital))
