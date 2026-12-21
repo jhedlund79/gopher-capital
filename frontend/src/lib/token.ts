@@ -46,9 +46,22 @@ export function useApiToken(): [TokenState, (token: string) => void] {
 /** The token to send, or '' if none is available yet. */
 export const tokenOf = (s: TokenState) => (s.kind === 'auto' || s.kind === 'manual' ? s.token : '')
 
-/** Remembers a typed token for this tab once it has worked. */
+/** Remembers a typed token for this tab once it has worked, and asks the
+ * server for the session cookie that reads need when API_READ_AUTH is on. */
 export function rememberManualToken(s: TokenState) {
-  if (s.kind === 'manual' && s.token) sessionStorage.setItem(TOKEN_KEY, s.token)
+  if (s.kind !== 'manual' || !s.token) return
+  const first = sessionStorage.getItem(TOKEN_KEY) !== s.token
+  sessionStorage.setItem(TOKEN_KEY, s.token)
+  if (first) {
+    void fetch('/api/v1/auth/session', { method: 'POST', headers: { Authorization: `Bearer ${s.token}` } }).catch(() => undefined)
+  }
+}
+
+/** Fetches the local token once before the app renders, so the session
+ * cookie (API_READ_AUTH) is in place before the first data request. */
+export function primeSession(): Promise<unknown> {
+  cached ??= fetchLocalToken()
+  return cached
 }
 
 /** For tests. */

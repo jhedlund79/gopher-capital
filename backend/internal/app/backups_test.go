@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,5 +81,33 @@ func TestOpsShowsAPIMetricsAndRotates(t *testing.T) {
 	}
 	if _, err := os.Stat(big + ".1.gz"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestReadAuthEndToEnd(t *testing.T) {
+	a := newTestApp(t, map[string]string{"API_READ_AUTH": "true"})
+	if code, _, _ := call(t, a, "GET", "/api/v1/simulation", "", ""); code != 401 {
+		t.Fatalf("anonymous read: %d", code)
+	}
+	if code, _, _ := call(t, a, "GET", "/api/v1/health", "", ""); code != 200 {
+		t.Fatalf("health must stay open: %d", code)
+	}
+	if code, _, _ := call(t, a, "GET", "/api/v1/simulation", "tok", ""); code != 200 {
+		t.Fatalf("bearer read: %d", code)
+	}
+	r := httptest.NewRequest("POST", "/api/v1/auth/session", nil)
+	r.Header.Set("Authorization", "Bearer tok")
+	rr := httptest.NewRecorder()
+	a.server.Handler.ServeHTTP(rr, r)
+	cs := rr.Result().Cookies()
+	if rr.Code != 200 || len(cs) != 1 || !cs[0].HttpOnly || cs[0].Value == "tok" {
+		t.Fatalf("session: %d %+v", rr.Code, cs)
+	}
+	r = httptest.NewRequest("GET", "/api/v1/simulation", nil)
+	r.AddCookie(cs[0])
+	rr = httptest.NewRecorder()
+	a.server.Handler.ServeHTTP(rr, r)
+	if rr.Code != 200 {
+		t.Fatalf("cookie read: %d", rr.Code)
 	}
 }

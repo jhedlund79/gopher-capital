@@ -172,6 +172,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Logger:             log,
 		APIToken:           cfg.APIToken,
 		LocalToken:         cfg.DashboardAutoToken,
+		ReadAuth:           cfg.APIReadAuth,
 		Version:            Version,
 		TradingMode:        cfg.EffectiveTradingMode(),
 		LiveTradingEnabled: cfg.LiveTradingEnabled,

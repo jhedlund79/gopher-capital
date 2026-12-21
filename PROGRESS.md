@@ -24,7 +24,9 @@ _Last updated: 2026-12-20_
 - NH-4 done: trade_updates WebSocket wakes order processing (D-053). Tests incl. reconnect.
 - NH-5 done: seeded chaos tests for the paper broker (D-054), pass with -race.
 - NH-6 done: tax.csv with estimated wash sales (internal/tax, D-055). Tests.
-- Next: NH-7 optional read token.
+- NH-7 done: optional read auth with an HMAC session cookie (D-056). Tests.
+- Nice-to-haves checkpoint 2026-12-21: go vet + go test ./... pass (chaos tests with -race too); tsc, lint, Vitest (65), vite build, Playwright (42 passed, 29 skipped) pass.
+- Next: Jason's paper soak on his Mac (D-050); then the live-broker decision.
 
 **Full-product features (2026-12-20, branch `claude/project-thread-t7s4cn`, merged into u7m99b):** all 21 suggested features plus Jason's later asks are built and merged: performance, journal, reports, activity, settings, alerts, backups/CSV, mode badge, ⌘K, screener (D-034), risk presets + header switch (D-035), deeper backtesting/comparisons, regime filter + news/earnings (D-036), ORB second strategy (D-037), live updates + AI leaderboard (D-038), launchd/setup wizard/PWA (D-039), autopilot (D-040), AI strategy lab (D-041), paper broker + safeguards, off by default (D-042). Built with parallel worker agents in git worktrees, then merged and tested. Tests: Go `go test ./...` pass, Vitest 62/62, typecheck clean. Not yet verified on Jason's Mac: launchd agents, paper broker, screener against live Alpaca screener endpoints.
 

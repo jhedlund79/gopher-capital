@@ -28,6 +28,9 @@ func (s *server) localToken(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "the API token is only provided to the dashboard on this computer")
 		return
 	}
+	if s.o.ReadAuth && s.o.APIToken != "" {
+		setSessionCookie(w, s.o.APIToken)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"token": s.o.APIToken, "configured": s.o.APIToken != ""})
 }
 

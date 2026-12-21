@@ -2008,6 +2008,14 @@ paths:
       operationId: getOps
       responses:
         "200": { description: Ops status, content: { application/json: { schema: { $ref: "#/components/schemas/OpsView" } } } }
+  /auth/session:
+    post:
+      summary: Set the dashboard session cookie (needed for reads when API_READ_AUTH=true); bearer token required
+      operationId: startSession
+      security: [{ bearerToken: [] }]
+      responses:
+        "200": { description: Cookie set, content: { application/json: { schema: { type: object, properties: { ok: { type: boolean }, read_auth: { type: boolean } } } } } }
+        "401": { description: Missing or invalid token }
   /backups/drill:
     post:
       summary: Restore drill on the newest backup (offsite copy when BACKUP_OFFSITE_DIR is set); read-only

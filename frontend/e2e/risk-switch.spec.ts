@@ -49,6 +49,7 @@ test('overview card switches with a confirm step', async ({ page }) => {
 
 test('command palette offers the risk presets', async ({ page }) => {
   await page.goto('/')
+  await expect(page.getByTestId('mode-badge')).toBeVisible() // the app renders after the token handshake
   await page.keyboard.press('Control+k')
   await page.getByPlaceholder('Type a page, symbol or command…').fill('risk aggr')
   await page.getByRole('option', { name: /Risk: Aggressive/ }).click()

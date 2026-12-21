@@ -15,7 +15,9 @@ port="$(val APP_PORT)"; port="${port:-8080}"
 base="http://$host:$port/api/v1/simulation"
 action="${1:-status}"
 if [[ "$action" == "status" ]]; then
-  curl -fsS "$base"; echo
+  token="$(val API_TOKEN)"
+  rauth=(); [[ -n "$token" ]] && rauth=(-H "Authorization: Bearer $token") # reads need it with API_READ_AUTH=true
+  curl -fsS ${rauth[@]+"${rauth[@]}"} "$base"; echo
   exit 0
 fi
 token="$(val API_TOKEN)"

@@ -235,3 +235,7 @@ AI-designed strategies are declarative RuleSpec JSON over a fixed feature whitel
 ## D-055 Tax export — 2026-12-21
 - `GET /api/v1/export/tax.csv?year=YYYY[&session=]` (and a Settings button): one Form 8949-style row per closed trade (description, dates acquired/sold in New York time, proceeds net of fees, cost basis, code W with the disallowed amount, gain after adjustment, term), then a total line.
 - Wash sales are estimated: a loss is (partly) disallowed when the same symbol is bought within 30 days before or after the sale by a different trade that was still open on or after this lot's purchase, prorated by replacement shares. No lot chaining or basis carry-forward. It is for reconciling against Alpaca's 1099-B, which is authoritative; simulated sessions have no tax effect.
+
+## D-056 Optional read authentication — 2026-12-21
+- `API_READ_AUTH` (default false). When true, every GET/HEAD under `/api/` except `/api/v1/health` and `/api/v1/auth/local-token` needs `Authorization: Bearer $API_TOKEN` or the `mt_session` cookie. The cookie (HttpOnly, SameSite=Strict, Path=/api/) holds an HMAC keyed by the token, never the token, so links, CSV downloads and the event stream work. The local-token handshake sets it; a typed token gets it from `POST /api/v1/auth/session`. Terminal scripts send the bearer token on reads.
+- Default stays off: the server binds to 127.0.0.1 and `DASHBOARD_AUTO_TOKEN` already hands the token to any local program that asks, so read auth mainly matters together with `DASHBOARD_AUTO_TOKEN=false`.

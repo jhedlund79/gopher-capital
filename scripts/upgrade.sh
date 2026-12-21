@@ -55,8 +55,10 @@ restart() {
 
 upgrade() {
   if running && [[ "${FORCE:-}" != 1 ]]; then
-    status="$(curl -fsS -m 5 "$api/simulation" || true)"
-    positions="$(curl -fsS -m 5 "$api/positions" || true)"
+    rtoken="$(val API_TOKEN)"
+    rauth=(); [[ -n "$rtoken" ]] && rauth=(-H "Authorization: Bearer $rtoken") # reads need it with API_READ_AUTH=true
+    status="$(curl -fsS -m 5 ${rauth[@]+"${rauth[@]}"} "$api/simulation" || true)"
+    positions="$(curl -fsS -m 5 ${rauth[@]+"${rauth[@]}"} "$api/positions" || true)"
     if printf '%s' "$status" | grep -q '"market_open":true' && printf '%s' "$positions" | grep -q '"symbol"'; then
       echo "refusing: the market is open and positions are open. Upgrade after the close, or FORCE=1 (positions are unmanaged while the server restarts)." >&2
       exit 1

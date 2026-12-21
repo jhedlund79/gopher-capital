@@ -13,7 +13,7 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done. Full detail per pha
 | 7 | Backtesting | ✅ | 3, 5 | Reproducible historical results including execution assumptions |
 | 8 | 30-Day Autonomous Simulation | ⬜ | 5, 6 | 30 calendar days, auditable history, final report |
 | 9 | Paper-Trading Evaluation | ⬜ | 8 | Only after simulation review; live trading stays disabled |
-| 9a | Production readiness (local, unattended) | ✅ | 5, 6 | Must-haves 1–11 from the readiness review built (D-043–D-049): heartbeat, phone kill switch, Mac self-check, loss limits, safe upgrades, broker stops, fill/cash reconciliation, continuous sessions, autopilot approval rules, fill calibration, cash account + SIP readiness |
+| 9a | Production readiness (local, unattended) | ✅ | 5, 6 | Must-haves 1–11 from the readiness review built (D-043–D-049): heartbeat, phone kill switch, Mac self-check, loss limits, safe upgrades, broker stops, fill/cash reconciliation, continuous sessions, autopilot approval rules, fill calibration, cash account + SIP readiness. Nice-to-haves D-051–D-056 also done |
 | 10 | Autonomous Live Trading (goal, not scheduled) | ⬜ | 9 + Jason's explicit authorization | Separate phase: Alpaca live broker behind the same risk engine; only built when Jason explicitly authorizes it (DECISIONS.md D-018) |
 
 ## Phase 1 milestones

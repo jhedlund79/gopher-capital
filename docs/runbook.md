@@ -68,3 +68,9 @@ The app cannot help while it is down. Use Alpaca directly:
 With the paper broker on, fills arrive over Alpaca's `trade_updates` stream and are booked within about a second
 (`BROKER_TRADE_STREAM=true`, the default). If the stream drops, the app reconnects on its own and still finds fills with its
 once-a-minute check; Settings → Unattended operation shows "Order updates stream".
+
+## Locking down reads
+
+Reads are open to programs on this Mac by default. To require the token for them too, set `API_READ_AUTH=true` (and,
+for real protection, `DASHBOARD_AUTO_TOKEN=false`, then type the token once per browser tab). `/api/v1/health` stays open
+for the heartbeat and scripts; `make` scripts send the token from `.env`.

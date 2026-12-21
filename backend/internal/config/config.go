@@ -36,6 +36,8 @@ type Config struct {
 	APIToken string
 	// DashboardAutoToken lets the local dashboard fetch APIToken itself.
 	DashboardAutoToken bool
+	// APIReadAuth makes reads need the token too (D-056; default off).
+	APIReadAuth bool
 
 	OllamaBaseURL   string
 	OllamaModel     string
@@ -255,6 +257,7 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		DatabasePath:       get("DATABASE_PATH", "./data/microtrader.db"),
 		APIToken:           get("API_TOKEN", ""),
 		DashboardAutoToken: atob("DASHBOARD_AUTO_TOKEN", "true"),
+		APIReadAuth:        atob("API_READ_AUTH", "false"),
 		OllamaBaseURL:      get("OLLAMA_BASE_URL", "http://localhost:11434"),
 		OllamaModel:        get("OLLAMA_MODEL", ""),
 		OllamaNumCtx:       atoi("OLLAMA_NUM_CTX", "8192"),

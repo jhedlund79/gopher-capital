@@ -20,9 +20,10 @@ port="$(val APP_PORT)"; port="${port:-8080}"
 url="http://$host:$port/api/v1/safeguards/kill-switch"
 case "$action" in engage|release|status) ;; *) echo "usage: $0 engage|release|status [reason]" >&2; exit 2;; esac
 
-if curl -fsS -m 3 "$url" >/dev/null 2>&1; then
-  if [[ "$action" == "status" ]]; then curl -fsS "$url"; echo; exit 0; fi
-  token="$(val API_TOKEN)"
+token="$(val API_TOKEN)"
+rauth=(); [[ -n "$token" ]] && rauth=(-H "Authorization: Bearer $token") # reads need it with API_READ_AUTH=true
+if curl -fsS -m 3 "$url" ${rauth[@]+"${rauth[@]}"} >/dev/null 2>&1 || curl -fsS -m 3 "http://$host:$port/api/v1/health" >/dev/null 2>&1; then
+  if [[ "$action" == "status" ]]; then curl -fsS ${rauth[@]+"${rauth[@]}"} "$url"; echo; exit 0; fi
   if [[ -z "$token" ]]; then echo "API_TOKEN is not set in .env" >&2; exit 1; fi
   engaged=false; [[ "$action" == "engage" ]] && engaged=true
   flatten=false; [[ "${FLATTEN:-}" == "1" ]] && flatten=true
