@@ -8,9 +8,19 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/alpacapaper"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/safeguards"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/simulation"
 )
+
+// brokerFactory picks the engine's broker: live (locked, realmoney.go),
+// Alpaca paper, or nil for the internal simulator.
+func (a *App) brokerFactory(ctx context.Context) (simulation.BrokerFactory, error) {
+	if a.cfg.LiveBrokerActive() {
+		return a.liveBrokerFactory(ctx)
+	}
+	return a.paperBrokerFactory()
+}
 
 // paperBrokerFactory returns the engine's broker factory: the Alpaca
 // PAPER broker when TRADING_MODE=paper and PAPER_BROKER_ENABLED=true,
@@ -71,14 +81,22 @@ func (a *App) buildSafeguards(ctx context.Context) error {
 			return a.settings.Get().Alerts.NtfyTopic != ""
 		},
 		CompletedSessionDays: func(ctx context.Context) int {
-			s, ok, err := sims.LatestSession(ctx)
-			if err != nil || !ok || s.Status != simulation.StatusCompleted || s.EndedAt == nil {
+			// The longest completed session, so starting a new (e.g. live)
+			// session does not hide the finished track record.
+			ss, err := a.db.Insights().Sessions(ctx)
+			if err != nil {
 				return 0
 			}
-			return int(s.EndedAt.Sub(s.StartedAt).Hours() / 24)
+			best := 0
+			for _, s := range ss {
+				if s.Status == simulation.StatusCompleted && s.EndedAt != nil {
+					best = max(best, int(s.EndedAt.Sub(s.StartedAt).Hours()/24))
+				}
+			}
+			return best
 		},
 		Static: safeguards.Static{TradingMode: a.cfg.EffectiveTradingMode(), PaperBrokerActive: a.cfg.PaperBrokerActive(),
-			LiveTradingEnabled: a.cfg.LiveTradingEnabled, APITokenSet: a.cfg.APIToken != "",
+			LiveTradingEnabled: a.cfg.LiveTradingEnabled, LiveBrokerActive: a.cfg.LiveBrokerActive(), APITokenSet: a.cfg.APIToken != "",
 			Loopback: a.cfg.Host == "localhost" || (host != nil && host.IsLoopback()), BackupsEnabled: a.cfg.BackupDir != "",
 			AccountType: a.cfg.AccountType, DataFeed: a.cfg.AlpacaDataFeed},
 		Now: a.market.Now,
@@ -107,7 +125,14 @@ func (a *App) buildSafeguards(ctx context.Context) error {
 		return err
 	}
 	a.guards = g
-	a.engine.SetGuard(g.Guard)
+	a.engine.SetGuard(func(ctx context.Context, r simulation.GuardRequest) []risk.Check {
+		checks := g.Guard(ctx, r)
+		if a.live != nil {
+			// live_armed and live_capital_cap (only with the live broker).
+			checks = append(checks, a.live.GuardChecks(ctx, r.EstCost, r.EstPrice)...)
+		}
+		return checks
+	})
 	return nil
 }
 

@@ -43,7 +43,9 @@ type fakeAPI struct {
 	open      []alpacapaper.Order
 }
 
-func (f *fakeAPI) Account(context.Context) (alpacapaper.Account, error) { return alpacapaper.Account{}, nil }
+func (f *fakeAPI) Account(context.Context) (alpacapaper.Account, error) {
+	return alpacapaper.Account{}, nil
+}
 func (f *fakeAPI) Positions(context.Context) ([]alpacapaper.Position, error) {
 	return f.positions, nil
 }

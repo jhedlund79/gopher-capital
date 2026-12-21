@@ -15,6 +15,15 @@ import (
 
 func newTestApp(t *testing.T, extra map[string]string) *App {
 	t.Helper()
+	a, err := tryTestApp(t, extra)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+func tryTestApp(t *testing.T, extra map[string]string) (*App, error) {
+	t.Helper()
 	dir := t.TempDir()
 	env := map[string]string{"DATABASE_PATH": filepath.Join(dir, "p.db"), "API_TOKEN": "tok", "BACKUP_DIR": filepath.Join(dir, "bk"),
 		"ALERTS_DESKTOP": "false"}
@@ -27,10 +36,10 @@ func newTestApp(t *testing.T, extra map[string]string) *App {
 	}
 	a, err := New(context.Background(), cfg, slog.New(slog.DiscardHandler))
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	t.Cleanup(func() { a.db.Close() })
-	return a
+	return a, nil
 }
 
 func call(t *testing.T, a *App, method, path, token, body string) (int, map[string]any, string) {

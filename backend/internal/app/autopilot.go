@@ -78,7 +78,7 @@ func (a *App) buildAutopilot(ctx context.Context, extraSources []candidates.Sour
 		Logger: a.log.With("component", "autopilot"),
 		// Real money: every promotion needs Jason's approval (D-047). Live
 		// trading does not exist yet, so this is false today.
-		RealMoney: func() bool { return a.cfg.LiveTradingEnabled },
+		RealMoney: a.autopilotRealMoney,
 	})
 	if err != nil {
 		return err
@@ -222,3 +222,7 @@ func (l autopilotLive) Since(ctx context.Context, strategyID string, since time.
 	}
 	return out, nil
 }
+
+// autopilotRealMoney: with the live broker every autopilot change waits
+// for Jason's approval (D-047, D-057).
+func (a *App) autopilotRealMoney() bool { return a.cfg.LiveTradingEnabled || a.cfg.LiveBrokerActive() }

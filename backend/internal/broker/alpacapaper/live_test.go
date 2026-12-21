@@ -53,4 +53,3 @@ func TestLiveRequestsOnlyGoToLiveHost(t *testing.T) {
 		}
 	}
 }
-

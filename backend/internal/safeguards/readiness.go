@@ -6,8 +6,9 @@ import (
 	"time"
 )
 
-// Item is one live-readiness checklist entry. Every item is informational:
-// meeting all of them does not enable live trading.
+// Item is one live-readiness checklist entry. Arming live trading
+// (internal/live) needs every non-info item met; meeting them does not by
+// itself arm anything.
 type Item struct {
 	ID     string `json:"id"`
 	Title  string `json:"title"`
@@ -17,8 +18,9 @@ type Item struct {
 
 // Readiness is the live-readiness checklist.
 type Readiness struct {
-	// LiveTradingAllowed is always false. Live trading is a separate,
-	// future phase built only on Jason's explicit authorization (D-018).
+	// LiveTradingAllowed is true only when the live broker is configured
+	// and every requirement is met, i.e. Jason could arm it. It never arms
+	// anything by itself (D-057).
 	LiveTradingAllowed bool      `json:"live_trading_allowed"`
 	Summary            string    `json:"summary"`
 	Met                int       `json:"met"`
@@ -34,8 +36,8 @@ func status(ok bool) string {
 	return "not_met"
 }
 
-// Readiness reports what would be required before live trading could ever
-// be authorized. It changes nothing.
+// Readiness reports what is required before Jason can arm live trading.
+// It changes nothing.
 func (m *Manager) Readiness(ctx context.Context) (Readiness, error) {
 	st := m.d.Static
 	now := m.d.Now().UTC()
@@ -47,14 +49,17 @@ func (m *Manager) Readiness(ctx context.Context) (Readiness, error) {
 		items = append(items, Item{ID: id, Title: title, Status: "info", Detail: detail})
 	}
 
-	add("authorization", "Jason's explicit written authorization for real-money trading", false,
-		"Required by DECISIONS.md D-018. Not given: live trading is a separate future phase.")
-	add("live_broker", "A separate live broker implementation, reviewed and tested", false,
-		"Does not exist by design. The paper broker refuses every host except paper-api.alpaca.markets.")
-	info("live_locked", "Live trading lock", fmt.Sprintf("LIVE_TRADING_ENABLED=%v. Configuration refuses true; no setting, AI output or restart can change it.", st.LiveTradingEnabled))
-	add("paper_broker", "Orders routed to the Alpaca paper account", st.PaperBrokerActive,
-		map[bool]string{true: "TRADING_MODE=paper and PAPER_BROKER_ENABLED=true: real order routing with virtual money.",
-			false: "Using the internal simulator. Set TRADING_MODE=paper and PAPER_BROKER_ENABLED=true to test real order routing."}[st.PaperBrokerActive])
+	add("authorization", "Real money switched on by Jason (TRADING_MODE=live and LIVE_TRADING_ENABLED=true)", st.LiveBrokerActive,
+		map[bool]string{true: "Set in .env by Jason (D-057). Real orders still need arming and LIVE_DRY_RUN=false.",
+			false: "Not set. Building the live broker was authorized (D-057); switching it on is Jason's step after the paper soak."}[st.LiveBrokerActive])
+	add("live_broker", "Live broker built, tested and locked", true,
+		"D-057: a client that can only reach api.alpaca.markets, live keys from the macOS Keychain, arming with a typed phrase, a capital cap and dry run by default.")
+	info("live_locked", "Live trading lock", fmt.Sprintf("LIVE_TRADING_ENABLED=%v. Only Jason can change it in .env; no setting, AI output, autopilot change or restart can. Entries also need `make arm-live`.", st.LiveTradingEnabled))
+	routed := st.PaperBrokerActive || st.LiveBrokerActive
+	add("paper_broker", "Orders routed to a real Alpaca account", routed,
+		map[bool]string{true: map[bool]string{true: "TRADING_MODE=live: orders go to the live account through the arming gate.",
+			false: "TRADING_MODE=paper and PAPER_BROKER_ENABLED=true: real order routing with virtual money."}[st.LiveBrokerActive],
+			false: "Using the internal simulator. Set TRADING_MODE=paper and PAPER_BROKER_ENABLED=true to test real order routing."}[routed])
 	days := 0
 	if m.d.CompletedSessionDays != nil {
 		days = m.d.CompletedSessionDays(ctx)
@@ -133,7 +138,7 @@ func (m *Manager) Readiness(ctx context.Context) (Readiness, error) {
 		map[bool]string{true: "ntfy topic configured.", false: "Only desktop alerts. Add an ntfy topic in Settings → Alerts."}[phone])
 	add("backups", "Nightly database backups", st.BackupsEnabled, map[bool]string{true: "BACKUP_DIR is set.", false: "BACKUP_DIR is empty."}[st.BackupsEnabled])
 
-	r := Readiness{LiveTradingAllowed: false, Items: items, CheckedAt: now}
+	r := Readiness{Items: items, CheckedAt: now}
 	for _, it := range items {
 		if it.Status != "info" {
 			r.Total++
@@ -142,6 +147,11 @@ func (m *Manager) Readiness(ctx context.Context) (Readiness, error) {
 			}
 		}
 	}
-	r.Summary = fmt.Sprintf("%d of %d requirements met. Live trading stays locked regardless: it needs Jason's explicit authorization and a separate, reviewed live broker.", r.Met, r.Total)
+	r.LiveTradingAllowed = st.LiveBrokerActive && r.Met == r.Total
+	if r.LiveTradingAllowed {
+		r.Summary = fmt.Sprintf("All %d requirements met. Live trading can be armed by Jason (`make arm-live`); nothing arms it automatically.", r.Total)
+	} else {
+		r.Summary = fmt.Sprintf("%d of %d requirements met. Live trading cannot be armed until every requirement is met, and only Jason can arm it.", r.Met, r.Total)
+	}
 	return r, nil
 }

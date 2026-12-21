@@ -468,7 +468,7 @@ func (s *SimStore) CountOrdersSince(ctx context.Context, accountID string, since
 func (s *SimStore) PaperFills(ctx context.Context, since time.Time, limit int) ([]broker.Fill, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, order_id, account_id, symbol, side, qty, price_cents, fee_cents,
 		slippage_cents, bid, ask, price_source, filled_at FROM fills
-		WHERE price_source = 'alpaca_paper' AND bid > 0 AND ask > 0 AND filled_at >= ?
+		WHERE price_source IN ('alpaca_paper', 'alpaca_live') AND bid > 0 AND ask > 0 AND filled_at >= ?
 		ORDER BY filled_at DESC, id DESC LIMIT ?`, sinceTS(since), limit)
 	if err != nil {
 		return nil, err

@@ -125,7 +125,7 @@ type Engine interface {
 	AccountID(ctx context.Context) string
 }
 
-// Remote is the Alpaca paper account (nil with the simulator).
+// Remote is the Alpaca paper or live account (nil with the simulator).
 type Remote interface {
 	Account(ctx context.Context) (alpacapaper.Account, error)
 	Positions(ctx context.Context) ([]alpacapaper.Position, error)
@@ -134,12 +134,15 @@ type Remote interface {
 
 // Static are facts fixed at startup, for the readiness checklist.
 type Static struct {
-	TradingMode        string // effective: simulation | paper
+	TradingMode        string // effective: simulation | paper | live
 	PaperBrokerActive  bool
-	LiveTradingEnabled bool // always false; reported for completeness
-	APITokenSet        bool
-	Loopback           bool
-	BackupsEnabled     bool
+	LiveTradingEnabled bool
+	// LiveBrokerActive: orders go to the live account through the locked
+	// gate (internal/live, D-057).
+	LiveBrokerActive bool
+	APITokenSet      bool
+	Loopback         bool
+	BackupsEnabled   bool
 	// AccountType is the account type the app plans to trade in
 	// (ACCOUNT_TYPE: cash | margin, D-049).
 	AccountType string
@@ -151,7 +154,7 @@ type Static struct {
 type Deps struct {
 	Store  Store
 	Engine Engine
-	Remote Remote // nil unless the paper broker is active
+	Remote Remote // nil unless the paper or live broker is active
 	// LocalAccount reads the local ledger account (cash) by id. It must not
 	// lock the engine (the guard runs under the engine lock).
 	LocalAccount func(ctx context.Context, accountID string) (broker.Account, error)
@@ -487,6 +490,9 @@ func (m *Manager) ClearHalt(ctx context.Context) (ReconcileState, error) {
 
 func (m *Manager) brokerName() string {
 	if m.d.Remote != nil {
+		if m.d.Static.LiveBrokerActive {
+			return "alpaca_live"
+		}
 		return "alpaca_paper"
 	}
 	return "simulator"
@@ -513,7 +519,7 @@ func (m *Manager) Run(ctx context.Context, every time.Duration) {
 
 // AccountSnapshot is the broker account as the safeguards see it.
 type AccountSnapshot struct {
-	Source string `json:"source"` // simulator | alpaca_paper
+	Source string `json:"source"` // simulator | alpaca_paper | alpaca_live
 	// Type is cash (no margin: multiplier 1) or margin.
 	Type       string  `json:"type"`
 	Multiplier float64 `json:"multiplier"`
@@ -591,6 +597,7 @@ func (m *Manager) refreshAccount(ctx context.Context) (*AccountSnapshot, error) 
 		return nil, err
 	}
 	s := snapshotFromRemote(a, now.UTC())
+	s.Source = m.brokerName()
 	m.acct, m.acctErr, m.acctAt = &s, "", now
 	return &s, nil
 }
@@ -724,7 +731,8 @@ type View struct {
 	AccountError string           `json:"account_error,omitempty"`
 	Broker       string           `json:"broker"`
 	TradingMode  string           `json:"trading_mode"`
-	// LiveTradingEnabled is always false: nothing here can turn it on.
+	// LiveTradingEnabled mirrors the configuration; nothing here can turn
+	// it on. Real orders also need arming (internal/live).
 	LiveTradingEnabled bool `json:"live_trading_enabled"`
 }
 
@@ -742,11 +750,51 @@ func (m *Manager) Status(ctx context.Context) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	v := View{KillSwitch: k, Reconcile: rs, LossLimits: ls, Config: m.Config(), Broker: m.brokerName(), TradingMode: m.d.Static.TradingMode}
+	v := View{KillSwitch: k, Reconcile: rs, LossLimits: ls, Config: m.Config(), Broker: m.brokerName(), TradingMode: m.d.Static.TradingMode,
+		LiveTradingEnabled: m.d.Static.LiveTradingEnabled}
 	if a, err := m.Account(ctx, m.d.Engine.AccountID(ctx)); err != nil {
 		v.AccountError = err.Error()
 	} else {
 		v.Account = &a
 	}
 	return v, nil
+}
+
+// Tripwires lists the stop conditions that disarm live trading: kill
+// switch engaged, reconciliation halted, loss limit hit. A state that
+// cannot be read counts as a tripwire (fail closed).
+func (m *Manager) Tripwires(ctx context.Context) []string {
+	var out []string
+	if k, err := m.KillSwitchState(ctx); err != nil {
+		out = append(out, "kill switch state unreadable: "+err.Error())
+	} else if k.Engaged {
+		out = append(out, "kill switch engaged: "+k.Reason)
+	}
+	if r, err := m.ReconcileStatus(ctx); err != nil {
+		out = append(out, "reconciliation state unreadable: "+err.Error())
+	} else if r.Halted {
+		out = append(out, "reconciliation halted on a mismatch")
+	}
+	if l, err := m.LossStatus(ctx); err != nil {
+		out = append(out, "loss limit state unreadable: "+err.Error())
+	} else if l.Halted {
+		out = append(out, "loss limit hit: "+l.Reason)
+	}
+	return out
+}
+
+// Blockers lists the readiness requirements that are not met (arming
+// needs none).
+func (m *Manager) Blockers(ctx context.Context) ([]string, error) {
+	r, err := m.Readiness(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, it := range r.Items {
+		if it.Status == "not_met" {
+			out = append(out, it.Title+": "+it.Detail)
+		}
+	}
+	return out, nil
 }

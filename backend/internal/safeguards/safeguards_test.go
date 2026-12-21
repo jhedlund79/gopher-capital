@@ -285,7 +285,7 @@ func TestSimulatorReconcileUsesLedger(t *testing.T) {
 	}
 }
 
-func TestReadinessNeverAllowsLive(t *testing.T) {
+func TestReadinessWithoutLiveConfigNeverAllowsLive(t *testing.T) {
 	f := newFixture(t, nil)
 	f.m.d.Static = Static{TradingMode: "simulation", APITokenSet: true, Loopback: true, BackupsEnabled: true, PaperBrokerActive: true}
 	f.m.d.AlertsToPhone = func() bool { return true }
@@ -301,9 +301,25 @@ func TestReadinessNeverAllowsLive(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	for _, it := range r.Items {
-		if (it.ID == "authorization" || it.ID == "live_broker") && it.Status != "not_met" {
+		if it.ID == "authorization" && it.Status != "not_met" {
 			t.Fatalf("%+v", it)
 		}
+	}
+	b, err := f.m.Blockers(context.Background())
+	if err != nil || len(b) == 0 {
+		t.Fatalf("blockers %v %v", b, err)
+	}
+}
+
+func TestTripwires(t *testing.T) {
+	f := newFixture(t, nil)
+	ctx := context.Background()
+	if tw := f.m.Tripwires(ctx); len(tw) != 0 {
+		t.Fatalf("tripwires %v", tw)
+	}
+	_, _ = f.m.Engage(ctx, "test", "cli", false)
+	if tw := f.m.Tripwires(ctx); len(tw) != 1 {
+		t.Fatalf("tripwires %v", tw)
 	}
 }
 

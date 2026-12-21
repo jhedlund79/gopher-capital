@@ -22,6 +22,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/events"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/lab"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/live"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market/alpaca"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
@@ -69,7 +70,8 @@ type App struct {
 	liveKick chan struct{} // wakes livePump
 	shadow   *shadowRunner // shadow model reviews for the AI leaderboard (shadow.go)
 
-	paper      *alpacapaper.Client  // nil unless the Alpaca paper broker is active (safeguards.go)
+	paper      *alpacapaper.Client  // nil unless the Alpaca paper or live broker is active (safeguards.go, realmoney.go)
+	live       *live.Manager        // real-money arming lock, inactive unless TRADING_MODE=live (realmoney.go)
 	guards     *safeguards.Manager  // kill switch, reconciliation, pre-trade checks (safeguards.go)
 	autopilot  *autopilot.Autopilot // automatic strategy tuning with guardrails (autopilot.go)
 	aiProvider ai.Provider          // local Ollama runtime (nil if unavailable)
@@ -207,6 +209,15 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Calibration:   a.CalibrationStatus,
 		Stops:         a.StopsStatus,
 		Metrics:       a.metrics,
+		Live: &api.LiveOptions{
+			Status: func(ctx context.Context) (any, error) { return a.LiveStatus(ctx) },
+			Arm: func(ctx context.Context, phrase, source string) (any, error) {
+				return a.ArmLive(ctx, phrase, source)
+			},
+			Disarm: func(ctx context.Context, reason, source string) (any, error) {
+				return a.DisarmLive(ctx, reason, source)
+			},
+		},
 	})
 	if handler, err = a.withFrontend(handler); err != nil {
 		db.Close()
@@ -279,9 +290,14 @@ func (a *App) buildAI() error {
 
 func (a *App) buildEngine(ctx context.Context) error {
 	c := a.cfg
-	newBroker, err := a.paperBrokerFactory()
+	newBroker, err := a.brokerFactory(ctx)
 	if err != nil {
 		return err
+	}
+	if a.live == nil {
+		if err := a.buildLiveManager(ctx, nil); err != nil {
+			return err
+		}
 	}
 	e, err := simulation.NewEngine(a.db.Simulation(), a.market, simulation.Config{
 		Limits: c.RiskLimits(), Timeframe: market.Timeframe(c.MarketTimeframe),
@@ -405,6 +421,7 @@ func (a *App) Run(ctx context.Context) error {
 	go a.livePump(ctx)
 	go a.shadow.Run(ctx)
 	go a.safeguardLoop(ctx)
+	go a.liveLoop(ctx)
 	go a.autopilot.Loop(ctx)
 	go a.opsLoop(ctx)
 	if a.tradeStream != nil {

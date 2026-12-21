@@ -76,6 +76,8 @@ type Options struct {
 	Stops func(ctx context.Context) (any, error)
 	// Metrics, when set, counts requests, 5xx responses and latency.
 	Metrics *Metrics
+	// Live serves the real-money arming lock (optional, live.go).
+	Live *LiveOptions
 }
 
 // symbols returns the live universe, or static when no provider is set.
@@ -115,6 +117,7 @@ func NewHandler(o Options) http.Handler {
 	s.registerSafeguards(mux)
 	s.registerAutopilot(mux)
 	s.registerLab(mux)
+	s.registerLive(mux)
 	if o.Ops != nil {
 		mux.HandleFunc("GET /api/v1/ops", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, o.Ops(r.Context()))
