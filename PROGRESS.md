@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-12-20_
+_Last updated: 2026-12-21_
 
 ## Current phase
 **Production readiness (2026-12-20, Jason: "Do all must have"):** building the 11 must-haves from the readiness review (doc: https://claude.ai/artifact/X5pa5QZDpFCs4xVctdwC2u) on branch `claude/project-thread-u7m99b` (PR 2). Real-money trading stays off: the live broker (must-have 12) needs Jason's separate go-ahead.
@@ -26,7 +26,9 @@ _Last updated: 2026-12-20_
 - NH-6 done: tax.csv with estimated wash sales (internal/tax, D-055). Tests.
 - NH-7 done: optional read auth with an HMAC session cookie (D-056). Tests.
 - Nice-to-haves checkpoint 2026-12-21: go vet + go test ./... pass (chaos tests with -race too); tsc, lint, Vitest (65), vite build, Playwright (42 passed, 29 skipped) pass.
-- Next: Jason's paper soak on his Mac (D-050); then the live-broker decision.
+- Locked live broker (D-057, 2026-12-21; Jason chose "Build it now, locked" so it is ready when the 30-day run ends): live-only Alpaca client + stream (api.alpaca.markets only), `internal/live` (Keychain keys, arming state, typed phrase, capital cap, dry-run gate, tripwire auto-disarm), guard checks `live_armed` + `live_capital_cap`, readiness items updated (authorization/live_broker; track_record uses the longest completed session), `/api/v1/live` + arm/disarm, `make live-keys|live-status|arm-live|disarm-live`, Settings "Real-money trading" card, LIVE / LIVE DRY RUN badge, `.env.example`, OpenAPI, runbook "Real money". Off by default; dry run by default; only Jason arms. Files: backend/internal/{live,broker/alpacapaper/{client,stream,broker}.go,app/realmoney.go,api/live.go,safeguards,config}, scripts/live.sh, frontend LiveTradingCard.
+- Live broker checkpoint 2026-12-21: go vet + go test ./... pass; tsc, Vitest (21 files / 68 tests), vite build, Playwright (43 passed, 29 skipped) pass.
+- Next: Jason's paper soak and the 30-day run on his Mac (D-050). After that, if he wants real money, he follows docs/runbook.md "Real money" himself (dry run first).
 
 **Full-product features (2026-12-20, branch `claude/project-thread-t7s4cn`, merged into u7m99b):** all 21 suggested features plus Jason's later asks are built and merged: performance, journal, reports, activity, settings, alerts, backups/CSV, mode badge, ⌘K, screener (D-034), risk presets + header switch (D-035), deeper backtesting/comparisons, regime filter + news/earnings (D-036), ORB second strategy (D-037), live updates + AI leaderboard (D-038), launchd/setup wizard/PWA (D-039), autopilot (D-040), AI strategy lab (D-041), paper broker + safeguards, off by default (D-042). Built with parallel worker agents in git worktrees, then merged and tested. Tests: Go `go test ./...` pass, Vitest 62/62, typecheck clean. Not yet verified on Jason's Mac: launchd agents, paper broker, screener against live Alpaca screener endpoints.
 
