@@ -7,6 +7,7 @@ import { ScreenerCard } from '@/components/ScreenerCard'
 import { RiskProfilesCard } from '@/components/RiskProfiles'
 import { MarketFiltersCard } from '@/components/MarketFiltersCard'
 import { LiveReadinessCard } from '@/components/LiveReadinessCard'
+import { LiveTradingCard } from '@/components/LiveTradingCard'
 import { SafeguardsCard } from '@/components/SafeguardsCard'
 import { OpsCard } from '@/components/OpsCard'
 import { StrategySettings } from '@/components/StrategySettings'
@@ -445,6 +446,7 @@ export function SettingsPage() {
       <AlertsCard view={view} token={token} onSaved={setView} />
       <SafeguardsCard token={token} />
       <OpsCard />
+      <LiveTradingCard token={token} />
       <LiveReadinessCard tradingMode={view.trading_mode} liveEnabled={view.live_trading_enabled} />
     </div>
   )

@@ -60,7 +60,23 @@ export const calibration = {
 
 export const stops = { enabled: false, active: [], recent: [] }
 
+export const liveView = {
+  active: false, dry_run: true, host: 'api.alpaca.markets', state: { armed: false, cap_cents: 0 }, max_capital_cents: 10_000,
+  phrase: 'ARM LIVE TRADING WITH $100.00', can_arm: false,
+  blockers: ['TRADING_MODE=live and LIVE_TRADING_ENABLED=true are not both set'], tripwires: [], dry_run_orders: [],
+}
+
+export const liveDryRunView = {
+  ...liveView, active: true, exposure_cents: 0,
+  blockers: ['LIVE_DRY_RUN=true (orders are logged, not sent)', 'Live prices from the consolidated feed (SIP): ALPACA_DATA_FEED=iex'],
+  dry_run_orders: [
+    { at: '2026-12-21T15:31:00Z', symbol: 'AAPL', side: 'buy', type: 'market', qty: '0.183', client_order_id: 'mt-a1' },
+    { at: '2026-12-21T15:31:01Z', symbol: 'AAPL', side: 'sell', type: 'stop', qty: '0.183', stop_price: '268.40', client_order_id: 'mt-stop-a1' },
+  ],
+}
+
 export function safeguardsFixture(p: string): unknown {
+  if (p === '/live') return liveView
   if (p === '/ops') return opsView
   if (p === '/calibration') return calibration
   if (p === '/broker/stops') return stops

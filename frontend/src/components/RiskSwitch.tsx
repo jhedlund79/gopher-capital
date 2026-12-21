@@ -246,13 +246,13 @@ export function RiskToleranceCard() {
           </Button>
         </CardAction>
       </CardHeader>
-      <CardContent className="space-y-3">
+      <CardContent className="@container space-y-3">
         {active === 'custom' && (
           <p className="text-muted-foreground flex items-center gap-2 text-xs">
             <SlidersHorizontal className="size-3.5" /> Custom values are active (edited in Settings). Choosing a preset replaces them.
           </p>
         )}
-        <div className="grid gap-3 md:grid-cols-3" role="radiogroup" aria-label="Risk tolerance">
+        <div className="grid gap-3 @2xl:grid-cols-3" role="radiogroup" aria-label="Risk tolerance">
           {view.profiles.map((p) => {
             const Icon = profileIcons[p.id] ?? Shield
             const on = p.id === active
@@ -260,15 +260,15 @@ export function RiskToleranceCard() {
               <ConfirmPopover key={p.id} view={view} pick={pick === p.id ? pick : null} setPick={setPick} align="start">
                 <button type="button" role="radio" aria-checked={on} disabled={!p.available}
                   onClick={() => !on && setPick(p.id)}
-                  className={cn('focus-visible:ring-ring flex h-full flex-col gap-2.5 rounded-lg border p-4 text-left transition-colors outline-none focus-visible:ring-2',
+                  className={cn('focus-visible:ring-ring @container/preset flex h-full min-w-0 flex-col gap-2.5 rounded-lg border p-4 text-left transition-colors outline-none focus-visible:ring-2',
                     on ? 'border-foreground bg-muted/50 ring-foreground ring-1' : 'hover:bg-muted/40',
                     !p.available && 'cursor-not-allowed opacity-50')}>
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-2 text-sm font-semibold"><Icon className="size-4" aria-hidden /> {p.name}</span>
+                  <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                    <span className="flex min-w-0 items-center gap-2 text-sm font-semibold"><Icon className="size-4" aria-hidden /> {p.name}</span>
                     {on ? <Badge className="gap-1"><Check className="size-3" /> Active</Badge> : <span className="text-muted-foreground flex items-center gap-1 text-xs">Switch <ArrowRight className="size-3" /></span>}
                   </span>
-                  <span className="text-muted-foreground line-clamp-2 text-xs leading-relaxed">{p.summary}</span>
-                  <span className="grid grid-cols-4 gap-2 border-t pt-2 text-[11px] leading-tight">
+                  <span className="text-muted-foreground line-clamp-3 text-xs leading-relaxed">{p.summary}</span>
+                  <span className="grid grid-cols-2 gap-x-3 gap-y-2 border-t pt-2 text-[11px] leading-tight @[17rem]/preset:grid-cols-4 @[17rem]/preset:gap-x-2">
                     {([
                       ['Positions', String(p.risk.max_open_positions)],
                       ['Invested', usd(p.risk.max_exposure_cents)],
@@ -277,7 +277,7 @@ export function RiskToleranceCard() {
                     ] as const).map(([k, v]) => (
                       <span key={k} className="flex min-w-0 flex-col gap-0.5">
                         <span className="text-muted-foreground truncate">{k}</span>
-                        <span className="text-xs font-semibold tabular-nums">{v}</span>
+                        <span className="truncate text-xs font-semibold tabular-nums">{v}</span>
                       </span>
                     ))}
                   </span>

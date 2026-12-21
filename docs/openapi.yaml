@@ -15,6 +15,42 @@ components:
       type: http
       scheme: bearer
   schemas:
+    LiveState:
+      type: object
+      properties:
+        armed: { type: boolean }
+        armed_at: { type: string, format: date-time }
+        armed_by: { type: string }
+        cap_cents: { type: integer }
+        disarmed_at: { type: string, format: date-time }
+        disarm_reason: { type: string }
+        disarm_source: { type: string, enum: [api, cli, auto, startup] }
+    LiveDryRunOrder:
+      type: object
+      properties:
+        at: { type: string, format: date-time }
+        symbol: { type: string }
+        side: { type: string }
+        type: { type: string }
+        qty: { type: string }
+        limit_price: { type: string }
+        stop_price: { type: string }
+        client_order_id: { type: string }
+    LiveView:
+      type: object
+      properties:
+        active: { type: boolean, description: TRADING_MODE=live and LIVE_TRADING_ENABLED=true }
+        dry_run: { type: boolean }
+        host: { type: string, example: api.alpaca.markets }
+        state: { $ref: "#/components/schemas/LiveState" }
+        max_capital_cents: { type: integer }
+        exposure_cents: { type: integer }
+        exposure_error: { type: string }
+        phrase: { type: string }
+        can_arm: { type: boolean }
+        blockers: { type: array, items: { type: string } }
+        tripwires: { type: array, items: { type: string } }
+        dry_run_orders: { type: array, items: { $ref: "#/components/schemas/LiveDryRunOrder" } }
     Error:
       type: object
       required: [error]
@@ -29,8 +65,9 @@ components:
         time: { type: string, format: date-time }
         database: { type: string, enum: [ok, error] }
         schema_version: { type: integer }
-        trading_mode: { type: string, enum: [simulation, paper], description: "paper only when TRADING_MODE=paper AND PAPER_BROKER_ENABLED=true (Alpaca paper account, virtual money)" }
+        trading_mode: { type: string, enum: [simulation, paper, live], description: "paper only when TRADING_MODE=paper AND PAPER_BROKER_ENABLED=true (Alpaca paper account, virtual money); live only when TRADING_MODE=live AND LIVE_TRADING_ENABLED=true (D-057)" }
         live_trading_enabled: { type: boolean }
+        live_dry_run: { type: boolean, description: "Live mode with LIVE_DRY_RUN=true: orders are logged, never sent (D-057)" }
     SetupStep:
       type: object
       description: One first-run check. Booleans and short messages only; never key or token values.
@@ -2055,6 +2092,46 @@ paths:
                   enabled: { type: boolean }
                   active: { type: array, items: { $ref: "#/components/schemas/ProtectiveStop" } }
                   recent: { type: array, items: { $ref: "#/components/schemas/ProtectiveStop" } }
+  /live:
+    get:
+      summary: Real-money lock (D-057) — mode, dry run, arming state, cap, exposure, blockers, recent dry-run orders. Never keys.
+      operationId: getLive
+      responses:
+        "200": { description: Live lock view, content: { application/json: { schema: { $ref: "#/components/schemas/LiveView" } } } }
+  /live/arm:
+    post:
+      summary: Arm real-money entries. Needs TRADING_MODE=live, LIVE_TRADING_ENABLED=true, LIVE_DRY_RUN=false, every readiness item met, no tripwire, and the exact phrase.
+      operationId: armLive
+      security: [{ bearerToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phrase]
+              properties:
+                phrase: { type: string, example: "ARM LIVE TRADING WITH $100.00" }
+                source: { type: string, enum: [api, cli] }
+      responses:
+        "200": { description: Armed, content: { application/json: { schema: { $ref: "#/components/schemas/LiveState" } } } }
+        "401": { description: Missing or wrong bearer token }
+        "409": { description: Refused (not configured, dry run, wrong phrase, readiness not met, tripwire) }
+  /live/disarm:
+    post:
+      summary: Stop new real-money entries (exits and cancels keep working)
+      operationId: disarmLive
+      security: [{ bearerToken: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+                source: { type: string, enum: [api, cli] }
+      responses:
+        "200": { description: Disarmed, content: { application/json: { schema: { $ref: "#/components/schemas/LiveState" } } } }
   /calibration:
     get:
       summary: Real Alpaca paper fills measured against the quote at submit, compared with SIM_SLIPPAGE_BPS (D-048)

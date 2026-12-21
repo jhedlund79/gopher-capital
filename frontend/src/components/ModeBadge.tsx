@@ -10,24 +10,27 @@ import { getHealth } from '@/services/api'
 export function ModeBadge() {
   const h = usePolling(getHealth, 60_000)
   const mode: string = h.kind === 'ready' ? h.data.trading_mode : 'simulation'
-  const live = h.kind === 'ready' && h.data.live_trading_enabled
-  const label = live ? 'LIVE' : mode === 'paper' ? 'PAPER' : 'SIMULATION'
+  const live = h.kind === 'ready' && (mode === 'live' || h.data.live_trading_enabled)
+  const dryRun = live && h.kind === 'ready' && h.data.live_dry_run === true
+  const label = live ? (dryRun ? 'LIVE DRY RUN' : 'LIVE') : mode === 'paper' ? 'PAPER' : 'SIMULATION'
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <Badge
-          variant={live ? 'destructive' : 'outline'}
+          variant={live && !dryRun ? 'destructive' : 'outline'}
           className="h-6 shrink-0 gap-1.5 overflow-visible rounded-md px-2 font-mono text-[11px] font-semibold tracking-wider"
           data-testid="mode-badge"
         >
           {live ? <ShieldAlert className="size-3.5" /> : <FlaskConical className="size-3.5" />}
           <span className="hidden @2xl/hdr:inline">{label}</span>
-          <span className="@2xl/hdr:hidden">{label === 'SIMULATION' ? 'SIM' : label}</span>
+          <span className="@2xl/hdr:hidden">{label === 'SIMULATION' ? 'SIM' : label === 'LIVE DRY RUN' ? 'DRY' : label}</span>
         </Badge>
       </TooltipTrigger>
       <TooltipContent className="max-w-64">
-        {live
-          ? 'Live trading is enabled: orders use real money.'
+        {dryRun
+          ? 'Live account in dry run: orders are logged, never sent.'
+          : live
+            ? 'Live account: entries use real money once you arm it.'
           : label === 'PAPER'
             ? 'Alpaca paper account: real order routing, virtual money.'
             : 'Simulated account with virtual money. No orders reach any broker.'}

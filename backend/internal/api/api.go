@@ -37,12 +37,14 @@ type Options struct {
 	Version            string
 	TradingMode        string
 	LiveTradingEnabled bool
-	Now                func() time.Time
-	Market             *MarketOptions
-	Strategy           *StrategyOptions
-	AI                 *AIOptions
-	Simulation         *SimulationOptions
-	Backtest           *BacktestOptions
+	// LiveDryRun is reported by /health (live mode with LIVE_DRY_RUN=true).
+	LiveDryRun bool
+	Now        func() time.Time
+	Market     *MarketOptions
+	Strategy   *StrategyOptions
+	AI         *AIOptions
+	Simulation *SimulationOptions
+	Backtest   *BacktestOptions
 	// Symbols, when set, returns the current symbol universe (it can change
 	// at runtime from the Settings page) and overrides the static lists in
 	// the per-area options.
@@ -167,6 +169,8 @@ type HealthResponse struct {
 	SchemaVersion      int    `json:"schema_version"`
 	TradingMode        string `json:"trading_mode"`
 	LiveTradingEnabled bool   `json:"live_trading_enabled"`
+	// LiveDryRun: live mode that logs orders and sends none (D-057).
+	LiveDryRun bool `json:"live_dry_run"`
 }
 
 func (s *server) health(w http.ResponseWriter, r *http.Request) {
@@ -180,6 +184,7 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 		Database:           "ok",
 		TradingMode:        s.o.TradingMode,
 		LiveTradingEnabled: s.o.LiveTradingEnabled,
+		LiveDryRun:         s.o.LiveDryRun,
 	}
 	code := http.StatusOK
 	if err := s.o.Store.PingContext(ctx); err != nil {

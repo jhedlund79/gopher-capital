@@ -74,3 +74,17 @@ once-a-minute check; Settings → Unattended operation shows "Order updates stre
 Reads are open to programs on this Mac by default. To require the token for them too, set `API_READ_AUTH=true` (and,
 for real protection, `DASHBOARD_AUTO_TOKEN=false`, then type the token once per browser tab). `/api/v1/health` stays open
 for the heartbeat and scripts; `make` scripts send the token from `.env`.
+
+## Real money (D-057)
+
+The live broker is built and locked. Nothing below happens unless you do it. Do it only after the paper soak and the first 30-day run look right.
+
+1. **Open a dedicated live Alpaca account** (cash account, `ACCOUNT_TYPE=cash`) with no other positions or orders: reconciliation halts on anything the app did not place. Subscribe to the SIP data plan and set `ALPACA_DATA_FEED=sip`.
+2. **Store the live keys in the Keychain:** `make live-keys` (key id starts with `AK`; the secret is typed at the `security` prompt, never on the command line or in `.env`). When macOS first asks whether the server may read the item, choose *Always Allow*. `ALPACA_API_KEY`/`ALPACA_SECRET_KEY` in `.env` stay your **paper** keys (market data).
+3. **Switch to live in dry run:** in `.env` set `TRADING_MODE=live`, `LIVE_TRADING_ENABLED=true`, `PAPER_BROKER_ENABLED=false`, keep `LIVE_DRY_RUN=true` and `LIVE_MAX_CAPITAL=100`. Restart. The badge shows **LIVE DRY RUN**. The app reads the live account (reconciliation, buying power, settled cash) and logs every order it would send: Settings → Real-money trading, and the audit log (`live_dry_run_order`). Nothing is sent. Start a new session whose capital equals the cap (e.g. $100).
+4. **Go live:** when the dry-run orders look right, set `LIVE_DRY_RUN=false`, restart, check `make live-status` (every blocker gone), then `make arm-live` and type the phrase it shows, e.g. `ARM LIVE TRADING WITH $100.00`. Arming needs every readiness item met and no kill switch, reconciliation halt or loss-limit halt.
+5. **Stop:** `make disarm-live` (or the Settings button) blocks new entries at once. The kill switch, a loss limit or a reconciliation halt disarms automatically and alerts. Exits, stops and cancels always keep working, so a position is never trapped.
+6. **Ramp the cap:** change `LIVE_MAX_CAPITAL` (e.g. 100 → 250 → 1000) and restart: the change disarms, and you arm again with the new amount in the phrase. Money at risk (cost basis of live positions + open buys + the new order) never exceeds the cap.
+7. **Back to paper:** set `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, restart. The arming state is cleared at startup.
+
+While live, every autopilot change waits for your approval, and the AI stays advisory only.

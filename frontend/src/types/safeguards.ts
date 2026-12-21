@@ -178,7 +178,7 @@ export interface ReadinessItem {
 }
 
 export interface Readiness {
-  live_trading_allowed: false
+  live_trading_allowed: boolean
   summary: string
   met: number
   total: number
