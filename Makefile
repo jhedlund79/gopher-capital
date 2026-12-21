@@ -1,7 +1,7 @@
 # Run from the repository root. `.env` and `./data/` live here.
 export GOTOOLCHAIN ?= auto
 
-.PHONY: help setup build build-backend run-backend run-frontend dev backtest env-sync test test-backend test-frontend lint fmt docker-up docker-down market-check ai-check sqlc sim-status sim-start sim-pause sim-resume sim-emergency-stop install-agents uninstall-agents agents-status kill-switch kill-switch-release kill-switch-status mac-setup upgrade rollback restore-db backup-drill
+.PHONY: help setup build build-backend run-backend run-frontend dev backtest env-sync test test-backend test-frontend lint fmt docker-up docker-down market-check ai-check sqlc sim-status sim-start sim-pause sim-resume sim-emergency-stop install-agents uninstall-agents agents-status kill-switch kill-switch-release kill-switch-status mac-setup upgrade rollback restore-db backup-drill live-keys live-status arm-live disarm-live
 
 help:          ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -71,6 +71,18 @@ kill-switch-release: ## Release the kill switch (a paused session stays paused u
 
 kill-switch-status: ## Show the kill switch state
 	./scripts/killswitch.sh status
+
+live-keys:     ## macOS: store the LIVE Alpaca keys in the Keychain (prompts; never in .env) — D-057
+	./scripts/live.sh keys
+
+live-status:   ## Show the real-money lock: mode, dry run, armed, cap, exposure, what blocks arming
+	./scripts/live.sh status
+
+arm-live:      ## Arm real-money entries: type the confirmation phrase (needs TRADING_MODE=live, LIVE_TRADING_ENABLED=true, LIVE_DRY_RUN=false, all readiness met)
+	./scripts/live.sh arm
+
+disarm-live:   ## Stop new real-money entries now (exits keep working). REASON="..." optional
+	REASON="$(REASON)" ./scripts/live.sh disarm
 
 backup-drill:  ## Back up now, copy offsite (BACKUP_OFFSITE_DIR) and restore-drill the copy (server must be running)
 	./scripts/backup-drill.sh
