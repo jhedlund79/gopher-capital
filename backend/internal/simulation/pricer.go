@@ -19,6 +19,13 @@ type Market interface {
 	Feed() market.Feed
 }
 
+// Spreader is a Market that knows a symbol's usual spread (a backtest). The
+// fallback price never assumes a narrower one.
+type Spreader interface {
+	// HalfSpread is half the bid/ask spread in dollars per share at price.
+	HalfSpread(symbol string, price float64) float64
+}
+
 // Pricer turns stored market data into simulator prices: the latest valid
 // quote, or else a conservative bar-close fallback with an assumed spread.
 // Entries require a usable quote (checked by the engine); the fallback
@@ -53,8 +60,11 @@ func (p *Pricer) fallback(ctx context.Context, symbol string) (sim.Price, error)
 		if hs == 0 {
 			hs = 20
 		}
-		hs = hs / 2 / 10000
-		return sim.Price{Bid: b.Close * (1 - hs), Ask: b.Close * (1 + hs), Time: b.End(), Source: "bar_fallback"}, nil
+		half := b.Close * hs / 2 / 10000
+		if s, ok := p.M.(Spreader); ok {
+			half = max(half, s.HalfSpread(symbol, b.Close))
+		}
+		return sim.Price{Bid: b.Close - half, Ask: b.Close + half, Time: b.End(), Source: "bar_fallback"}, nil
 	}
 	return sim.Price{}, errors.New("no usable quote or recent bar for " + symbol)
 }

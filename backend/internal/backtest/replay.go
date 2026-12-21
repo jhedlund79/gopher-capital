@@ -56,7 +56,7 @@ func (r *replay) StoredQuote(_ context.Context, sym string) (market.QuoteResult,
 		return market.QuoteResult{}, false, nil
 	}
 	b := bars[len(bars)-1]
-	half := r.halfSpreadAt(sym, b.Close)
+	half := r.HalfSpread(sym, b.Close)
 	q := market.Quote{Symbol: sym, Time: r.now, BidPrice: b.Close - half, AskPrice: b.Close + half, Feed: r.feed}
 	if r.now.Sub(b.Start.Add(r.tfDur)) > 2*r.tfDur {
 		iss := []market.Issue{{Severity: market.SeverityError, Code: "stale", Symbol: sym, Message: "no recent bar"}}

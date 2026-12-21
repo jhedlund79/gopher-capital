@@ -255,3 +255,35 @@ func TestSimilarStockLimitHourlyBars(t *testing.T) {
 		t.Errorf("different moves refused: %+v", out)
 	}
 }
+
+// Stopping by hand records the result after the last exit.
+func TestStopSavesTheFinalResult(t *testing.T) {
+	ctx := context.Background()
+	ev := enterAAPL(t, nil)
+	ev.m.quote("AAPL", 102, 102.02)
+	if err := ev.e.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	v, _ := ev.e.Status(ctx)
+	ev.m.quote("AAPL", 97, 97.02)
+	if err := ev.e.EmergencyStop(ctx, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ev.e.Stop(ctx, "done"); err != nil {
+		t.Fatal(err)
+	}
+	snaps, err := ev.db.Simulation().Snapshots(ctx, v.Account.ID, time.Time{}, 100)
+	acct, aerr := ev.db.Simulation().AccountForSession(ctx, v.Session.ID)
+	if err != nil || aerr != nil || len(snaps) == 0 {
+		t.Fatalf("%v %v %d", err, aerr, len(snaps))
+	}
+	last := snaps[0]
+	for _, s := range snaps {
+		if !s.TakenAt.Before(last.TakenAt) {
+			last = s
+		}
+	}
+	if last.Equity != acct.Cash || last.Equity >= acct.StartingCash {
+		t.Errorf("last snapshot %s, cash %s", last.Equity, acct.Cash)
+	}
+}

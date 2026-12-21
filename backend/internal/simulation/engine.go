@@ -453,6 +453,10 @@ func (e *Engine) Stop(ctx context.Context, reason string) error {
 		return errors.New("positions are still open: use emergency stop first")
 	}
 	e.cancelOpen(ctx, "session stopped", func(broker.Order) bool { return true })
+	// Reports read the result from the last snapshot.
+	if err := e.snapshot(ctx, e.m.Now(), true); err != nil {
+		return err
+	}
 	e.event(ctx, "session_aborted", "", "", false, reason, nil)
 	return e.setStatus(ctx, StatusAborted, reason)
 }

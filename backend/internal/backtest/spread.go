@@ -97,9 +97,9 @@ func (r *replay) earlierSessions(sym, day string) []market.Bar {
 	return out
 }
 
-// halfSpreadAt is half the spread as dollars per share at price: never less
+// HalfSpread is half the spread as dollars per share at price: never less
 // than half a cent, because quotes move in whole cents.
-func (r *replay) halfSpreadAt(sym string, price float64) float64 {
+func (r *replay) HalfSpread(sym string, price float64) float64 {
 	return math.Max(price*r.spreadFor(sym)/1e4, tick) / 2
 }
 

@@ -12,6 +12,7 @@ import (
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/regime"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/simulation"
 )
 
 // bouncyBars is a random walk traded at bid or ask: many small trades per
@@ -100,7 +101,7 @@ func TestSpreadUsesEarlierDaysOnlyAndNeverNarrows(t *testing.T) {
 	if got := r.spreadFor("CALM"); got != 10 {
 		t.Errorf("after-hours bars raised the spread to %.1f", got)
 	}
-	if got := r.halfSpreadAt("CALM", 4); got != 0.005 {
+	if got := r.HalfSpread("CALM", 4); got != 0.005 {
 		t.Errorf("half spread of a $4 stock %.4f, want half a cent", got)
 	}
 }
@@ -168,5 +169,16 @@ func TestSplitScopeIncludesRegimeHistory(t *testing.T) {
 	}
 	if syms, from, _ = SplitScope(Config{}, []string{"AAA"}, "2026-11-16"); len(syms) != 1 || from != "2026-10-16" {
 		t.Errorf("without regime: %v from %s", syms, from)
+	}
+}
+
+// When the last bar is old, exits still pay the stock's own spread.
+func TestStalePriceKeepsTheEstimatedSpread(t *testing.T) {
+	last := market.Bar{Symbol: "X", Timeframe: "5Min", Start: time.Date(2026, 11, 16, 15, 0, 0, 0, time.UTC), Close: 50}
+	r := &replay{bars: map[string][]market.Bar{"X": {last}}, tf: "5Min", tfDur: 5 * time.Minute, spreadBps: 10, now: last.Start.Add(30 * time.Minute),
+		spreads: map[string]daySpread{"X": {day: "2026-11-16", bps: 120}}}
+	p, err := (&simulation.Pricer{M: r, Timeframe: "5Min", FallbackSpreadBps: 20}).Price(context.Background(), "X")
+	if err != nil || p.Source != "bar_fallback" || math.Abs(p.Bid-49.70) > 1e-9 || math.Abs(p.Ask-50.30) > 1e-9 {
+		t.Errorf("%+v %v", p, err)
 	}
 }
