@@ -21,6 +21,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/alpacapaper"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/daily"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/events"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/lab"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/live"
@@ -77,6 +78,7 @@ type App struct {
 	autopilot  *autopilot.Autopilot // automatic strategy tuning with guardrails (autopilot.go)
 	aiProvider ai.Provider          // local Ollama runtime (nil if unavailable)
 	longterm   *longterm.Service    // long-term picks (research only, D-058)
+	daily      *daily.Service       // daily strategies on free data (research only, D-067)
 	lab        *lab.Lab             // AI strategy lab (lab.go)
 	ops        *opsState            // heartbeat, phone kill switch, self-check (ops.go)
 	metrics    *api.Metrics         // API request/error/latency counts (ops.go)
@@ -138,6 +140,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.metrics = api.NewMetrics(time.Now())
 	a.buildBacktest()
 	a.buildLongterm(ctx)
+	a.buildDaily(ctx)
 	if err := a.buildLab(ctx); err != nil {
 		db.Close()
 		return nil, err
@@ -211,6 +214,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Autopilot:     &api.AutopilotOptions{Service: a.autopilot, Base: a.btCtx},
 		Lab:           &api.LabOptions{Lab: a.lab},
 		Longterm:      a.longterm,
+		Daily:         a.daily,
 		Ops:           a.OpsStatus,
 		Calibration:   a.CalibrationStatus,
 		Stops:         a.StopsStatus,
@@ -447,6 +451,7 @@ func (a *App) Run(ctx context.Context) error {
 	go a.safeguardLoop(ctx)
 	go a.liveLoop(ctx)
 	go a.longtermLoop(ctx)
+	go a.dailyLoop(ctx)
 	go a.autopilot.Loop(ctx)
 	go a.opsLoop(ctx)
 	if a.tradeStream != nil {

@@ -208,6 +208,9 @@ func Backtest(p *Panel, cfg Config, from, to time.Time) (BacktestResult, error) 
 	return res, nil
 }
 
+// CurveStats summarises a curve of daily values that spans years.
+func CurveStats(v []float64, years float64) Stats { return stats(v, years) }
+
 func stats(v []float64, years float64) Stats {
 	if len(v) < 2 || v[0] <= 0 {
 		return Stats{}

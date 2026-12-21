@@ -173,7 +173,7 @@ func TestQuietHours(t *testing.T) {
 		"2026-12-21T17:05:00-05:00": true, "2026-12-20T12:00:00-05:00": true,
 	} {
 		ts, _ := time.Parse(time.RFC3339, at)
-		if quiet(ts) != want {
+		if Quiet(ts) != want {
 			t.Errorf("%s: quiet != %v", at, want)
 		}
 	}
