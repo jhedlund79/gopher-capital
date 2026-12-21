@@ -8,7 +8,8 @@ _Last updated: 2026-12-20 (Phoenix)_
 - `.env`: TRADING_MODE=paper, PAPER_BROKER_ENABLED=true, BROKER_PROTECTIVE_STOPS=true, MARKET_SYNC_ENABLED=true. LIVE_TRADING_ENABLED=false.
 - `make upgrade` (go vet + go test ./... passed, dashboard built), schema 15 to 17, pre-migration copy in data/backups. launchd agent `com.microtrader.server` is running under caffeinate.
 - Checked: `make market-check` passed (SIP history allowed), `make ai-check` 3/3 valid, reconciliation clean against alpaca_paper, trade stream connected, kill switch off, system sleep already off on AC power.
-- Not yet verified: a real paper order and protective stop (needs an open market).
+- First session 2026-12-21, checked 15:52 UTC: paper orders fill and a protective stop rests at Alpaca; 3 entries, 2 closed (-$2.40), reconciliation clean.
+- Bug fixed 2026-12-21 (drafted with local qwen3.8:27b, reviewed and adjusted): engine outcomes such as `order_submitted` broke the signals.status CHECK, so every signal stayed "new" and reports undercounted executed signals. `signalStatus` in internal/app/app.go maps them; test `signalstatus_test.go`. go vet, go test ./..., typecheck and Vitest pass. INSTALL PENDING: `make upgrade` after the close. Signals recorded before the install keep status "new".
 - Remaining for Jason: `make mac-setup APPLY=1` (needs the Mac password), automatic macOS updates off, and optional phone alerts and heartbeat.
 
 **Production readiness (2026-12-20, Jason: "Do all must have"):** building the 11 must-haves from the readiness review (doc: https://claude.ai/artifact/X5pa5QZDpFCs4xVctdwC2u) on branch `claude/project-thread-u7m99b` (PR 2). Real-money trading stays off: the live broker (must-have 12) needs Jason's separate go-ahead.

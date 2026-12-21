@@ -340,9 +340,9 @@ func (a *App) onSignal(ctx context.Context, sig strategy.Signal, ev strategy.Eva
 		allowed, reason = v.Allowed, v.Reason
 	}
 	out := a.engine.HandleSignal(ctx, sig, allowed, reason)
-	status := out.Status
-	if status == "ignored" && sig.Action == strategy.ActionEnterLong && reason != "" {
-		status, out.Reason = "ai_reviewed", reason+"; "+out.Reason
+	status := signalStatus(out.Status, sig.Action, reason)
+	if status == "ai_reviewed" {
+		out.Reason = reason + "; " + out.Reason
 	}
 	if err := a.db.Strategies().UpdateSignalStatusByUID(ctx, sig.UID, status, out.Reason); err != nil {
 		a.log.Error("update signal status", "err", err)
@@ -353,6 +353,24 @@ func (a *App) onSignal(ctx context.Context, sig strategy.Signal, ev strategy.Eva
 		// was made, asynchronously; they can never change it.
 		a.shadow.Submit(shadowJob{uid: sig.UID, ev: ev, recent: recent, sess: sess, feed: a.market.Feed()})
 	}
+}
+
+// signalStatus maps an engine outcome to a status the signals table accepts
+// (its CHECK constraint refuses the engine's own names). "accepted" means an
+// order was submitted; "expired" means nothing was left to act on, such as an
+// exit signal with no open position.
+func signalStatus(outcome string, action strategy.Action, aiReason string) string {
+	switch outcome {
+	case "order_submitted":
+		return "accepted"
+	case "rejected_risk", "order_rejected":
+		return "rejected"
+	case "ignored":
+		if action == strategy.ActionEnterLong && aiReason != "" {
+			return "ai_reviewed"
+		}
+	}
+	return "expired"
 }
 
 // simLoop ticks the simulation every minute so session end, recovery and
