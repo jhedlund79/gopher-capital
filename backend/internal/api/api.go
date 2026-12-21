@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/longterm"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -80,6 +81,8 @@ type Options struct {
 	Metrics *Metrics
 	// Live serves the real-money arming lock (optional, live.go).
 	Live *LiveOptions
+	// Longterm serves the long-term picks (research only, optional).
+	Longterm *longterm.Service
 }
 
 // symbols returns the live universe, or static when no provider is set.
@@ -120,6 +123,7 @@ func NewHandler(o Options) http.Handler {
 	s.registerAutopilot(mux)
 	s.registerLab(mux)
 	s.registerLive(mux)
+	s.registerLongterm(mux)
 	if o.Ops != nil {
 		mux.HandleFunc("GET /api/v1/ops", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, o.Ops(r.Context()))

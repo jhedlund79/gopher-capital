@@ -243,7 +243,11 @@ func (c *Client) Bars(ctx context.Context, r market.BarsRequest) (map[string][]m
 	q.Set("start", r.Start.UTC().Format(time.RFC3339))
 	q.Set("end", r.End.UTC().Format(time.RFC3339))
 	q.Set("limit", strconv.Itoa(pageLimit))
-	q.Set("adjustment", "raw")
+	adj := r.Adjustment
+	if adj == "" {
+		adj = "raw"
+	}
+	q.Set("adjustment", adj)
 	q.Set("feed", string(feed)) // always explicit: the API default is sip, which the free plan rejects
 	q.Set("sort", "asc")
 

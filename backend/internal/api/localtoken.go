@@ -23,7 +23,7 @@ func (s *server) localToken(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "automatic dashboard sign-in is disabled (DASHBOARD_AUTO_TOKEN=false)")
 		return
 	}
-	if r.Header.Get(LocalTokenHeader) != "1" || !loopbackHost(r.Host) || !sameOriginRequest(r) {
+	if r.Header.Get(LocalTokenHeader) != "1" || !loopbackHost(r.Host) || !loopbackRemote(r.RemoteAddr) || !sameOriginRequest(r) {
 		s.o.Logger.Warn("local token refused", "host", r.Host, "origin", r.Header.Get("Origin"), "remote", r.RemoteAddr)
 		writeError(w, http.StatusForbidden, "the API token is only provided to the dashboard on this computer")
 		return
@@ -32,6 +32,19 @@ func (s *server) localToken(w http.ResponseWriter, r *http.Request) {
 		setSessionCookie(w, s.o.APIToken)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"token": s.o.APIToken, "configured": s.o.APIToken != ""})
+}
+
+// loopbackRemote checks the connection's real peer address: the Host
+// header is chosen by the client, so it alone cannot prove the caller is
+// on this computer (e.g. with APP_HOST=0.0.0.0). Behind Docker's proxy the
+// peer is another container, so the dashboard asks for the token instead.
+func loopbackRemote(remoteAddr string) bool {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		host = remoteAddr
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return ip != nil && ip.IsLoopback()
 }
 
 func loopbackHost(hostport string) bool {

@@ -14,6 +14,7 @@ import {
   Trophy,
   WandSparkles,
   ShieldCheck,
+  TrendingUp,
 } from 'lucide-react'
 
 export interface Route {
@@ -34,6 +35,7 @@ export const routes: Route[] = [
   { path: '/reports', title: 'Reports', description: 'Daily summaries and the 30-day report', icon: FileText, group: 'Analysis', keywords: 'daily final pdf export csv summary' },
   { path: '/scanner', title: 'Scanner & charts', description: 'Strategy evaluation per symbol and price charts', icon: CandlestickChart, group: 'Research', keywords: 'chart candles signals' },
   { path: '/backtest', title: 'Backtesting', description: 'Replay the strategy on history with the same risk rules and costs', icon: FlaskConical, group: 'Research', keywords: 'history replay' },
+  { path: '/longterm', title: 'Long-term picks', description: 'Top large US stocks to hold for months, ranked from price history and AI-read news, backtested against SPY. Research only', icon: TrendingUp, group: 'Research', keywords: 'invest buy hold long term top 10 stocks spy news axp portfolio' },
   { path: '/autopilot', title: 'Autopilot', description: 'Automatic strategy tuning on the full backtest history, with guardrails, rollback and one-click revert', icon: WandSparkles, group: 'Research', keywords: 'tuner tune optimize parameters autonomous self-improve walk-forward' },
   { path: '/lab', title: 'Strategy lab', description: 'The local AI designs rule strategies and tests them on all stored history, in and out of sample', icon: Sparkles, group: 'Research', keywords: 'ai strategy lab rules walk-forward out-of-sample autonomous discover' },
   { path: '/ai', title: 'Local AI', description: 'Model health and every recorded analysis', icon: Bot, group: 'Research', keywords: 'ollama model analysis' },
