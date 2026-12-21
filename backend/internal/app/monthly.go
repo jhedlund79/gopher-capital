@@ -29,7 +29,8 @@ var ErrNothingToReport = errors.New("nothing to report for this month yet")
 // running paper portfolio has not been valued through lastDay.
 func (a *App) MonthlyReport(ctx context.Context, month, lastDay string) (m reports.Monthly, upToDate bool, err error) {
 	now := time.Now()
-	m = reports.Monthly{Month: month, Complete: market.ExchangeDate(now)[:7] > month, GeneratedAt: now.UTC()}
+	m = reports.Monthly{Month: month, Complete: market.ExchangeDate(now)[:7] > month, GeneratedAt: now.UTC(),
+		RealMoney: a.cfg.LiveBrokerActive() && !a.cfg.LiveDryRun}
 	if m.Trading, err = a.reports.MonthTrading(ctx, month); err != nil {
 		return m, false, err
 	}
@@ -112,24 +113,34 @@ func (a *App) monthlyStep(ctx context.Context, now time.Time) (bool, error) {
 		lastDay = lastSessionOf(cal, month)
 	}
 	m, upToDate, err := a.MonthlyReport(ctx, month, lastDay)
-	if errors.Is(err, ErrNothingToReport) {
-		return true, nil
-	}
-	if err != nil {
+	nothing := errors.Is(err, ErrNothingToReport)
+	if err != nil && !nothing {
 		return false, err
 	}
 	if !upToDate && day <= monthlyWait {
 		return false, nil
 	}
+	if nothing {
+		return true, nil
+	}
 	if err := ins.SaveMonthly(ctx, month, m, now); err != nil {
 		return false, err
 	}
-	if al := a.alerts.Send(ctx, "monthly_report", m.Title, m.Text); len(al.Failed) > 0 {
+	if a.monthlyRetry == month { // shown on this computer before; only the phone is missing
+		if err := a.alerts.Push(ctx, "monthly_report", m.Title, m.Text); err != nil {
+			return false, fmt.Errorf("monthly report to the phone, trying again: %w", err)
+		}
+		return true, ins.MarkMonthlySent(ctx, month, true, now)
+	}
+	al := a.alerts.Send(ctx, "monthly_report", m.Title, m.Text)
+	if len(al.Failed) > 0 {
+		a.monthlyRetry = month
 		return false, fmt.Errorf("monthly report: %v did not accept it; trying again", al.Failed)
-	} else if !slices.Contains(al.Channels, "dashboard") {
+	}
+	if !slices.Contains(al.Channels, "dashboard") {
 		return false, nil // suppressed as a repeat
 	}
-	return true, ins.MarkMonthlySent(ctx, month, now)
+	return true, ins.MarkMonthlySent(ctx, month, slices.Contains(al.Channels, "ntfy"), now)
 }
 
 func (a *App) monthlyLoop(ctx context.Context) {

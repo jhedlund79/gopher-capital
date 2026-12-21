@@ -142,6 +142,90 @@ func TestPlanIsIdempotentAndMatchesManualEntries(t *testing.T) {
 	}
 }
 
+func planOf(t *testing.T, file string, vests []Vest, sales []Sale) Plan {
+	t.Helper()
+	p, err := parse([]byte(file), "AXP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan(p, vests, sales)
+}
+
+func TestImportRecognisesTheSameVestInAnotherReport(t *testing.T) {
+	schedule := "Vest Date,Quantity,Grant Number\n01/15/2026,20,G1\n01/15/2026,20,G2\n"
+	first := planOf(t, schedule, nil, nil)
+	stored := []Vest{*first.Changes[0].Vest, *first.Changes[1].Vest}
+	stored[0].ID, stored[1].ID = 1, 2
+	report := "Vest Date,Order Number,Plan,Quantity,Price\n01/15/2026,ORD1,G2,20,300\n01/15/2026,ORD2,G1,20,300\n01/15/2026,ORD3,G3,20,300\n"
+	pl := planOf(t, report, stored, nil)
+	if pl.Adds != 1 || pl.Updates != 2 || pl.Changes[0].Vest.ID != 2 || pl.Changes[1].Vest.ID != 1 || pl.Changes[2].Reason == "" {
+		t.Fatalf("%+v", pl)
+	}
+	stored = []Vest{*pl.Changes[1].Vest, *pl.Changes[0].Vest, *pl.Changes[2].Vest}
+	stored[2].ID = 3
+	for _, f := range []string{report, schedule} {
+		if again := planOf(t, f, stored, nil); again.Adds+again.Updates != 0 {
+			t.Fatalf("not recognised again: %+v", again)
+		}
+	}
+	// Another grant that vests the same day is not the same vest.
+	if pl := planOf(t, "Vest Date,Quantity,Grant Number\n01/15/2026,20,G9\n", []Vest{*first.Changes[0].Vest}, nil); pl.Adds != 1 || pl.Changes[0].Reason == "" {
+		t.Fatalf("other grant: %+v", pl)
+	}
+}
+
+func TestImportKeepsCorrectionsMadeByHand(t *testing.T) {
+	first := planOf(t, "Vest Date,Order Number,Quantity,Price\n01/15/2026,1,20,312.44\n", nil, nil)
+	v := *first.Changes[0].Vest
+	v.ID, v.Source, v.Price = 1, "manual", PriceFromFloat(310.10)
+	pl := planOf(t, "Vest Date,Order Number,Quantity,Price,Shares Withheld\n01/15/2026,1,20,312.44,8\n", []Vest{v}, nil)
+	if got := pl.Changes[0]; got.Action != "update" || got.Vest.Price != v.Price || got.Vest.Withheld != sh(8) || got.Reason == "" {
+		t.Fatalf("%+v", got)
+	}
+	if got := planOf(t, "Vest Date,Order Number,Quantity,Price\n01/15/2026,1,20,312.44\n", []Vest{v}, nil).Changes[0]; got.Action != "same" || got.Reason == "" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestSalesMatchEachStoredSaleOnce(t *testing.T) {
+	vests := []Vest{{ID: 1, Date: "2026-01-15", Shares: sh(50), Grant: "G1"}, {ID: 2, Date: "2026-01-15", Shares: sh(50), Grant: "G2"}}
+	const head = "Date Acquired,Date Sold,Quantity,Total Proceeds,Grant Number\n"
+	manual := []Sale{{ID: 5, VestID: 2, Date: "2026-03-02", Shares: sh(10), Proceeds: 310_000, Source: "manual"}}
+	// The second line is the one typed in, on the other vest; the first is new.
+	pl := planOf(t, head+"01/15/2026,03/02/2026,10,3050,G2\n01/15/2026,03/02/2026,10,3100,G2\n", vests, manual)
+	if pl.Adds != 1 || pl.Same != 1 || pl.Changes[0].Action != "add" || pl.Changes[0].Sale.VestID != 2 {
+		t.Fatalf("%+v", pl)
+	}
+	// Typed in before fees.
+	if pl := planOf(t, head+"01/15/2026,03/02/2026,10,3099.50,G1\n", vests, manual); pl.Same != 1 {
+		t.Fatalf("%+v", pl)
+	}
+}
+
+func TestSharesSoldForTaxesAreNotSubtractedTwice(t *testing.T) {
+	vests := []Vest{{ID: 1, Date: "2026-01-15", Shares: sh(100), Withheld: sh(34.6)}}
+	pl := planOf(t, "Date Acquired,Date Sold,Quantity,Total Proceeds\n01/15/2026,01/16/2026,35,10500\n01/15/2026,06/16/2026,35,10500\n", vests, nil)
+	if pl.Adds != 1 || pl.Skips != 1 || pl.Changes[0].Action != "skip" || !strings.Contains(pl.Changes[0].Reason, "taxes") {
+		t.Fatalf("%+v", pl)
+	}
+}
+
+func TestWorkbookWithOneSheetPerGrant(t *testing.T) {
+	mk := func(rows ...[]string) table { return table{rows: rows} }
+	head := []string{"Vest Date", "Quantity", "Grant Number"}
+	a, b, c, d := mk(head), mk(head, []string{"01/15/2026", "20", "G1"}), mk(head, []string{"01/15/2026", "20", "G1"}, []string{"02/15/2026", "30", "G2"}),
+		mk([]string{"Date Sold", "Date Acquired", "Quantity", "Proceeds"}, []string{"03/02/2026", "01/15/2026", "5", "100"})
+	a.name, b.name, c.name, d.name = "sheet 1", "sheet 2", "sheet 3", "sheet 4"
+	p, err := parseTables([]table{a, b, c, d}, "AXP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl := plan(p, nil, nil)
+	if pl.Kind != "vests" || pl.Adds != 2 || pl.Skips != 2 || pl.Changes[1].Reason != "also on sheet 2" || !strings.Contains(pl.Changes[3].Reason, "sales") {
+		t.Fatalf("%+v", pl)
+	}
+}
+
 func TestParseXLSX(t *testing.T) {
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)

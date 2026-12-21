@@ -13,7 +13,7 @@ it.each([
   [['desktop'], ['ntfy'], /did not accept it/],
 ])('says honestly whether the report reached the phone (%s, failed %s)', async (channels, failed, text) => {
   resetTokenCache()
-  const report = { month: '2026-12', complete: false, generated_at: '', title: 'December 2026 so far', text: 'Trading run: +$1.00' }
+  const report = { month: '2026-12', complete: false, real_money: false, generated_at: '', title: 'December 2026 so far', text: 'Trading run: +$1.00' }
   vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(new Response(JSON.stringify(
     url.includes('/auth/local-token') ? { token: 'tok', configured: true } : url.endsWith('/send') ? { report, channels, failed } : { reports: [] }), { status: 200 }))))
   render(<MonthlyReports />)

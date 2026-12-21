@@ -409,6 +409,16 @@ func (s *Service) StoredCalendar(ctx context.Context, from, to time.Time) (*Cale
 // before now) and falls back to IEX if SIP is refused. Only complete bars
 // are returned.
 func (s *Service) AdjustedDaily(ctx context.Context, symbols []string, from, to time.Time) (map[string][]Bar, Feed, string, error) {
+	return s.adjustedDaily(ctx, symbols, from, to, IsComplete)
+}
+
+// AdjustedDailyClosed is AdjustedDaily with today's bar included from the
+// evening on (DayClosed) instead of after midnight.
+func (s *Service) AdjustedDailyClosed(ctx context.Context, symbols []string, from, to time.Time) (map[string][]Bar, Feed, string, error) {
+	return s.adjustedDaily(ctx, symbols, from, to, DayClosed)
+}
+
+func (s *Service) adjustedDaily(ctx context.Context, symbols []string, from, to time.Time, final func(Bar, time.Time) bool) (map[string][]Bar, Feed, string, error) {
 	now := s.cfg.Now()
 	if to.After(now) {
 		to = now
@@ -429,7 +439,7 @@ func (s *Service) AdjustedDaily(ctx context.Context, symbols []string, from, to 
 			}
 			for sym, bars := range got {
 				for _, b := range bars {
-					if IsComplete(b, now) && len(ValidateBar(b)) == 0 {
+					if final(b, now) && len(ValidateBar(b)) == 0 {
 						out[sym] = append(out[sym], b)
 					}
 				}

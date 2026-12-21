@@ -1,6 +1,7 @@
 package rsu
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -101,12 +102,14 @@ func isVests(m map[field]int) bool { return has(m, fVestDate, fShares) && !has(m
 
 // parsed is what a file contains.
 type parsed struct {
+	sheet   string // while reading one
 	sales   bool
 	rows    []parsedRow
 	skipped []Skipped
 }
 
 type parsedRow struct {
+	sheet    string
 	line     int
 	vest     Vest // for a vest file
 	sale     Sale // for a sales file, with acquired
@@ -117,17 +120,24 @@ type parsedRow struct {
 
 // Skipped is a line that was not imported.
 type Skipped struct {
+	Sheet  string `json:"sheet,omitempty"`
 	Line   int    `json:"line"`
 	Reason string `json:"reason"`
 }
 
-// parse reads a downloaded vest history or gain/loss file.
+// parse reads a downloaded vest history or gain/loss file. A workbook can
+// have one sheet per grant, so all sheets of the first kind found are read.
 func parse(data []byte, symbol string) (parsed, error) {
 	tabs, err := readTables(data)
 	if err != nil {
 		return parsed{}, err
 	}
+	return parseTables(tabs, symbol)
+}
+
+func parseTables(tabs []table, symbol string) (parsed, error) {
 	var seen []string
+	var all []parsed
 	for _, t := range tabs {
 		for h, row := range t.rows {
 			if h >= 60 { // titles are near the top
@@ -135,7 +145,14 @@ func parse(data []byte, symbol string) (parsed, error) {
 			}
 			m := columns(row)
 			if isSales(m) || isVests(m) {
-				return parseRows(t, h, m, symbol)
+				if len(all) > 0 && all[0].sales != isSales(m) {
+					other := parsed{sheet: t.name}
+					other.skip(h+1, "this sheet lists "+map[bool]string{true: "sales", false: "vests"}[isSales(m)]+". Save it as its own CSV file to import it")
+					all = append(all, other)
+				} else {
+					all = append(all, parseRows(t, h, m, symbol))
+				}
+				break
 			}
 			if len(m) >= 2 && len(seen) == 0 {
 				for _, c := range row {
@@ -146,14 +163,41 @@ func parse(data []byte, symbol string) (parsed, error) {
 			}
 		}
 	}
+	if len(all) > 0 {
+		return merge(all)
+	}
 	if len(seen) > 0 {
 		return parsed{}, fmt.Errorf("this file does not say enough about each vest. Its columns are: %s. A vest file needs a vest or release date and a number of shares; a gain/loss file needs the date acquired, date sold, shares and proceeds", strings.Join(seen, ", "))
 	}
 	return parsed{}, errors.New("no vest or gain/loss table found in this file")
 }
 
-func parseRows(t table, header int, m map[field]int, symbol string) (parsed, error) {
-	out := parsed{sales: isSales(m)}
+// merge joins the sheets of a workbook. A line that is also on an earlier
+// sheet, such as an overview next to the details, counts once.
+func merge(all []parsed) (parsed, error) {
+	out := parsed{sales: all[0].sales}
+	seen := map[string]string{}
+	for _, p := range all {
+		p.key()
+		for _, r := range p.rows {
+			k := r.vest.Key + r.sale.Key
+			if first, dup := seen[k]; dup {
+				p.skip(r.line, "also on "+first)
+				continue
+			}
+			seen[k] = r.sheet
+			out.rows = append(out.rows, r)
+		}
+		out.skipped = append(out.skipped, p.skipped...)
+	}
+	if len(out.rows) == 0 && len(out.skipped) == 0 {
+		return out, errors.New("the table in this file is empty")
+	}
+	return out, nil
+}
+
+func parseRows(t table, header int, m map[field]int, symbol string) parsed {
+	out := parsed{sales: isSales(m), sheet: t.name}
 	for k, row := range t.rows[header+1:] {
 		line := header + k + 2
 		get := func(f field) string {
@@ -205,7 +249,7 @@ func parseRows(t table, header int, m map[field]int, symbol string) (parsed, err
 			out.skip(line, "no number of shares")
 			continue
 		}
-		r := parsedRow{line: line, order: get(fOrder), grant: clip(get(fGrant), maxGrant)}
+		r := parsedRow{sheet: t.name, line: line, order: get(fOrder), grant: clip(get(fGrant), maxGrant)}
 		if out.sales {
 			acq := get(fVestDate)
 			if acq == "" {
@@ -258,11 +302,7 @@ func parseRows(t table, header int, m map[field]int, symbol string) (parsed, err
 		}
 		out.rows = append(out.rows, r)
 	}
-	if len(out.rows) == 0 && len(out.skipped) == 0 {
-		return out, errors.New("the table in this file is empty")
-	}
-	out.key()
-	return out, nil
+	return out
 }
 
 // key gives every row a value that is the same in a later download.
@@ -288,7 +328,7 @@ func (p *parsed) key() {
 }
 
 func (p *parsed) skip(line int, reason string) {
-	p.skipped = append(p.skipped, Skipped{Line: line, Reason: reason})
+	p.skipped = append(p.skipped, Skipped{Sheet: p.sheet, Line: line, Reason: reason})
 }
 
 func microShares(f float64) money.Shares {
@@ -345,6 +385,7 @@ func parseNumber(s string) (float64, error) {
 
 // Change is one line of an import and what happens to it.
 type Change struct {
+	Sheet  string `json:"sheet,omitempty"`
 	Line   int    `json:"line"`
 	Action string `json:"action"` // add | update | same | skip
 	Reason string `json:"reason,omitempty"`
@@ -367,7 +408,16 @@ type Plan struct {
 // plan compares a file with what is stored. It changes nothing.
 func plan(p parsed, vests []Vest, sales []Sale) Plan {
 	out := Plan{Kind: "vests", Changes: []Change{}}
-	add := func(c Change) {
+	if p.sales {
+		out.Kind = "sales"
+		out.Changes = append(out.Changes, planSales(p.rows, vests, sales)...)
+	} else {
+		out.Changes = append(out.Changes, planVests(p.rows, vests, sales)...)
+	}
+	for _, s := range p.skipped {
+		out.Changes = append(out.Changes, Change{Sheet: s.Sheet, Line: s.Line, Action: "skip", Reason: s.Reason})
+	}
+	for _, c := range out.Changes {
 		switch c.Action {
 		case "add":
 			out.Adds++
@@ -378,79 +428,181 @@ func plan(p parsed, vests []Vest, sales []Sale) Plan {
 		default:
 			out.Skips++
 		}
-		out.Changes = append(out.Changes, c)
 	}
-	if p.sales {
-		out.Kind = "sales"
-		all := slices.Clone(sales)
-		for _, r := range p.rows {
-			s := r.sale
-			c := Change{Line: r.line, Action: "add", Sale: &s, Of: r.acquired}
-			if slices.ContainsFunc(sales, func(x Sale) bool { return x.Key == s.Key }) {
-				c.Action = "same"
-				add(c)
+	slices.SortStableFunc(out.Changes, func(a, b Change) int {
+		return cmp.Or(cmp.Compare(len(a.Sheet), len(b.Sheet)), strings.Compare(a.Sheet, b.Sheet), a.Line-b.Line)
+	})
+	return out
+}
+
+// pair finds the stored entry of every file line: match is tried with rank 0
+// for all lines first, then rank 1 and so on, and a stored entry is used
+// once. The result has an index into stored, or -1.
+func pair[S any](rows []parsedRow, stored []S, ranks int, match func(r parsedRow, x S, rank int) bool) []int {
+	out := make([]int, len(rows))
+	for i := range out {
+		out[i] = -1
+	}
+	taken := make([]bool, len(stored))
+	for rank := range ranks {
+		for i, r := range rows {
+			if out[i] >= 0 {
 				continue
 			}
-			c.Action, c.Reason = "skip", "no vest on "+r.acquired+" with that many shares left. Import or enter the vests first"
+			for j, x := range stored {
+				if !taken[j] && match(r, x, rank) {
+					out[i], taken[j] = j, true
+					break
+				}
+			}
+		}
+	}
+	return out
+}
+
+func sameLot(a, b Vest) bool { return a.Date == b.Date && a.Shares == b.Shares }
+
+// sameVest recognises a vest typed in by hand or taken from another report:
+// the same day and number of shares, unless both name a different order or
+// grant.
+func sameVest(r parsedRow, x Vest) bool {
+	if !sameLot(x, r.vest) {
+		return false
+	}
+	if x.Key == "" {
+		return true
+	}
+	parts := strings.Split(x.Key, "|") // as made by key: v, date, then #order or shares and grant
+	hasOrder := len(parts) > 2 && strings.HasPrefix(parts[2], "#")
+	if hasOrder != (r.order != "") {
+		return true
+	}
+	return !hasOrder && (r.grant == "" || len(parts) > 3 && parts[3] == "")
+}
+
+func planVests(rows []parsedRow, vests []Vest, sales []Sale) []Change {
+	at := pair(rows, vests, 3, func(r parsedRow, x Vest, rank int) bool {
+		switch rank {
+		case 0:
+			return x.Key == r.vest.Key
+		case 1:
+			return sameVest(r, x) && x.Grant == r.grant
+		default:
+			return sameVest(r, x)
+		}
+	})
+	var out []Change
+	for i, r := range rows {
+		v := r.vest
+		c := Change{Sheet: r.sheet, Line: r.line, Action: "add", Vest: &v}
+		if at[i] < 0 {
+			if slices.ContainsFunc(vests, func(x Vest) bool { return sameLot(x, v) }) {
+				c.Reason = "a vest with this date and number of shares is already here under another order or grant. Check that it is not the same one"
+			}
+			out = append(out, c)
+			continue
+		}
+		old := vests[at[i]]
+		v.ID = old.ID
+		if old.Key != "" { // stays recognisable in the report it came from
+			v.Key = old.Key
+		}
+		if v.Price == 0 {
+			v.Price = old.Price
+		}
+		if v.Withheld == 0 {
+			v.Withheld = old.Withheld
+		}
+		if old.Grant != "" { // a name given here stays
+			v.Grant = old.Grant
+		}
+		if old.Source == "manual" { // what was typed or corrected by hand stays
+			file := v
+			v.Source, v.Date, v.Shares = old.Source, old.Date, old.Shares
+			if old.Price != 0 {
+				v.Price = old.Price
+			}
+			if old.Withheld != 0 {
+				v.Withheld = old.Withheld
+			}
+			if v.Date != file.Date || v.Shares != file.Shares || v.Price != file.Price || v.Withheld != file.Withheld {
+				c.Reason = "the file has other numbers than you entered. Yours are kept"
+			}
+		}
+		if c.Action = "update"; old == v {
+			c.Action = "same"
+		}
+		if err := v.Validate(); err != nil {
+			c.Action, c.Reason = "skip", err.Error()
+		} else if err := checkSales(v, sales); err != nil {
+			c.Action, c.Reason = "skip", err.Error()
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// coverDays is how long after a vest its sale for taxes can be booked.
+const coverDays = 7
+
+// soldForTaxes reports whether a sale looks like the shares of v that were
+// sold to pay taxes. They are already left out as withheld.
+func soldForTaxes(s Sale, v Vest) bool {
+	vest, err1 := checkDate(v.Date)
+	sold, err2 := checkDate(s.Date)
+	d := s.Shares - v.Withheld
+	return err1 == nil && err2 == nil && v.Withheld > 0 && max(d, -d) < money.ShareUnit && !sold.After(vest.AddDate(0, 0, coverDays))
+}
+
+func planSales(rows []parsedRow, vests []Vest, sales []Sale) []Change {
+	lot := map[int64]Vest{}
+	for _, v := range vests {
+		lot[v.ID] = v
+	}
+	at := pair(rows, sales, 3, func(r parsedRow, x Sale, rank int) bool {
+		if rank == 0 {
+			return x.Key == r.sale.Key
+		}
+		return lot[x.VestID].Date == r.acquired && x.Date == r.sale.Date && x.Shares == r.sale.Shares &&
+			(x.Proceeds == r.sale.Proceeds || rank == 2 && x.Source == "manual") // proceeds typed in may be before fees
+	})
+	all := slices.Clone(sales)
+	covered := map[int64]bool{}
+	var out []Change
+	for i, r := range rows {
+		s := r.sale
+		c := Change{Sheet: r.sheet, Line: r.line, Action: "skip", Sale: &s, Of: r.acquired}
+		if at[i] >= 0 {
+			if c.Action = "same"; sales[at[i]].Source == "manual" {
+				c.Reason = "already entered by hand"
+			}
+			out = append(out, c)
+			continue
+		}
+		var of []Vest // the same grant first
+		for _, same := range []bool{true, false} {
 			for _, v := range vests {
-				if v.Date != r.acquired {
-					continue
-				}
-				if slices.ContainsFunc(sales, func(x Sale) bool {
-					return x.Source == "manual" && x.VestID == v.ID && x.Date == s.Date && x.Shares == s.Shares
-				}) {
-					c.Action, c.Reason = "same", "already entered by hand"
-					break
-				}
-				s.VestID = v.ID
-				if err := checkSales(v, append(slices.Clone(all), s)); err == nil {
-					all = append(all, s)
-					c.Action, c.Reason = "add", ""
-					break
+				if v.Date == r.acquired && (v.Grant == r.grant) == same {
+					of = append(of, v)
 				}
 			}
-			add(c)
 		}
-	} else {
-		taken := map[int64]bool{}
-		for _, r := range p.rows {
-			v := r.vest
-			c := Change{Line: r.line, Action: "add", Vest: &v}
-			i := slices.IndexFunc(vests, func(x Vest) bool { return x.Key == v.Key })
-			if i < 0 {
-				// the same vest typed in earlier
-				i = slices.IndexFunc(vests, func(x Vest) bool {
-					return x.Source == "manual" && x.Date == v.Date && x.Shares == v.Shares && !taken[x.ID]
-				})
-			}
-			if i >= 0 {
-				old := vests[i]
-				taken[old.ID] = true
-				v.ID = old.ID
-				if v.Price == 0 {
-					v.Price = old.Price
-				}
-				if v.Withheld == 0 {
-					v.Withheld = old.Withheld
-				}
-				if old.Grant != "" { // a name given here stays
-					v.Grant = old.Grant
-				}
-				same := old
-				same.Key, same.Source = v.Key, v.Source
-				if c.Action = "update"; same == v {
-					c.Action = "same"
-				}
-				if err := checkSales(v, sales); err != nil {
-					c.Action, c.Reason = "skip", err.Error()
-				}
-			}
-			add(c)
+		c.Reason = "no vest on " + r.acquired + " with that many shares left. Import or enter the vests first"
+		if k := slices.IndexFunc(of, func(v Vest) bool { return !covered[v.ID] && soldForTaxes(s, v) }); k >= 0 {
+			covered[of[k].ID] = true
+			c.Reason = "looks like the shares sold for taxes, which are already left out of this vest. If it was your own sale, record it by hand"
+			out = append(out, c)
+			continue
 		}
+		for _, v := range of {
+			s.VestID = v.ID
+			if err := checkSales(v, append(slices.Clone(all), s)); err == nil {
+				all = append(all, s)
+				c.Action, c.Reason = "add", ""
+				break
+			}
+		}
+		out = append(out, c)
 	}
-	for _, s := range p.skipped {
-		add(Change{Line: s.Line, Action: "skip", Reason: s.Reason})
-	}
-	slices.SortStableFunc(out.Changes, func(a, b Change) int { return a.Line - b.Line })
 	return out
 }

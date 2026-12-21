@@ -627,6 +627,18 @@ func aiAssumption(gated bool) string {
 	return "not replayed: entries decided by strategy and risk rules only"
 }
 
+// Identity returns the StrategyID and ParamsHash a run with cfg's enabled
+// strategies would have.
+func Identity(cfg Config) (id, hash string, err error) {
+	strats, err := selectStrategies(cfg, nil)
+	if err != nil {
+		return "", "", err
+	}
+	var r Result
+	describeStrategies(&r, strats)
+	return r.StrategyID, r.ParamsHash, nil
+}
+
 // describeStrategies records which strategies ran. A single strategy keeps
 // the original shape (StrategyID/ParamsHash/Params of that strategy).
 func describeStrategies(res *Result, strats []strategy.Strategy) {

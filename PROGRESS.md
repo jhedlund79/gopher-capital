@@ -7,7 +7,7 @@ _Last updated: 2026-12-21_
 - 1 `internal/daily`, page `#/daily`, `make daily-backtest`. Run on real prices on Jason's Mac 2026-12-21: no daily rule beat SPY, and the current intraday strategy lost 24.9% over 2026 (numbers in D-067). A temporary copy of the database was used; nothing on the Mac was changed.
 - 2 `internal/reports/monthly.go`, `internal/app/monthly.go`, Reports → Monthly. Reaches the phone only once an ntfy topic is set.
 - 3 `internal/rsu`, page `#/rsu`, CSV/XLSX import with preview. Not yet tried with a real Morgan Stanley file.
-- Migrations 000020 and 000021. Checks 2026-12-21: go vet and go test ./... pass; tsc, lint, vite build, Vitest 84/84, Playwright 83 passed (screenshots included), 1 skipped by design.
+- Migrations 000020 to 000022. Code review round 1 found 12 problems (import matching, evening decisions, monthly retry), all fixed. Checks 2026-12-21: go vet and go test ./... pass; tsc, lint, vite build, Vitest 84/84, Playwright 83 passed (screenshots included), 1 skipped by design.
 - Written with the hosted model: Jason's Ollama is not reachable from a cloud thread.
 **Five profit and safety features (2026-12-21, branch `claude/project-thread-f5ubw5`, from main; Jason: "start on the other features ... until done"):** 1 profit check, 2 paper portfolio of long-term picks, 3 smarter exits, 4 more realistic backtests, 5 similar-stock limit. No PR yet; not installed on Jason's Mac.
 - 1 done: profit check (D-061): `internal/reports/profit.go`, readiness item `profit_check`, `GET /performance/profit-check`, `MARKET_DATA_MONTHLY_COST`, Performance page card. go test, tsc, lint, Vitest pass; screenshot checked.

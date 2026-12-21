@@ -27,6 +27,7 @@ type Book struct {
 	Points     []Point     `json:"points"`
 	Trades     []Trade     `json:"trades"`
 	Costs      money.Cents `json:"costs_cents"`
+	Missed     int         `json:"missed"` // decisions made after the open they were for (app off)
 }
 
 // Position is one holding.
@@ -114,6 +115,9 @@ func (b *Book) step(p *Panel, i int, rule Rule, decideAt *time.Time) error {
 			if err := b.trade(p, i, rule.Slots); err != nil {
 				return err
 			}
+		} else {
+			b.Pending = nil
+			b.Missed++
 		}
 	}
 	total := b.Cash

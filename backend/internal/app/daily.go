@@ -19,7 +19,11 @@ func (a *App) buildDaily(ctx context.Context) {
 	monthly := money.Nearest(a.cfg.MarketDataMonthlyCost)
 	o := daily.Options{Base: a.btCtx, Store: a.db.Daily(), MonthlyData: monthly, Logger: a.log.With("component", "daily"),
 		Intraday: func(ctx context.Context) (*daily.Intraday, error) {
-			return LongestIntraday(ctx, a.db.Backtests(), a.settings.Symbols(), monthly)
+			id, hash, err := backtest.Identity(a.backtestConfig())
+			if err != nil {
+				return nil, err
+			}
+			return LongestIntraday(ctx, a.db.Backtests(), a.settings.Symbols(), id, hash, monthly)
 		}}
 	if a.cfg.AlpacaConfigured() {
 		o.Data, o.Calendar = a.market, a.market.Calendar
@@ -29,9 +33,10 @@ func (a *App) buildDaily(ctx context.Context) {
 
 // LongestIntraday picks the saved backtest of the current strategies that
 // covers the most trading days (the newest of equals), or nil. Only runs on
-// exactly the configured symbols and settings count: one on a single stock says nothing
-// about the strategy as it trades.
-func LongestIntraday(ctx context.Context, st *storage.BacktestStore, symbols []string, monthly money.Cents) (*daily.Intraday, error) {
+// exactly the configured symbols and with the strategies and parameters named
+// by id and hash count: one on a single stock says nothing about the strategy
+// as it trades. An empty id takes those of the newest such run.
+func LongestIntraday(ctx context.Context, st *storage.BacktestStore, symbols []string, id, hash string, monthly money.Cents) (*daily.Intraday, error) {
 	list, err := st.List(ctx, 500) // newest first
 	if err != nil {
 		return nil, err
@@ -43,7 +48,13 @@ func LongestIntraday(ctx context.Context, st *storage.BacktestStore, symbols []s
 		if err := json.Unmarshal(raw, &x); err != nil {
 			return nil, err
 		}
-		if x.Profile == "" && x.Metrics.StartingCapital > 0 && maps.Equal(symbolSet(x.Symbols), want) && (best == nil || x.Metrics.Sessions > best.Metrics.Sessions) {
+		if x.Profile != "" || x.Metrics.StartingCapital <= 0 || !maps.Equal(symbolSet(x.Symbols), want) {
+			continue
+		}
+		if id == "" {
+			id, hash = x.StrategyID, x.ParamsHash
+		}
+		if x.StrategyID == id && x.ParamsHash == hash && (best == nil || x.Metrics.Sessions > best.Metrics.Sessions) {
 			best = &x
 		}
 	}

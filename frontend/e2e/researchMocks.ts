@@ -45,7 +45,7 @@ export const dailyView = {
     positions: ['QQQ', 'GLD', 'EFA'].map((symbol, i) => ({ symbol, since: paperDays[0], cost_cents: 33_266, paid_cents: 33_300, value_cents: 33_300 + [1_450, -380, 610][i] })),
     pending: { signal_date: '2026-12-18', made_at: '2026-12-21T12:00:00Z', hold: ['QQQ', 'GLD', 'EEM'] },
     points: paperDays.map((date, i) => ({ date, value_cents: Math.round(99_900 + i * 70 + Math.sin(i) * 300), benchmark_cents: Math.round(99_900 + i * 95 + Math.cos(i) * 350), invested: true })),
-    trades: [{ symbol: 'IWM', bought: '2026-11-10', sold: '2026-12-02', paid_cents: 33_300, got_cents: 32_890, pnl_cents: -410 }], costs_cents: 166,
+    trades: [{ symbol: 'IWM', bought: '2026-11-10', sold: '2026-12-02', paid_cents: 33_300, got_cents: 32_890, pnl_cents: -410 }], costs_cents: 166, missed: 0,
   },
 }
 
@@ -67,7 +67,7 @@ export const rsuView = {
     missing_price: 1, upcoming_shares: 20, upcoming_value_cents: 620_000, next_vest: '2027-02-01', share_of_savings: 0.1434 },
 }
 
-export const monthlyReports = { reports: [{ month: '2026-11', sent_at: '2026-12-01T15:00:00Z', report: {
-  month: '2026-11', complete: true, generated_at: '2026-12-01T15:00:00Z', title: 'November 2026 report',
+export const monthlyReports = { reports: [{ month: '2026-11', sent_at: '2026-12-01T15:00:00Z', phone: true, report: {
+  month: '2026-11', complete: true, real_money: false, generated_at: '2026-12-01T15:00:00Z', title: 'November 2026 report',
   text: 'Trading run: -$12.40 (-1.2%), 41 trades, 13 won. SPY +1.9%.\nAfter $99.00 of market data: -$111.40.\nLong-term picks: +2.1%, now $1021.00. SPY +1.9%.',
 } }] }

@@ -77,6 +77,7 @@ export interface DailyPaper {
   points: { date: string; value_cents: number; benchmark_cents: number; invested: boolean }[]
   trades: { symbol: string; bought: string; sold: string; paid_cents: number; got_cents: number; pnl_cents: number }[]
   costs_cents: number
+  missed: number // decisions too late for their open
 }
 
 export interface DailyView {

@@ -16,9 +16,10 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 )
 
-// Data downloads adjusted daily bars (market.Service).
+// Data downloads adjusted daily bars, today's from the evening on
+// (market.Service).
 type Data interface {
-	AdjustedDaily(ctx context.Context, symbols []string, from, to time.Time) (map[string][]market.Bar, market.Feed, string, error)
+	AdjustedDailyClosed(ctx context.Context, symbols []string, from, to time.Time) (map[string][]market.Bar, market.Feed, string, error)
 }
 
 // Store keeps the paper run and the latest backtest across restarts.
@@ -92,7 +93,7 @@ type Service struct {
 	backtest *Backtest
 	// paper is replaced, never changed in place, so View can share it.
 	paper   *Paper
-	checked string // New York date of the last successful paper update
+	checked string // closingDay of the last successful paper update
 }
 
 // New builds a Service and loads saved state.
@@ -191,7 +192,7 @@ func (s *Service) StartBacktest() error {
 }
 
 func (s *Service) runBacktest(ctx context.Context) (Backtest, error) {
-	bars, feed, note, err := s.o.Data.AdjustedDaily(ctx, AllSymbols(), historyStart, s.o.Now())
+	bars, feed, note, err := s.o.Data.AdjustedDailyClosed(ctx, AllSymbols(), historyStart, s.o.Now())
 	if err != nil {
 		return Backtest{}, err
 	}
@@ -267,12 +268,12 @@ func (s *Service) StopPaper(ctx context.Context) error {
 }
 
 // Tick brings the paper run up to date in the background: at most one
-// successful check per New York date, outside trading hours. A day's bar is
-// final after midnight, so the check in the early morning decides in time for
-// that day's open. Failures are retried on the next call.
+// successful check per closing day, outside trading hours: in the evening
+// after the close or, if the app was off then, before the next open. Failures
+// are retried on the next call.
 func (s *Service) Tick() {
 	now := s.o.Now()
-	today := market.ExchangeDate(now)
+	today := closingDay(now)
 	s.mu.Lock()
 	due := s.o.Data != nil && s.paper != nil && s.paper.Active && s.checked != today && longterm.Quiet(now) && !s.status.Running
 	s.mu.Unlock()
@@ -290,6 +291,15 @@ func (s *Service) Tick() {
 	})
 }
 
+// closingDay is the New York date before which every trading day is over.
+func closingDay(now time.Time) string {
+	t := now.In(market.Exchange)
+	if t.Hour() >= market.EveningHour {
+		t = t.AddDate(0, 0, 1)
+	}
+	return t.Format(time.DateOnly)
+}
+
 func (s *Service) updatePaper(ctx context.Context) error {
 	s.mu.Lock()
 	cur := s.paper
@@ -305,13 +315,18 @@ func (s *Service) updatePaper(ctx context.Context) error {
 		symbols = append(symbols, Benchmark)
 	}
 	now := s.o.Now()
-	bars, _, _, err := s.o.Data.AdjustedDaily(ctx, symbols, next.historyFrom(now), now)
+	bars, _, _, err := s.o.Data.AdjustedDailyClosed(ctx, symbols, next.historyFrom(now), now)
 	if err != nil {
 		return err
 	}
 	panel, err := BuildPanel(bars)
 	if err != nil {
 		return err
+	}
+	// The days come from the benchmark, so its own missing close shows only
+	// against the calendar. Deciding on the day before would come too late.
+	if d := s.lastTradingDay(ctx); d > panel.Dates[len(panel.Dates)-1] {
+		return fmt.Errorf("the %s closing prices are not in yet; trying again later", d)
 	}
 	// Each day is processed once, so the newest one waits until every fund
 	// that traded the day before has its close.
@@ -330,11 +345,6 @@ func (s *Service) updatePaper(ctx context.Context) error {
 	s.mu.Unlock()
 	if late != "" {
 		return fmt.Errorf("the newest closing price of %s is not in yet; trying again later", late)
-	}
-	// The days come from the benchmark, so its own missing close shows only
-	// against the calendar.
-	if d := s.lastTradingDay(ctx); d > panel.Dates[len(panel.Dates)-1] {
-		return fmt.Errorf("the %s closing prices are not in yet; trying again later", d)
 	}
 	return nil
 }
@@ -391,7 +401,7 @@ func missingClose(p *Panel, symbols []string) string {
 	return ""
 }
 
-// lastTradingDay is the newest trading day before today, or "" when unknown.
+// lastTradingDay is the newest trading day that is over, or "" when unknown.
 func (s *Service) lastTradingDay(ctx context.Context) string {
 	if s.o.Calendar == nil {
 		return ""
@@ -401,5 +411,5 @@ func (s *Service) lastTradingDay(ctx context.Context) string {
 		s.o.Logger.Warn("trading calendar", "err", err)
 		return ""
 	}
-	return longterm.LastSessionBefore(cal, market.ExchangeDate(s.o.Now()))
+	return longterm.LastSessionBefore(cal, closingDay(s.o.Now()))
 }

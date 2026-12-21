@@ -64,7 +64,7 @@ it('starts a paper run with virtual money', async () => {
 })
 
 it('asks before replacing a stopped run', async () => {
-  current = view({ paper: { rule: 'rotation', active: false, started_at: '', capital_cents: 100_000, cash_cents: 100_000, positions: [], points: [], trades: [], costs_cents: 0 } })
+  current = view({ paper: { rule: 'rotation', active: false, started_at: '', capital_cents: 100_000, cash_cents: 100_000, positions: [], points: [], trades: [], costs_cents: 0, missed: 0 } })
   renderPage()
   const start = await screen.findByRole('button', { name: 'Start a new one' })
   await waitFor(() => expect(start).toBeEnabled())

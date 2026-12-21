@@ -13,6 +13,7 @@ export interface MonthlyReport {
   month: string
   complete: boolean
   generated_at: string
+  real_money: boolean
   title: string
   text: string
   trading?: {
@@ -33,6 +34,7 @@ export interface MonthlyReport {
 export interface StoredMonthly {
   month: string
   sent_at?: string
+  phone: boolean // it also reached the phone
   report: MonthlyReport
 }
 

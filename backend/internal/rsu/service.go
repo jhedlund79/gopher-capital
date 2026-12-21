@@ -145,7 +145,7 @@ func (s *Service) SaveVest(ctx context.Context, v Vest) error {
 		if i < 0 {
 			return ErrNotFound
 		}
-		v.Source, v.Key = vests[i].Source, vests[i].Key // still the same line of the file
+		v.Key = vests[i].Key // still the same line of the file; "manual" protects it from the next import
 		if err := checkSales(v, sales); err != nil {
 			return input(err)
 		}

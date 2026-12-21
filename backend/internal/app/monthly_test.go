@@ -60,12 +60,12 @@ func TestMonthlyReportIsSentOnceAndRetried(t *testing.T) {
 		t.Fatalf("push refused: done %v err %v, %d sent", ok, err, len(got))
 	}
 	status = http.StatusOK
-	if ok, _ := a.monthlyStep(ctx, first); ok || len(got) != 1 {
-		t.Fatal("a repeat within minutes must be suppressed, not marked as sent")
-	}
-	a.buildAlerts() // forgets the recent alert, as time would
+	shown := len(a.alerts.Since(0))
 	if ok, err := a.monthlyStep(ctx, first); !ok || err != nil || len(got) != 2 {
 		t.Fatalf("retry: done %v err %v, %d sent", ok, err, len(got))
+	}
+	if n := len(a.alerts.Since(0)); n != shown {
+		t.Fatalf("the retry showed the report again on this computer: %d alerts, want %d", n, shown)
 	}
 	a.buildAlerts()
 	if ok, _ := a.monthlyStep(ctx, first); !ok || len(got) != 2 {
@@ -75,7 +75,7 @@ func TestMonthlyReportIsSentOnceAndRetried(t *testing.T) {
 		t.Fatalf("push: %s", got[1])
 	}
 	code, _, body := call(t, a, "GET", "/api/v1/reports/monthly", "", "")
-	if code != 200 || !strings.Contains(body, `"month":"`+month+`"`) || !strings.Contains(body, `"sent_at"`) {
+	if code != 200 || !strings.Contains(body, `"month":"`+month+`"`) || !strings.Contains(body, `"sent_at"`) || !strings.Contains(body, `"phone":true`) {
 		t.Fatalf("list: %d %s", code, body)
 	}
 	if code, _, body := call(t, a, "POST", "/api/v1/reports/monthly/send", "tok", ""); code != http.StatusConflict {

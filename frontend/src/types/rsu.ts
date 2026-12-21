@@ -61,5 +61,5 @@ export interface RsuPlan {
   same: number
   skips: number
   applied: boolean
-  changes: { line: number; action: 'add' | 'update' | 'same' | 'skip'; reason?: string; vest?: RsuVest; sale?: RsuSale; of?: string }[]
+  changes: { sheet?: string; line: number; action: 'add' | 'update' | 'same' | 'skip'; reason?: string; vest?: RsuVest; sale?: RsuSale; of?: string }[]
 }

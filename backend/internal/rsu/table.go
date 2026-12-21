@@ -26,6 +26,7 @@ const (
 
 // table is one sheet as text cells. excel marks dates as serial numbers.
 type table struct {
+	name  string // of the sheet, when a workbook has several
 	rows  [][]string
 	excel bool
 }
@@ -200,6 +201,11 @@ func readXLSX(data []byte) ([]table, error) {
 	}
 	if len(out) == 0 {
 		return nil, bad
+	}
+	if len(out) > 1 {
+		for i := range out {
+			out[i].name = "sheet " + strconv.Itoa(i+1)
+		}
 	}
 	return out, nil
 }

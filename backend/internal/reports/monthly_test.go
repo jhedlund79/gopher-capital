@@ -38,6 +38,10 @@ func TestComposeFitsAnAlert(t *testing.T) {
 	if len(m.Text) > 500 || !strings.Contains(m.Text, "-$1234.56 (+0.0%)") || !strings.Contains(m.Text, "After $99.00 of market data: -$1333.56") {
 		t.Fatalf("%d bytes: %s", len(m.Text), m.Text)
 	}
+	m.RealMoney = true
+	if m.Compose(); !strings.Contains(m.Text, "on the live account; the rest is virtual money") || len(m.Text) > 500 {
+		t.Fatalf("%d bytes: %s", len(m.Text), m.Text)
+	}
 	empty := Monthly{Month: "2026-12"}
 	if empty.Compose() {
 		t.Fatal("composed an empty report")

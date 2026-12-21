@@ -164,11 +164,11 @@ type clock struct {
 	drop string // this symbol's newest bar is missing
 }
 
-func (c *clock) AdjustedDaily(_ context.Context, syms []string, from, to time.Time) (map[string][]market.Bar, market.Feed, string, error) {
+func (c *clock) AdjustedDailyClosed(_ context.Context, syms []string, from, to time.Time) (map[string][]market.Bar, market.Feed, string, error) {
 	out := map[string][]market.Bar{}
 	for _, s := range syms {
 		for _, b := range c.bars[s] {
-			if !b.Start.Before(from) && market.IsComplete(b, c.now) {
+			if !b.Start.Before(from) && market.DayClosed(b, c.now) {
 				out[s] = append(out[s], b)
 			}
 		}
@@ -177,6 +177,37 @@ func (c *clock) AdjustedDaily(_ context.Context, syms []string, from, to time.Ti
 		}
 	}
 	return out, market.FeedSIP, "", nil
+}
+
+// With the app on in the evening only, the run trades like the backtest; a
+// decision that came after its open is counted, never traded late.
+func TestPaperDecidesInTheEvening(t *testing.T) {
+	ctx := context.Background()
+	d := &clock{bars: wavy()}
+	evening := func(i int) time.Time { return d.bars["SPY"][i].Start.Add(17*time.Hour + 5*time.Minute) }
+	d.now = evening(300)
+	s := New(ctx, Options{Data: d, Store: memStore{}, Now: func() time.Time { return d.now }})
+	if err := s.StartPaper(ctx, "rotation", backtestCapital, false); err != nil {
+		t.Fatal(err)
+	}
+	for i := 300; i < 360; i++ {
+		d.now = evening(i)
+		tick(t, s)
+	}
+	r, _ := RuleByID("rotation")
+	want, err := replay(panel(t, d.bars), r, 300, 359)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.View().Paper; !reflect.DeepEqual(got.Points, want.Points) || got.Missed != 0 || len(got.Points) == 0 {
+		t.Fatalf("%d points, %d missed", len(got.Points), got.Missed)
+	}
+	late := s.View().Paper.Book.clone()
+	at := d.bars["SPY"][360].Start.Add(12 * time.Hour)
+	late.Pending.MadeAt = at
+	if err := late.step(panel(t, d.bars), 360, r, nil); err != nil || late.Missed != 1 || late.Pending != nil {
+		t.Fatalf("late decision: %+v %v", late, err)
+	}
 }
 
 type memStore map[string][]byte

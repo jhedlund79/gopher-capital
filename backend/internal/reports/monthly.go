@@ -22,6 +22,7 @@ type Monthly struct {
 	Trading     *MonthTrading  `json:"trading,omitempty"`
 	Longterm    *MonthHoldings `json:"longterm,omitempty"`
 	Daily       *MonthHoldings `json:"daily,omitempty"`
+	RealMoney   bool           `json:"real_money"` // the live broker is on, so the trading run may not be virtual
 	Title       string         `json:"title"`
 	Text        string         `json:"text"` // what goes to the phone
 }
@@ -177,7 +178,15 @@ func (m *Monthly) Compose() bool {
 			lines = append(lines, fmt.Sprintf("%s: %s, now %s. SPY %s.", h.Name, signedPct(h.Return), h.Value, signedPct(h.Benchmark)))
 		}
 	}
-	lines = append(lines, "Virtual money. One month says little about whether a strategy works.")
+	note := "Virtual money. "
+	if m.RealMoney && m.Trading != nil {
+		note = "The trading run is on the live account"
+		if m.Longterm != nil || m.Daily != nil {
+			note += "; the rest is virtual money"
+		}
+		note += ". "
+	}
+	lines = append(lines, note+"One month says little about whether a strategy works.")
 	m.Text = strings.Join(lines, "\n")
 	return true
 }

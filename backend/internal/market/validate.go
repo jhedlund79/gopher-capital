@@ -55,6 +55,17 @@ func ValidateBar(b Bar) []Issue {
 // forming must never be used as if they were final.
 func IsComplete(b Bar, now time.Time) bool { return !now.Before(b.End()) }
 
+// EveningHour is when a day's closing prices are in, New York time: an hour
+// after the close, well past the 15-minute delay of free history.
+const EveningHour = 17
+
+// DayClosed reports whether the trading day of a daily bar is over at now.
+func DayClosed(b Bar, now time.Time) bool {
+	t := now.In(Exchange)
+	d := ExchangeDate(b.Start)
+	return d < ExchangeDate(now) || d == ExchangeDate(now) && t.Hour() >= EveningHour
+}
+
 // SeriesReport describes the quality of one symbol's bars for one session.
 type SeriesReport struct {
 	Symbol       string      `json:"symbol"`

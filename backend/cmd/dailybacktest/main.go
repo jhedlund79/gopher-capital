@@ -58,7 +58,7 @@ func run(ctx context.Context, w io.Writer, envFile, dbPath string) error {
 		}
 		defer db.Close()
 		o.Intraday = func(ctx context.Context) (*daily.Intraday, error) {
-			return app.LongestIntraday(ctx, db.Backtests(), cfg.MarketSymbols, monthly)
+			return app.LongestIntraday(ctx, db.Backtests(), cfg.MarketSymbols, "", "", monthly)
 		}
 	}
 	s := daily.New(ctx, o)

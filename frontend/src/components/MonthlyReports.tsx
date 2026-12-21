@@ -48,7 +48,7 @@ export function MonthlyReports() {
       <CardHeader>
         <CardTitle>Monthly report</CardTitle>
         <CardDescription>
-          Goes to your phone on the 1st of each month, 10 AM New York time: the trading run, the long-term portfolio and the daily strategy, each next to SPY. Your company stock is never in it.
+          Made on the 1st of each month, 10 AM New York time, and sent to your phone if an ntfy topic is set in Settings: the trading run, the long-term portfolio and the daily strategy, each next to SPY. Your company stock is never in it.
         </CardDescription>
         <CardAction>
           <Button variant="outline" size="sm" onClick={() => void send()} disabled={busy || !tokenOf(token)}>
@@ -67,7 +67,7 @@ export function MonthlyReports() {
             <div key={r.month} className="space-y-1.5 border-t pt-4 first:border-0 first:pt-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="font-medium">{r.report.title}</h3>
-                <Badge variant="outline">{r.sent_at ? `Sent ${etShort(r.sent_at)}` : 'Not sent yet'}</Badge>
+                <Badge variant="outline">{r.sent_at ? `${r.phone ? 'Sent to your phone' : 'Only shown here'}, ${etShort(r.sent_at)}` : 'Not on your phone yet'}</Badge>
               </div>
               <p className="text-muted-foreground text-sm whitespace-pre-line">{r.report.text}</p>
             </div>

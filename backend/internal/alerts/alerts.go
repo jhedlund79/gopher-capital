@@ -127,6 +127,18 @@ func (n *Notifier) Send(ctx context.Context, kind, title, body string) Alert {
 	return a
 }
 
+// Push sends an alert to the phone alone: a retry for one that Send lists as
+// failed, without showing it on this computer again.
+func (n *Notifier) Push(ctx context.Context, kind, title, body string) error {
+	n.mu.Lock()
+	cfg := n.cfg
+	n.mu.Unlock()
+	if cfg.NtfyTopic == "" || cfg.NtfyServer == "" {
+		return nil // switched off since
+	}
+	return n.ntfy(ctx, cfg, Alert{Kind: kind, Title: clip(title, 120), Body: clip(body, 500), Priority: "default"})
+}
+
 // Since returns alerts with id > after (oldest first).
 func (n *Notifier) Since(after int64) []Alert {
 	n.mu.Lock()

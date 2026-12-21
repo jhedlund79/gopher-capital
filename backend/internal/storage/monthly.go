@@ -12,6 +12,7 @@ import (
 type MonthlyReport struct {
 	Month  string          `json:"month"`
 	SentAt string          `json:"sent_at,omitempty"` // empty until the alert went out
+	Phone  bool            `json:"phone"`             // it also reached the phone
 	Report json.RawMessage `json:"report"`
 }
 
@@ -26,9 +27,10 @@ func (s *InsightsStore) SaveMonthly(ctx context.Context, month string, body any,
 	return err
 }
 
-// MarkMonthlySent records that a month's alert went out.
-func (s *InsightsStore) MarkMonthlySent(ctx context.Context, month string, now time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE monthly_reports SET sent_at = ? WHERE month = ?`, ts(now), month)
+// MarkMonthlySent records that a month's alert went out, and whether it
+// reached the phone.
+func (s *InsightsStore) MarkMonthlySent(ctx context.Context, month string, phone bool, now time.Time) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE monthly_reports SET sent_at = ?, phone = ? WHERE month = ?`, ts(now), phone, month)
 	return err
 }
 
@@ -44,7 +46,7 @@ func (s *InsightsStore) MonthlySent(ctx context.Context, month string) (bool, er
 
 // MonthlyReports lists stored reports, newest month first.
 func (s *InsightsStore) MonthlyReports(ctx context.Context) ([]MonthlyReport, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT month, body, sent_at FROM monthly_reports ORDER BY month DESC LIMIT 120`)
+	rows, err := s.db.QueryContext(ctx, `SELECT month, body, sent_at, phone FROM monthly_reports ORDER BY month DESC LIMIT 120`)
 	if err != nil {
 		return nil, err
 	}
@@ -53,7 +55,7 @@ func (s *InsightsStore) MonthlyReports(ctx context.Context) ([]MonthlyReport, er
 	for rows.Next() {
 		var r MonthlyReport
 		var body string
-		if err := rows.Scan(&r.Month, &body, &r.SentAt); err != nil {
+		if err := rows.Scan(&r.Month, &body, &r.SentAt, &r.Phone); err != nil {
 			return nil, err
 		}
 		r.Report = json.RawMessage(body)

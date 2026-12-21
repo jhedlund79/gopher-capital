@@ -244,7 +244,7 @@ function PaperCard({ p, v, busy, onStart, onStop }: { p: DailyPaper | null; v: D
           <Wallet className="size-4" aria-hidden /> Paper run{name && <span className="text-muted-foreground font-normal">{name}</span>}
         </CardTitle>
         <CardDescription>
-          Follows one rule forward with virtual money: it decides early each morning and trades at the open. It keeps its own books, separate from the 30-day run, and places no orders.
+          Follows one rule forward with virtual money: it decides in the evening or early morning and trades at the next open. It keeps its own books, separate from the 30-day run, and places no orders.
         </CardDescription>
         {p && (
           <CardAction className="flex items-center gap-2">
@@ -277,7 +277,12 @@ function PaperCard({ p, v, busy, onStart, onStop }: { p: DailyPaper | null; v: D
               <Kpi label="Completed trades" value={p.trades.length} sub={`${p.trades.filter((t) => t.pnl_cents > 0).length} won`} />
               <Kpi label="Trading costs" value={usd(p.costs_cents)} sub={`${p.points.length} trading day${p.points.length === 1 ? '' : 's'}`} />
             </div>
-            {p.active && !p.last_date && <Empty>The first decision is made outside trading hours (before 8 AM or after 5 PM New York time).</Empty>}
+            {p.active && !p.last_date && <Empty>The first decision is made after 5 PM or before 8 AM New York time.</Empty>}
+            {p.missed > 0 && (
+              <p className="text-muted-foreground text-sm">
+                {p.missed} decision{p.missed === 1 ? '' : 's'} came too late for the open and {p.missed === 1 ? 'was' : 'were'} dropped because the app was not running overnight.
+              </p>
+            )}
             {p.pending && change && (
               <p className="text-sm" data-testid="daily-pending">
                 At the next open it will hold: <span className="font-mono">{p.pending.hold.length ? p.pending.hold.join(', ') : 'only cash'}</span>

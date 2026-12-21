@@ -218,9 +218,9 @@ function ImportCard({ symbol, token, onDone }: { symbol: string; token: string; 
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {plan.changes.map((c) => (
-                    <TableRow key={c.line} className={c.action === 'skip' || c.action === 'same' ? 'text-muted-foreground' : ''}>
-                      <TableCell className="tabular-nums">{c.line}</TableCell>
+                  {plan.changes.map((c, i) => (
+                    <TableRow key={i} className={c.action === 'skip' || c.action === 'same' ? 'text-muted-foreground' : ''}>
+                      <TableCell className="whitespace-nowrap tabular-nums">{c.sheet ? `${c.sheet}, ` : ''}{c.line}</TableCell>
                       <TableCell className="whitespace-normal">{ACTIONS[c.action]}{c.reason ? `: ${c.reason}` : ''}</TableCell>
                       <TableCell className="whitespace-nowrap">{longDay(c.vest?.date ?? c.sale?.date ?? '')}</TableCell>
                       <TableCell className="text-right tabular-nums">{c.vest ? shares(c.vest.shares) : c.sale ? shares(c.sale.shares) : ''}</TableCell>

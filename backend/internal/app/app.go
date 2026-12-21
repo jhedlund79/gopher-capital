@@ -79,13 +79,16 @@ type App struct {
 	autopilot  *autopilot.Autopilot // automatic strategy tuning with guardrails (autopilot.go)
 	aiProvider ai.Provider          // local Ollama runtime (nil if unavailable)
 	longterm   *longterm.Service    // long-term picks (research only, D-058)
-	daily      *daily.Service       // daily strategies on free data (research only, D-067)
-	rsu        *rsu.Service         // company stock tracker (D-069)
-	lab        *lab.Lab             // AI strategy lab (lab.go)
-	ops        *opsState            // heartbeat, phone kill switch, self-check (ops.go)
-	metrics    *api.Metrics         // API request/error/latency counts (ops.go)
-	corp       corpActions          // splits and halt watch (corpactions.go)
-	btSplits   splitCache           // splits for backtests (backtest.go)
+	// monthlyRetry is the month whose report still has to reach the phone.
+	// Used by monthlyLoop only.
+	monthlyRetry string
+	daily        *daily.Service // daily strategies on free data (research only, D-067)
+	rsu          *rsu.Service   // company stock tracker (D-069)
+	lab          *lab.Lab       // AI strategy lab (lab.go)
+	ops          *opsState      // heartbeat, phone kill switch, self-check (ops.go)
+	metrics      *api.Metrics   // API request/error/latency counts (ops.go)
+	corp         corpActions    // splits and halt watch (corpactions.go)
+	btSplits     splitCache     // splits for backtests (backtest.go)
 	// tradeStream wakes order processing on Alpaca trade_updates (paper only).
 	tradeStream *alpacapaper.TradeStream
 	orderKick   chan struct{}
