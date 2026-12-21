@@ -15,6 +15,7 @@
 **Waiting on Jason:** nothing for Phases 6–7. Both real checks passed on his iMac 2026-12-20 (Alpaca market data; Ollama `qwen3.8:27b`, AI_MODE=gate). Phase 8 (30-day run) will need him to keep the server running on his Mac.
 **Standing goals:** monochrome shadcn/ui UI (D-019). Real money exists only behind the D-057 lock; Jason alone switches it on and arms it.
 **Watch out for:**
+- Cards placed in half-width grid columns (Risk & controls) must use container queries (`@container`, `@2xl:`), not viewport breakpoints like `md:`; the risk tolerance card overlapped text before (fixed 2026-12-21).
 - UI must look professional (Jason). Check visuals with `SCREENS=/tmp/s pnpm e2e e2e/screens.spec.ts` and read the PNGs before pushing UI work.
 - Alpaca bars default to feed=sip; we always send an explicit feed (live: ALPACA_DATA_FEED, history: ALPACA_HISTORY_FEED). IEX gaps are warnings.
 - sqlc: `make sqlc` (~/go/bin/sqlc v1.31.1). Use `CAST(sqlc.arg(x) AS TEXT)` to avoid interface{} params. Generated code is committed.
