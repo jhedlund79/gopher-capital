@@ -1133,6 +1133,10 @@ components:
             autorestart: { type: boolean }
             known: { type: boolean }
         caffeinate: { type: boolean, description: Running under caffeinate (launchd agent) }
+        splits:
+          type: array
+          description: Recent and upcoming stock splits for traded symbols (entries blocked from ex-date for 5 days, D-052)
+          items: { type: object, properties: { symbol: { type: string }, ex_date: { type: string }, old_rate: { type: number }, new_rate: { type: number }, reverse: { type: boolean } } }
         api:
           type: object
           description: Request, 5xx and latency counts (last 512 requests for recent_errors and percentiles)

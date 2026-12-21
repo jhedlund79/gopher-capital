@@ -20,7 +20,8 @@ _Last updated: 2026-12-20_
 - Jason chose a paper soak before any live broker (D-050). Nice-to-haves started 2026-12-21 ("carry on"):
 - NH-1 done: offsite backups + restore drills (D-051). Tests.
 - NH-2 done: launchd log rotation (LOG_ROTATE_DIR set by the agent, gzip + truncate), API request/5xx/latency metrics in /ops and an `api` self-check, an `ollama` self-check. Tests.
-- Next: NH-3 halts + splits, NH-4 trade_updates streaming, NH-5 chaos tests, NH-6 tax export, NH-7 optional read token.
+- NH-3 done: stock-split entry gate + split alerts, possible-halt alert for stuck exits (D-052). Tests.
+- Next: NH-4 trade_updates streaming, NH-5 chaos tests, NH-6 tax export, NH-7 optional read token.
 
 **Full-product features (2026-12-20, branch `claude/project-thread-t7s4cn`, merged into u7m99b):** all 21 suggested features plus Jason's later asks are built and merged: performance, journal, reports, activity, settings, alerts, backups/CSV, mode badge, ⌘K, screener (D-034), risk presets + header switch (D-035), deeper backtesting/comparisons, regime filter + news/earnings (D-036), ORB second strategy (D-037), live updates + AI leaderboard (D-038), launchd/setup wizard/PWA (D-039), autopilot (D-040), AI strategy lab (D-041), paper broker + safeguards, off by default (D-042). Built with parallel worker agents in git worktrees, then merged and tested. Tests: Go `go test ./...` pass, Vitest 62/62, typecheck clean. Not yet verified on Jason's Mac: launchd agents, paper broker, screener against live Alpaca screener endpoints.
 

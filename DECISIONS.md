@@ -219,3 +219,7 @@ AI-designed strategies are declarative RuleSpec JSON over a fixed feature whitel
 - `BACKUP_OFFSITE_DIR` (empty = off; e.g. iCloud Drive or an external drive) receives a copy of every backup, written to a `.partial` name and renamed; newest `BACKUP_OFFSITE_KEEP` (30) kept. The database holds no keys.
 - Every backup is restore-drilled (opened read-only: integrity check, schema version equals the app's, session/order/fill counts). Result stored under settings key `backup.last_drill`; failures alert. `POST /api/v1/backups/drill`, `make backup-drill`, and a Settings button run it on demand.
 - The self-check adds a `backups` check: newest backup ≤ 4 days old, offsite configured, last drill OK.
+
+## D-052 Stock splits and trading halts — 2026-12-21
+- Splits come from Alpaca's corporate actions endpoint (GET only), refreshed once per exchange day for the universe and open positions. Stored bars are unadjusted (`adjustment=raw`), so an entry gate `stock_split` blocks a symbol from its ex-date for 5 calendar days; a split ahead on a held symbol alerts. Backtests still replay raw bars across splits (known limitation).
+- Halts: an exit that has worked for 3 minutes while the symbol's newest quote is 2+ minutes old (or missing) during market hours raises one "possible trading halt" alert per order and an audit event. The order keeps working; nothing else can trade a halted stock. Entries were already blocked by the stale-quote guard.

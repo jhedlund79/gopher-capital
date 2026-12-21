@@ -70,6 +70,7 @@ export interface OpsView {
   last_sleep?: { ended: string; duration_ns: number }
   power: { system_sleep_minutes: number; autorestart: boolean; known: boolean }
   caffeinate: boolean
+  splits?: { symbol: string; ex_date: string; old_rate: number; new_rate: number; reverse: boolean }[] | null
   /** API request, 5xx and latency counts since the server started. */
   api?: {
     since: string

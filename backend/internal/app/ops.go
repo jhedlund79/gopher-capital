@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/api"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/calibration"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"os"
 	"path/filepath"
 	"sync"
@@ -42,6 +43,8 @@ type OpsView struct {
 	Caffeinate bool                       `json:"caffeinate"`
 	// API is request, error and latency counts since the server started.
 	API *api.MetricsView `json:"api,omitempty"`
+	// Splits are recent and upcoming stock splits for traded symbols.
+	Splits []market.Split `json:"splits"`
 }
 
 func (a *App) buildOps() {
@@ -250,6 +253,8 @@ func (a *App) opsLoop(ctx context.Context) {
 			a.selfCheck(ctx)
 			lastFull = time.Now()
 		}
+		a.checkHalts(ctx, time.Now())
+		a.refreshSplits(ctx)
 		if time.Since(lastRotate) >= time.Hour {
 			lastRotate = time.Now()
 			a.rotateLogs()
@@ -264,6 +269,7 @@ func (a *App) OpsStatus(ctx context.Context) any {
 	o.mu.Lock()
 	v := OpsView{Healthy: h.OK, Problems: h.Problems, Checks: append([]heartbeat.Check{}, o.checks...),
 		Power: o.power, Caffeinate: o.caff}
+	v.Splits = a.UpcomingSplits()
 	if a.metrics != nil {
 		m := a.metrics.Snapshot()
 		v.API = &m

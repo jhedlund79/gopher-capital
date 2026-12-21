@@ -135,6 +135,10 @@ export function OpsCard() {
             <Row ok={ops.api.recent_errors === 0} title="API errors and latency"
               detail={`${ops.api.requests} requests since ${ago(ops.api.since)} · ${ops.api.server_errors} server errors · p50 ${ops.api.p50_ms.toFixed(0)} ms, p95 ${ops.api.p95_ms.toFixed(0)} ms`} />
           )}
+          {(ops.splits ?? []).length > 0 && (
+            <Row ok title="Stock splits"
+              detail={(ops.splits ?? []).map((s) => `${s.symbol} ${s.new_rate}-for-${s.old_rate}${s.reverse ? ' (reverse)' : ''} on ${s.ex_date}`).join(' · ') + '. New entries wait 5 days after a split.'} />
+          )}
           {checks.map((c) => (
             <Row key={c.name} ok={c.ok} critical={c.critical} title={checkLabels[c.name] ?? c.name} detail={c.detail} />
           ))}

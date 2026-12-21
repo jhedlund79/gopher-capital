@@ -170,6 +170,9 @@ func (m *marketContext) entryGates(ctx context.Context, symbol string, now time.
 	if g := m.Regime(ctx).Gate(); g != nil {
 		out = append(out, *g)
 	}
+	if g := m.a.splitGate(symbol, now); g != nil {
+		out = append(out, *g)
+	}
 	return append(out, m.news.Gates(ctx, symbol, now)...)
 }
 

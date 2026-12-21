@@ -76,6 +76,7 @@ type App struct {
 	lab        *lab.Lab             // AI strategy lab (lab.go)
 	ops        *opsState            // heartbeat, phone kill switch, self-check (ops.go)
 	metrics    *api.Metrics         // API request/error/latency counts (ops.go)
+	corp       corpActions          // splits and halt watch (corpactions.go)
 	calCache   calibrationCache     // fill calibration report (calibration.go)
 }
 
