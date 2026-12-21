@@ -159,9 +159,6 @@ func (p *Portfolio) historyFrom() time.Time {
 // as no longer priced.
 const staleDays = 5
 
-// retryAfter is the pause after a failed or incomplete update.
-const retryAfter = 10 * time.Minute
-
 // lastClose is the newest close among the n days ending at day i, or NaN.
 func lastClose(c []float64, i, n int) float64 {
 	for j := min(i, len(c)-1); j >= max(0, i-n+1); j-- {
@@ -172,13 +169,14 @@ func lastClose(c []float64, i, n int) float64 {
 	return math.NaN()
 }
 
-// missingClose names a stock that traded in the last days but has no close
-// for the newest one, or "".
+// missingClose names a stock that has a close for the day before the newest
+// one but not for the newest, or "". Without either it is halted or gone, and
+// waiting would not help.
 func missingClose(panel *Panel, symbols []string) string {
 	i := len(panel.Dates) - 1
 	for _, s := range symbols {
 		c := panel.Closes[s]
-		if math.IsNaN(lastClose(c, i, 1)) && !math.IsNaN(lastClose(c, i, staleDays)) {
+		if math.IsNaN(lastClose(c, i, 1)) && !math.IsNaN(lastClose(c, i-1, 1)) {
 			return s
 		}
 	}
@@ -352,7 +350,7 @@ func (s *Service) StartPortfolio(ctx context.Context, capital money.Cents, repla
 	if err := s.save(ctx, keyPortfolio, p); err != nil {
 		return err
 	}
-	s.portfolio, s.checked, s.retryAt = p, "", time.Time{}
+	s.portfolio, s.checked = p, ""
 	return nil
 }
 
@@ -389,21 +387,18 @@ func quiet(now time.Time) bool {
 
 // Tick brings the portfolio up to date in the background: at most one
 // successful check per New York date, outside trading hours. Failures are
-// retried after retryAfter.
+// retried on the next call.
 func (s *Service) Tick() {
 	now := s.now()
 	today := market.ExchangeDate(now)
 	s.mu.Lock()
-	due := s.data != nil && s.portfolio != nil && s.portfolio.Active && s.checked != today && !now.Before(s.retryAt) && quiet(now) && !s.status.Running
+	due := s.data != nil && s.portfolio != nil && s.portfolio.Active && s.checked != today && quiet(now) && !s.status.Running
 	s.mu.Unlock()
 	if !due {
 		return
 	}
 	_ = s.start("portfolio", func(ctx context.Context, cfg Config) error {
 		if err := s.updatePortfolio(ctx, cfg); err != nil {
-			s.mu.Lock()
-			s.retryAt = now.Add(retryAfter)
-			s.mu.Unlock()
 			return fmt.Errorf("paper portfolio: %w", err)
 		}
 		s.mu.Lock()
@@ -430,8 +425,8 @@ func (s *Service) updatePortfolio(ctx context.Context, cfg Config) error {
 		return err
 	}
 	// A day is valued and traded once, so the newest one waits until every
-	// stock that still trades has its close (or, when one is halted, until
-	// the next day has begun).
+	// stock that still trades has its close (when one is halted, until the
+	// next day has closed).
 	late := missingClose(panel, p.symbolsNeeded())
 	if late != "" {
 		panel.Dates = panel.Dates[:len(panel.Dates)-1]
@@ -444,6 +439,11 @@ func (s *Service) updatePortfolio(ctx context.Context, cfg Config) error {
 	}
 	if late != "" {
 		return fmt.Errorf("the newest closing price of %s is not in yet; trying again later", late)
+	}
+	// The days come from the benchmark, so its own missing close shows only
+	// against the calendar.
+	if d := s.lastTradingDay(ctx); d > market.ExchangeDate(panel.Dates[len(panel.Dates)-1]) {
+		return fmt.Errorf("the %s closing price of %s is not in yet; trying again later", d, p.Benchmark)
 	}
 	if !p.needsRanking(market.ExchangeDate(panel.Dates[len(panel.Dates)-1])) {
 		return nil
@@ -468,6 +468,26 @@ func (s *Service) updatePortfolio(ctx context.Context, cfg Config) error {
 	}
 	p.Pending = pd
 	return s.commit(ctx, p)
+}
+
+// lastTradingDay is the newest trading day before today (its daily prices are
+// final then), or "" when the calendar does not say.
+func (s *Service) lastTradingDay(ctx context.Context) string {
+	if s.calendar == nil {
+		return ""
+	}
+	cal, err := s.calendar(ctx)
+	if err != nil {
+		s.log.Warn("trading calendar", "err", err)
+		return ""
+	}
+	today, last := market.ExchangeDate(s.now()), ""
+	for _, x := range cal.Sessions() {
+		if d := market.ExchangeDate(x.Open); d < today {
+			last = d
+		}
+	}
+	return last
 }
 
 func (s *Service) commit(ctx context.Context, p *Portfolio) error {

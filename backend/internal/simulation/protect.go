@@ -96,7 +96,10 @@ func (e *Engine) raiseStop(ctx context.Context, p broker.Position, pv PositionVi
 	if first <= 0 || r <= 0 {
 		return "", nil
 	}
-	best, since := pv.Mark, p.OpenedAt
+	best, since := 0.0, p.OpenedAt
+	if pv.MarkSource == "quote" { // a fallback mark is a bar's close, maybe from before the entry
+		best = pv.Mark
+	}
 	if e.risingSince.After(since) {
 		since = e.risingSince
 	}

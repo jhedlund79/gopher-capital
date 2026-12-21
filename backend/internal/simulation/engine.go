@@ -566,6 +566,17 @@ func (e *Engine) enter(ctx context.Context, sig strategy.Signal, aiAllowed bool,
 	if err != nil {
 		return SignalOutcome{Status: "error", Reason: err.Error()}
 	}
+	if len(openBuys) > 0 && st.MarketOpen && e.b.Name() != "simulator" {
+		// Book what the broker has filled meanwhile, so the guard does not
+		// count a buy as open that the account already shows. On an error it
+		// does count it, which can only refuse the entry.
+		if err := e.b.Process(ctx); err != nil {
+			e.log.Error("process orders", "err", err)
+		}
+		if st, openBuys, err = e.riskState(ctx, sig.Symbol); err != nil {
+			return SignalOutcome{Status: "error", Reason: err.Error()}
+		}
+	}
 	q, usable, issue := e.pricer.Quote(ctx, sig.Symbol)
 	req := risk.EntryRequest{Symbol: sig.Symbol, SignalTime: sig.GeneratedAt, Stop: sig.Stop, Ask: q.Ask,
 		QuoteUsable: usable, QuoteIssue: issue, AIAllowed: aiAllowed, AIReason: aiReason}

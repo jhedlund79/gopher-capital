@@ -98,6 +98,8 @@ type Service struct {
 	now    func() time.Time
 	log    *slog.Logger
 
+	calendar func(ctx context.Context) (*market.Calendar, error)
+
 	mu       sync.Mutex
 	cfg      Config
 	status   Status
@@ -105,8 +107,7 @@ type Service struct {
 	backtest *BacktestResult
 	// portfolio is replaced, never changed in place, so View can share it.
 	portfolio *Portfolio
-	checked   string    // New York date of the last successful portfolio update
-	retryAt   time.Time // no portfolio update before this, after a failed one
+	checked   string // New York date of the last successful portfolio update
 }
 
 // Options builds a Service. news and scorer may be nil.
@@ -118,6 +119,8 @@ type Options struct {
 	Store  Store
 	Now    func() time.Time
 	Logger *slog.Logger
+	// Calendar tells the paper portfolio which days traded (optional).
+	Calendar func(ctx context.Context) (*market.Calendar, error)
 }
 
 const (
@@ -138,7 +141,7 @@ func New(ctx context.Context, o Options) *Service {
 	if o.Base == nil {
 		o.Base = context.Background()
 	}
-	s := &Service{base: o.Base, data: o.Data, news: o.News, scorer: o.Scorer, store: o.Store, now: o.Now, log: o.Logger, cfg: Defaults()}
+	s := &Service{base: o.Base, data: o.Data, news: o.News, scorer: o.Scorer, store: o.Store, now: o.Now, log: o.Logger, calendar: o.Calendar, cfg: Defaults()}
 	if s.store != nil {
 		load := func(key string, v any) {
 			b, ok, err := s.store.LoadLongterm(ctx, key)

@@ -309,6 +309,27 @@ func TestRisingStopIgnoresPricesFromBeforeItWasSwitchedOn(t *testing.T) {
 	}
 }
 
+// A stale quote falls back to the last bar's close, which can be from before
+// the entry: it is no peak of this trade.
+func TestRisingStopIgnoresAStaleFallbackPrice(t *testing.T) {
+	ev := newEnv(t, "", risingStop)
+	mustStart(t, ev)
+	start := ev.m.Now().Truncate(5 * time.Minute)
+	ev.m.bars["AAPL"] = append(ev.m.bars["AAPL"], market.Bar{Symbol: "AAPL", Timeframe: "5Min", Start: start, Open: 102, High: 102.6, Low: 102, Close: 102.5, Volume: 100})
+	ev.m.set(start.Add(6 * time.Minute))
+	ev.m.quote("AAPL", 99.99, 100.00)
+	if out := ev.e.HandleSignal(context.Background(), signal("u1", "AAPL", strategy.ActionEnterLong, ev.m.Now(), 99.00, 110.00), true, "ok"); out.Status != "order_submitted" {
+		t.Fatalf("%+v", out)
+	}
+	ev.m.set(start.Add(9 * time.Minute)) // the quote is stale now
+	if err := ev.e.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := ev.position(t); !ok || p.Stop != 9900 {
+		t.Fatalf("held %v stop %s", ok, p.Stop)
+	}
+}
+
 // A restart is not switching the rule on: earlier peaks still count.
 func TestRisingStopRestoredLimitsKeepEarlierPrices(t *testing.T) {
 	ev := enterAAPL(t, nil)

@@ -117,3 +117,34 @@ func TestPendingBuysCountTowardsLimits(t *testing.T) {
 		t.Errorf("two pending buys fill both slots: %+v", out)
 	}
 }
+
+// fillingBroker is a remote broker whose pending buys fill when polled.
+type fillingBroker struct{ *pendingBroker }
+
+func (b fillingBroker) Name() string { return "alpaca" }
+func (b fillingBroker) Process(ctx context.Context) error {
+	b.pending = nil
+	return b.pendingBroker.Broker.Process(ctx)
+}
+
+// Buys the broker has filled meanwhile are booked before the guard runs.
+func TestEntryBooksBrokerFillsFirst(t *testing.T) {
+	ctx := context.Background()
+	pb := &pendingBroker{}
+	ev := newEnv(t, "", func(c *simulation.Config) {
+		c.NewBroker = func(store sim.Store, prices sim.PriceSource, sc sim.Config) (simulation.ExecBroker, error) {
+			b, err := sim.New(store, prices, sc)
+			pb.Broker = b
+			return fillingBroker{pb}, err
+		}
+	})
+	mustStart(t, ev)
+	open := -1
+	ev.e.SetGuard(func(_ context.Context, r simulation.GuardRequest) []risk.Check { open = len(r.OpenBuys); return nil })
+	pb.pending = []broker.Order{{ID: "m", Symbol: "MSFT", Side: broker.Buy, Type: broker.Limit, Qty: money.WholeShares(1), LimitPrice: 10000,
+		Status: broker.StatusAccepted, Intent: broker.IntentEntry, CreatedAt: ev.m.Now()}}
+	ev.m.quote("AAPL", 99.98, 100.00)
+	if out := ev.e.HandleSignal(ctx, signal("u1", "AAPL", strategy.ActionEnterLong, ev.m.Now(), 99, 103), true, "ok"); out.Status != "order_submitted" || open != 0 {
+		t.Fatalf("open buys seen by the guard: %d, %+v", open, out)
+	}
+}

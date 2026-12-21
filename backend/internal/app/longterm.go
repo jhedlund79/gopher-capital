@@ -13,7 +13,7 @@ import (
 func (a *App) buildLongterm(ctx context.Context) {
 	o := longterm.Options{Base: a.btCtx, Store: a.db.Longterm(), Logger: a.log.With("component", "longterm")}
 	if a.cfg.AlpacaConfigured() {
-		o.Data = a.market
+		o.Data, o.Calendar = a.market, a.market.Calendar
 		if np, ok := a.market.News(); ok {
 			o.News = np
 		}

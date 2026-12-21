@@ -3,8 +3,10 @@ package longterm
 import (
 	"context"
 	"errors"
+	"maps"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -140,12 +142,6 @@ func TestPortfolioFollowsMonthlyRankingForward(t *testing.T) {
 		t.Fatal("failure should be reported without changing the portfolio")
 	}
 	d.fail = false
-	calls = d.calls
-	tickAndWait(t, s)
-	if d.calls != calls {
-		t.Fatal("retried without a pause")
-	}
-	now = now.Add(retryAfter)
 	tickAndWait(t, s)
 	if s.View().Status.LastError != "" {
 		t.Fatal(s.View().Status.LastError)
@@ -239,7 +235,8 @@ func TestPortfolioWaitsForLateCloses(t *testing.T) {
 	d := &clockData{bars: map[string][]market.Bar{"SPY": synth("SPY", t0, 420, 0, 0), "UP": synth("UP", t0, 420, 0.002, 0), "MID": synth("MID", t0, 420, 0.001, 0)}}
 	now := d.bars["SPY"][400].Start.Add(25 * time.Hour)
 	d.now = &now
-	s := New(ctx, Options{Data: d, Store: memStore{}, Now: func() time.Time { return now }})
+	st := memStore{}
+	s := New(ctx, Options{Data: d, Store: st, Now: func() time.Time { return now }})
 	cfg := Defaults()
 	cfg.Universe, cfg.Holdings, cfg.TopN = []string{"UP", "MID"}, nil, 1
 	if err := s.SetConfig(ctx, cfg); err != nil {
@@ -261,18 +258,32 @@ func TestPortfolioWaitsForLateCloses(t *testing.T) {
 		t.Fatalf("traded without the close: %+v %q", v.Portfolio, v.Status.LastError)
 	}
 	d.bars["UP"] = full
-	now = now.Add(retryAfter)
 	tickAndWait(t, s)
 	if v := s.View(); len(v.Portfolio.Trades) != 1 || v.Portfolio.Trades[0].TradeDate != day || v.Status.LastError != "" {
 		t.Fatalf("not traded once the close came: %+v %q", v.Portfolio, v.Status.LastError)
 	}
-	// Halted: that day is held back only until the next one has a close.
-	halted := slices.Clone(full[:402])
-	d.bars["UP"] = halted
-	now = d.bars["SPY"][403].Start.Add(25 * time.Hour)
+	// Halted: the first day without a close waits for the next one only.
+	d.bars["UP"] = slices.Clone(full[:402])
+	for k, want := range map[int]int{402: 401, 403: 403} {
+		now = d.bars["SPY"][k].Start.Add(25 * time.Hour)
+		s2 := New(ctx, Options{Data: d, Store: maps.Clone(st), Now: func() time.Time { return now }})
+		tickAndWait(t, s2)
+		if got, want := s2.View().Portfolio.LastDate, market.ExchangeDate(d.bars["SPY"][want].Start); got != want {
+			t.Errorf("halted, day %d: valued to %s, want %s", k, got, want)
+		}
+	}
+	// The benchmark's own close is late: only the calendar shows it.
+	d.bars["UP"], d.bars["SPY"] = full, d.bars["SPY"][:402]
+	now = full[402].Start.Add(25 * time.Hour)
+	var sess []market.Session
+	for _, b := range full[395:410] {
+		sess = append(sess, market.Session{Date: market.ExchangeDate(b.Start), Open: b.Start.Add(9 * time.Hour), Close: b.Start.Add(15 * time.Hour)})
+	}
+	s = New(ctx, Options{Data: d, Store: st, Now: func() time.Time { return now },
+		Calendar: func(context.Context) (*market.Calendar, error) { return market.NewCalendar(sess, "", ""), nil }})
 	tickAndWait(t, s)
-	if got, want := s.View().Portfolio.LastDate, market.ExchangeDate(d.bars["SPY"][402].Start); got != want {
-		t.Fatalf("halted: valued to %s, want %s", got, want)
+	if e := s.View().Status.LastError; !strings.Contains(e, "SPY") {
+		t.Errorf("late benchmark close not reported: %q", e)
 	}
 }
 
