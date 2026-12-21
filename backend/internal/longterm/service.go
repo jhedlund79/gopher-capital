@@ -105,7 +105,8 @@ type Service struct {
 	backtest *BacktestResult
 	// portfolio is replaced, never changed in place, so View can share it.
 	portfolio *Portfolio
-	checked   string // New York date of the last successful portfolio update
+	checked   string    // New York date of the last successful portfolio update
+	retryAt   time.Time // no portfolio update before this, after a failed one
 }
 
 // Options builds a Service. news and scorer may be nil.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -139,6 +140,12 @@ func TestPortfolioFollowsMonthlyRankingForward(t *testing.T) {
 		t.Fatal("failure should be reported without changing the portfolio")
 	}
 	d.fail = false
+	calls = d.calls
+	tickAndWait(t, s)
+	if d.calls != calls {
+		t.Fatal("retried without a pause")
+	}
+	now = now.Add(retryAfter)
 	tickAndWait(t, s)
 	if s.View().Status.LastError != "" {
 		t.Fatal(s.View().Status.LastError)
@@ -223,6 +230,49 @@ func TestRankingWaitsForTheLatestCloses(t *testing.T) {
 		if err := latestDayComplete(panel(c.latest), syms, 29); (err == nil) != c.ok {
 			t.Errorf("%v: %v", c.latest, err)
 		}
+	}
+}
+
+// A day is only valued and traded once every holding has its close.
+func TestPortfolioWaitsForLateCloses(t *testing.T) {
+	ctx := context.Background()
+	d := &clockData{bars: map[string][]market.Bar{"SPY": synth("SPY", t0, 420, 0, 0), "UP": synth("UP", t0, 420, 0.002, 0), "MID": synth("MID", t0, 420, 0.001, 0)}}
+	now := d.bars["SPY"][400].Start.Add(25 * time.Hour)
+	d.now = &now
+	s := New(ctx, Options{Data: d, Store: memStore{}, Now: func() time.Time { return now }})
+	cfg := Defaults()
+	cfg.Universe, cfg.Holdings, cfg.TopN = []string{"UP", "MID"}, nil, 1
+	if err := s.SetConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StartPortfolio(ctx, 100000, false); err != nil {
+		t.Fatal(err)
+	}
+	tickAndWait(t, s)
+	if s.View().Portfolio.Pending == nil {
+		t.Fatal(s.View().Status.LastError)
+	}
+	full := d.bars["UP"]
+	d.bars["UP"] = full[:401] // the next close is late
+	now = d.bars["SPY"][401].Start.Add(25 * time.Hour)
+	day := market.ExchangeDate(d.bars["SPY"][401].Start)
+	tickAndWait(t, s)
+	if v := s.View(); len(v.Portfolio.Trades) != 0 || v.Portfolio.LastDate >= day || v.Status.LastError == "" {
+		t.Fatalf("traded without the close: %+v %q", v.Portfolio, v.Status.LastError)
+	}
+	d.bars["UP"] = full
+	now = now.Add(retryAfter)
+	tickAndWait(t, s)
+	if v := s.View(); len(v.Portfolio.Trades) != 1 || v.Portfolio.Trades[0].TradeDate != day || v.Status.LastError != "" {
+		t.Fatalf("not traded once the close came: %+v %q", v.Portfolio, v.Status.LastError)
+	}
+	// Halted: that day is held back only until the next one has a close.
+	halted := slices.Clone(full[:402])
+	d.bars["UP"] = halted
+	now = d.bars["SPY"][403].Start.Add(25 * time.Hour)
+	tickAndWait(t, s)
+	if got, want := s.View().Portfolio.LastDate, market.ExchangeDate(d.bars["SPY"][402].Start); got != want {
+		t.Fatalf("halted: valued to %s, want %s", got, want)
 	}
 }
 

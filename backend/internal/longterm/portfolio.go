@@ -159,6 +159,9 @@ func (p *Portfolio) historyFrom() time.Time {
 // as no longer priced.
 const staleDays = 5
 
+// retryAfter is the pause after a failed or incomplete update.
+const retryAfter = 10 * time.Minute
+
 // lastClose is the newest close among the n days ending at day i, or NaN.
 func lastClose(c []float64, i, n int) float64 {
 	for j := min(i, len(c)-1); j >= max(0, i-n+1); j-- {
@@ -167,6 +170,19 @@ func lastClose(c []float64, i, n int) float64 {
 		}
 	}
 	return math.NaN()
+}
+
+// missingClose names a stock that traded in the last days but has no close
+// for the newest one, or "".
+func missingClose(panel *Panel, symbols []string) string {
+	i := len(panel.Dates) - 1
+	for _, s := range symbols {
+		c := panel.Closes[s]
+		if math.IsNaN(lastClose(c, i, 1)) && !math.IsNaN(lastClose(c, i, staleDays)) {
+			return s
+		}
+	}
+	return ""
 }
 
 // advance processes every day of the panel after LastDate in order: it
@@ -336,7 +352,7 @@ func (s *Service) StartPortfolio(ctx context.Context, capital money.Cents, repla
 	if err := s.save(ctx, keyPortfolio, p); err != nil {
 		return err
 	}
-	s.portfolio, s.checked = p, ""
+	s.portfolio, s.checked, s.retryAt = p, "", time.Time{}
 	return nil
 }
 
@@ -373,18 +389,21 @@ func quiet(now time.Time) bool {
 
 // Tick brings the portfolio up to date in the background: at most one
 // successful check per New York date, outside trading hours. Failures are
-// retried on the next call.
+// retried after retryAfter.
 func (s *Service) Tick() {
 	now := s.now()
 	today := market.ExchangeDate(now)
 	s.mu.Lock()
-	due := s.data != nil && s.portfolio != nil && s.portfolio.Active && s.checked != today && quiet(now) && !s.status.Running
+	due := s.data != nil && s.portfolio != nil && s.portfolio.Active && s.checked != today && !now.Before(s.retryAt) && quiet(now) && !s.status.Running
 	s.mu.Unlock()
 	if !due {
 		return
 	}
 	_ = s.start("portfolio", func(ctx context.Context, cfg Config) error {
 		if err := s.updatePortfolio(ctx, cfg); err != nil {
+			s.mu.Lock()
+			s.retryAt = now.Add(retryAfter)
+			s.mu.Unlock()
 			return fmt.Errorf("paper portfolio: %w", err)
 		}
 		s.mu.Lock()
@@ -410,11 +429,21 @@ func (s *Service) updatePortfolio(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
+	// A day is valued and traded once, so the newest one waits until every
+	// stock that still trades has its close (or, when one is halted, until
+	// the next day has begun).
+	late := missingClose(panel, p.symbolsNeeded())
+	if late != "" {
+		panel.Dates = panel.Dates[:len(panel.Dates)-1]
+	}
 	if err := p.advance(panel); err != nil {
 		return err
 	}
 	if err := s.commit(ctx, p); err != nil {
 		return err
+	}
+	if late != "" {
+		return fmt.Errorf("the newest closing price of %s is not in yet; trying again later", late)
 	}
 	if !p.needsRanking(market.ExchangeDate(panel.Dates[len(panel.Dates)-1])) {
 		return nil
