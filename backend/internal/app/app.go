@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/longterm"
 	"log/slog"
 	"net"
 	"net/http"
@@ -75,6 +76,7 @@ type App struct {
 	guards     *safeguards.Manager  // kill switch, reconciliation, pre-trade checks (safeguards.go)
 	autopilot  *autopilot.Autopilot // automatic strategy tuning with guardrails (autopilot.go)
 	aiProvider ai.Provider          // local Ollama runtime (nil if unavailable)
+	longterm   *longterm.Service    // long-term picks (research only, D-058)
 	lab        *lab.Lab             // AI strategy lab (lab.go)
 	ops        *opsState            // heartbeat, phone kill switch, self-check (ops.go)
 	metrics    *api.Metrics         // API request/error/latency counts (ops.go)
@@ -134,6 +136,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.buildOps()
 	a.metrics = api.NewMetrics(time.Now())
 	a.buildBacktest()
+	a.buildLongterm(ctx)
 	if err := a.buildLab(ctx); err != nil {
 		db.Close()
 		return nil, err
@@ -206,6 +209,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Safeguards:    &api.SafeguardsOptions{Manager: a.guards},
 		Autopilot:     &api.AutopilotOptions{Service: a.autopilot, Base: a.btCtx},
 		Lab:           &api.LabOptions{Lab: a.lab},
+		Longterm:      a.longterm,
 		Ops:           a.OpsStatus,
 		Calibration:   a.CalibrationStatus,
 		Stops:         a.StopsStatus,

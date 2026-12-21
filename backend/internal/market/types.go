@@ -126,6 +126,10 @@ type BarsRequest struct {
 	Start     time.Time
 	End       time.Time
 	Feed      Feed
+	// Adjustment is the corporate-action adjustment: "" or "raw" (stored
+	// bars and the simulation), "all" (splits and dividends; long-term
+	// research only, never stored).
+	Adjustment string
 }
 
 // Provider is a read-only market-data source. Implementations must never
