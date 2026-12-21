@@ -21,11 +21,11 @@ Never leave the only copy of important work in conversation context. When usage 
 
 ## Product in one paragraph
 
-MicroTrader AI is a local-first, autonomous **simulated** stock-trading research system: $1,000 virtual capital, 30 calendar days, Alpaca market data, local AI via Ollama as an advisor only, a native Go simulated broker, SQLite for all state, and a React dashboard. No real-money trading. Full requirements: `PROJECT.md`.
+MicroTrader AI is a local-first, autonomous **simulated** stock-trading research system: $1,000 virtual capital, 30 calendar days, Alpaca market data, local AI via Ollama as an advisor only, a native Go simulated broker, SQLite for all state, and a React dashboard. Real money only through the locked live broker that Jason arms himself (D-057). Full requirements: `PROJECT.md`.
 
 ## Hard rules (never violate)
 
-- **No live trading.** `LIVE_TRADING_ENABLED` defaults to false and nothing (config migration, model output, restart) may turn it on. No live order code in Phases 1–9. Jason's long-term goal is autonomous real-money trading (DECISIONS.md D-018), but that is a separate future phase built only on his explicit authorization.
+- **No live trading without Jason.** `LIVE_TRADING_ENABLED` defaults to false and nothing (config migration, model output, restart, autopilot) may turn it on. The locked live broker exists (DECISIONS.md D-057): it needs `TRADING_MODE=live` + `LIVE_TRADING_ENABLED=true`, Keychain live keys, arming by Jason (`make arm-live` + typed phrase), a capital cap, and is dry-run by default. Never enable, arm, raise the cap or turn off dry run on Jason's behalf.
 - **Alpaca market-data client is read-only** (GET only, paper host for calendar/assets). Order placement belongs behind the future `Broker` interface and risk engine, never in `internal/market`.
 - **AI is advisory only.** AI cannot submit orders, change risk limits, change balances, see credentials, or override deterministic strategy/risk decisions. Validate every model response; invalid or missing output fails safe (no trade).
 - **No cloud AI.** No paid or hosted LLM dependencies.
