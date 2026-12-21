@@ -66,7 +66,10 @@ type Config struct {
 	PaperBrokerEnabled bool
 	// PaperBrokerStops keeps a protective stop order resting at the
 	// broker for every open position (D-044). Default on.
-	PaperBrokerStops          bool
+	PaperBrokerStops bool
+	// PaperTradeStream listens to Alpaca's trade_updates stream so fills
+	// are booked within a second instead of at the next minute (D-053).
+	PaperTradeStream          bool
 	SimulationStartingCapital int
 	SimulationDurationDays    int
 	LiveTradingEnabled        bool
@@ -276,6 +279,7 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		LiveTradingEnabled:        atob("LIVE_TRADING_ENABLED", "false"),
 		PaperBrokerEnabled:        atob("PAPER_BROKER_ENABLED", "false"),
 		PaperBrokerStops:          atob("BROKER_PROTECTIVE_STOPS", "true"),
+		PaperTradeStream:          atob("BROKER_TRADE_STREAM", "true"),
 		RiskMaxOpenPositions:      atoi("RISK_MAX_OPEN_POSITIONS", "2"),
 		RiskMaxExposure:           atof("RISK_MAX_EXPOSURE", "500"),
 		RiskMaxPositionValue:      atof("RISK_MAX_POSITION_VALUE", "250"),

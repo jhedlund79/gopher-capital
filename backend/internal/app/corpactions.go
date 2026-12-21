@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/alpacapaper"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
 )
@@ -181,4 +182,49 @@ func haltSuspect(o broker.Order, now, quoteAt time.Time) bool {
 		return false
 	}
 	return quoteAt.IsZero() || now.Sub(quoteAt) >= haltQuoteStale
+}
+
+// onTradeUpdate is called by the trade stream for every order event. It
+// only schedules a REST refresh of open orders (never books from the
+// event itself), so duplicates and gaps are harmless.
+func (a *App) onTradeUpdate(u alpacapaper.TradeUpdate) {
+	switch u.Event {
+	case "new", "accepted", "pending_new", "pending_cancel", "pending_replace", "calculated":
+		return // nothing to book
+	}
+	select {
+	case a.kickCh() <- struct{}{}:
+	default: // a refresh is already queued
+	}
+}
+
+func (a *App) kickCh() chan struct{} {
+	a.corp.mu.Lock()
+	defer a.corp.mu.Unlock()
+	if a.orderKick == nil {
+		a.orderKick = make(chan struct{}, 1)
+	}
+	return a.orderKick
+}
+
+// orderLoop books order progress shortly after a stream event, batching
+// bursts (a partial fill is often followed by the fill).
+func (a *App) orderLoop(ctx context.Context) {
+	ch := a.kickCh()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ch:
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(250 * time.Millisecond):
+		}
+		if err := a.engine.ProcessOrders(ctx); err != nil {
+			a.log.Warn("process orders after trade update", "err", err)
+		}
+		a.kickLive()
+	}
 }

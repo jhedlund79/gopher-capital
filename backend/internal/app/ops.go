@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/api"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/alpacapaper"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/calibration"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"os"
@@ -43,6 +44,8 @@ type OpsView struct {
 	Caffeinate bool                       `json:"caffeinate"`
 	// API is request, error and latency counts since the server started.
 	API *api.MetricsView `json:"api,omitempty"`
+	// TradeStream is the Alpaca trade_updates connection (paper only).
+	TradeStream *alpacapaper.StreamStatus `json:"trade_stream,omitempty"`
 	// Splits are recent and upcoming stock splits for traded symbols.
 	Splits []market.Split `json:"splits"`
 }
@@ -182,6 +185,18 @@ func (a *App) selfCheck(ctx context.Context) {
 	}
 
 	checks = append(checks, a.backupCheck(ctx, time.Now().UTC()))
+	if a.tradeStream != nil {
+		st := a.tradeStream.Status()
+		c := heartbeat.Check{Name: "trade_stream", OK: st.Connected,
+			Detail: fmt.Sprintf("Alpaca trade updates: %d events, %d reconnects", st.Events, st.Reconnects)}
+		if !st.Connected {
+			c.Detail = "not connected (fills are still found by the once-a-minute check)"
+			if st.Error != "" {
+				c.Detail += ": " + st.Error
+			}
+		}
+		checks = append(checks, c)
+	}
 	if c, ok := a.apiCheck(); ok {
 		checks = append(checks, c)
 	}
@@ -270,6 +285,10 @@ func (a *App) OpsStatus(ctx context.Context) any {
 	v := OpsView{Healthy: h.OK, Problems: h.Problems, Checks: append([]heartbeat.Check{}, o.checks...),
 		Power: o.power, Caffeinate: o.caff}
 	v.Splits = a.UpcomingSplits()
+	if a.tradeStream != nil {
+		st := a.tradeStream.Status()
+		v.TradeStream = &st
+	}
 	if a.metrics != nil {
 		m := a.metrics.Snapshot()
 		v.API = &m

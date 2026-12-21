@@ -28,6 +28,14 @@ func (a *App) paperBrokerFactory() (simulation.BrokerFactory, error) {
 		return nil, err
 	}
 	a.paper = c
+	if a.cfg.PaperTradeStream {
+		ts, err := alpacapaper.NewTradeStream(alpacapaper.StreamConfig{KeyID: a.cfg.AlpacaAPIKey, SecretKey: a.cfg.AlpacaSecretKey,
+			Logger: a.log.With("component", "trade_stream")}, a.onTradeUpdate)
+		if err != nil {
+			return nil, err
+		}
+		a.tradeStream = ts
+	}
 	a.log.Warn("PAPER BROKER ACTIVE: orders are routed to the Alpaca paper account (virtual money)", "host", alpacapaper.PaperHost)
 	return func(store sim.Store, prices sim.PriceSource, ec sim.Config) (simulation.ExecBroker, error) {
 		cfg := alpacapaper.Config{Execution: ec}

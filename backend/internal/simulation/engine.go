@@ -749,6 +749,25 @@ func (e *Engine) cancelOpen(ctx context.Context, reason string, match func(broke
 }
 
 // Tick runs one management cycle. Call it after every market data sync.
+// ProcessOrders books order progress from the broker now (called when
+// the broker's stream reports an update). It does nothing outside market
+// hours or without a session; Tick does the rest of the work.
+func (e *Engine) ProcessOrders(ctx context.Context) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.session == nil {
+		return nil
+	}
+	cal, err := e.m.CachedCalendar(ctx)
+	if err != nil {
+		return err
+	}
+	if !cal.IsOpen(e.m.Now()) {
+		return nil
+	}
+	return e.b.Process(ctx)
+}
+
 func (e *Engine) Tick(ctx context.Context) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()

@@ -77,7 +77,10 @@ type App struct {
 	ops        *opsState            // heartbeat, phone kill switch, self-check (ops.go)
 	metrics    *api.Metrics         // API request/error/latency counts (ops.go)
 	corp       corpActions          // splits and halt watch (corpactions.go)
-	calCache   calibrationCache     // fill calibration report (calibration.go)
+	// tradeStream wakes order processing on Alpaca trade_updates (paper only).
+	tradeStream *alpacapaper.TradeStream
+	orderKick   chan struct{}
+	calCache    calibrationCache // fill calibration report (calibration.go)
 }
 
 // New opens the database (running migrations) and builds the HTTP server.
@@ -403,6 +406,10 @@ func (a *App) Run(ctx context.Context) error {
 	go a.safeguardLoop(ctx)
 	go a.autopilot.Loop(ctx)
 	go a.opsLoop(ctx)
+	if a.tradeStream != nil {
+		go a.tradeStream.Run(ctx)
+		go a.orderLoop(ctx)
+	}
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- a.server.Serve(ln) }()

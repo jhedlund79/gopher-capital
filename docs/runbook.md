@@ -62,3 +62,9 @@ The app cannot help while it is down. Use Alpaca directly:
   once so the agent picks up the setting.
 - Settings → Unattended operation also shows API errors and latency (last 512 requests) and whether Ollama answers. A 5xx rate
   over 5% or a p95 over 2 s fails the `api` check; with `AI_MODE=gate` an unreachable Ollama blocks new entries, never exits.
+
+## Order updates
+
+With the paper broker on, fills arrive over Alpaca's `trade_updates` stream and are booked within about a second
+(`BROKER_TRADE_STREAM=true`, the default). If the stream drops, the app reconnects on its own and still finds fills with its
+once-a-minute check; Settings → Unattended operation shows "Order updates stream".

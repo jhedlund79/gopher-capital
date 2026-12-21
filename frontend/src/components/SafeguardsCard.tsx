@@ -395,7 +395,7 @@ function ProtectiveStops() {
         <span className="text-muted-foreground text-xs">
           {v?.enabled
             ? 'A stop order rests at Alpaca for every open position, so a stop still fires if this Mac is down.'
-            : 'Paper broker only: set BROKER_PROTECTIVE_STOPS=true. The simulator checks stops itself.'}
+            : 'Used with the Alpaca paper broker (on by default there; BROKER_PROTECTIVE_STOPS=false turns it off). The simulator checks stops itself.'}
         </span>
       </div>
       {error && <p className="text-destructive text-sm">{error}</p>}

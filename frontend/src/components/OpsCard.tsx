@@ -20,6 +20,7 @@ const checkLabels: Record<string, string> = {
   slept: 'Recent sleep',
   fill_calibration: 'Fill calibration',
   backups: 'Backups',
+  trade_stream: 'Order updates stream',
   api: 'API errors and latency',
   ollama: 'Local AI (Ollama)',
 }

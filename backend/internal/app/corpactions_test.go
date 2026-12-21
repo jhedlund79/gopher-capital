@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/alpacapaper"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 )
 
@@ -52,5 +53,19 @@ func TestHaltSuspect(t *testing.T) {
 		if haltSuspect(o, now, time.Time{}) {
 			t.Fatalf("not suspect: %+v", o)
 		}
+	}
+}
+
+func TestTradeUpdateKicksOnce(t *testing.T) {
+	a := &App{}
+	a.onTradeUpdate(alpacapaper.TradeUpdate{Event: "new"})
+	if len(a.kickCh()) != 0 {
+		t.Fatal("new orders need no refresh")
+	}
+	for range 3 {
+		a.onTradeUpdate(alpacapaper.TradeUpdate{Event: "fill"})
+	}
+	if len(a.kickCh()) != 1 {
+		t.Fatal("bursts collapse to one refresh")
 	}
 }
