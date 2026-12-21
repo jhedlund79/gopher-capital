@@ -108,3 +108,28 @@ func TestBacktestStore(t *testing.T) {
 		t.Fatalf("want not found, got %v", err)
 	}
 }
+
+func TestLongtermStateRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "lt.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := db.Longterm()
+	if _, ok, err := s.LoadLongterm(ctx, "ranking"); err != nil || ok {
+		t.Fatalf("empty: %v %v", ok, err)
+	}
+	for _, body := range []string{`{"a":1}`, `{"a":2}`} {
+		if err := s.SaveLongterm(ctx, "ranking", []byte(body), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, ok, err := s.LoadLongterm(ctx, "ranking")
+	if err != nil || !ok || string(b) != `{"a":2}` {
+		t.Fatalf("got %s %v %v", b, ok, err)
+	}
+	if err := s.SaveLongterm(ctx, "other", []byte(`{}`), time.Now()); err == nil {
+		t.Fatal("unknown keys are refused")
+	}
+}

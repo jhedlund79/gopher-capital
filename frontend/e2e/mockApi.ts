@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 
 import { autopilotFixture } from './autopilotMocks'
+import { longtermView } from './longtermMocks'
 import { labFixture } from './labMocks'
 import { presetFixture, type ProfileId } from './presetMocks'
 import { marketContextFixture } from './marketContextMocks'
@@ -120,6 +121,7 @@ export async function mockApi(page: Page, opts: { autoToken?: boolean } = {}) {
       case p === '/auth/local-token':
         return autoToken ? json({ token: 'test-token', configured: true })
           : json({ error: 'the API token is only provided to the dashboard on this computer' }, 403)
+      case p === '/longterm': return json(longtermView)
       case p === '/health': return json(health)
       case p === '/setup/status': return json(setupStatus())
       case p === '/simulation': return json(simView)

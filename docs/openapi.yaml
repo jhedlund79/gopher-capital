@@ -15,6 +15,17 @@ components:
       type: http
       scheme: bearer
   schemas:
+    LongtermView:
+      type: object
+      description: See frontend/src/types/longterm.ts for the full shape.
+      required: [available, ai_ready, config, status, ranking, backtest]
+      properties:
+        available: { type: boolean }
+        ai_ready: { type: boolean }
+        config: { type: object }
+        status: { type: object, properties: { running: { type: boolean }, kind: { type: string }, step: { type: string }, started_at: { type: string, format: date-time }, last_error: { type: string } } }
+        ranking: { type: object, nullable: true }
+        backtest: { type: object, nullable: true }
     LiveState:
       type: object
       properties:
@@ -2132,6 +2143,43 @@ paths:
                 source: { type: string, enum: [api, cli] }
       responses:
         "200": { description: Disarmed, content: { application/json: { schema: { $ref: "#/components/schemas/LiveState" } } } }
+  /longterm:
+    get:
+      summary: Long-term picks (research only, D-058) - config, job status, latest ranking (top N, holdings such as AXP, full list) and latest backtest vs SPY
+      operationId: getLongterm
+      responses:
+        "200": { description: Long-term view, content: { application/json: { schema: { $ref: "#/components/schemas/LongtermView" } } } }
+  /longterm/config:
+    put:
+      summary: Replace the long-term picks config (universe, benchmark, top_n, weights, require_uptrend, cost_bps, news_weight, news_veto, news_candidates, news_days, holdings)
+      operationId: setLongtermConfig
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/LongtermView" } } } }
+        "400": { description: Invalid config, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /longterm/refresh:
+    post:
+      summary: Start a ranking refresh in the background (adjusted daily prices + local-AI news read). Never places orders
+      operationId: refreshLongterm
+      security: [{ bearerToken: [] }]
+      responses:
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/LongtermView" } } } }
+        "409": { description: A job is already running, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: Alpaca not configured, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /longterm/backtest:
+    post:
+      summary: Start a monthly-rebalance backtest of the price ranking against the benchmark in the background
+      operationId: backtestLongterm
+      security: [{ bearerToken: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { years: { type: integer, minimum: 2, maximum: 10, default: 5 } } }
+      responses:
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/LongtermView" } } } }
+        "400": { description: Bad years, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: A job is already running, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /calibration:
     get:
       summary: Real Alpaca paper fills measured against the quote at submit, compared with SIM_SLIPPAGE_BPS (D-048)
