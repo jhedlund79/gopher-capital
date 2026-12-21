@@ -1,0 +1,44 @@
+import { expect, test } from '@playwright/test'
+
+import { mockApi } from './mockApi'
+
+// Smoke tests for risk profiles and comparisons; with SCREENS=dir they also
+// capture review screenshots of the states the page screenshots miss.
+const dir = process.env.SCREENS
+test.use({ viewport: { width: 1440, height: 1000 } })
+test.beforeEach(async ({ page }) => mockApi(page))
+
+test('settings previews a risk profile before applying', async ({ page }) => {
+  await page.goto('/#/settings')
+  const card = page.getByTestId('risk-profiles')
+  await expect(card.getByTestId('profile-active')).toHaveText('Active: Balanced')
+  await card.getByRole('radio', { name: /Aggressive/ }).click()
+  const preview = card.getByTestId('profile-preview')
+  await expect(preview.getByText('Max total exposure')).toBeVisible()
+  await expect(preview.getByText('$900.00')).toBeVisible()
+  await expect(card.getByRole('button', { name: 'Apply Aggressive' })).toBeEnabled()
+  if (dir) await card.screenshot({ path: `${dir}/profiles-aggressive.png` })
+})
+
+test('backtest page compares presets with walk-forward and AI checks', async ({ page }) => {
+  await page.goto('/#/backtest')
+  await page.getByRole('radio', { name: 'Compare' }).click()
+  await expect(page.getByTestId('compare-options')).toBeVisible()
+  await expect(page.getByText('Up to 8 replays · runs one at a time, cancellable')).toBeVisible()
+  if (dir) await page.locator('form').screenshot({ path: `${dir}/compare-form.png` })
+  await page.getByText('Presets, November').click()
+  const detail = page.getByTestId('comparison-detail')
+  await expect(detail.getByText('Picked in-sample')).toBeVisible()
+  await expect(detail.getByText('No AI comparison for this period')).toBeVisible()
+  await expect(detail.getByTestId('compare-chart').locator('canvas').first()).toBeVisible()
+  if (dir) {
+    await page.waitForTimeout(600)
+    await detail.screenshot({ path: `${dir}/comparison-walkforward.png` })
+  }
+  await page.getByText('AI gate, December').click()
+  await expect(page.getByTestId('ai-compare').getByText('38 stored reviews')).toBeVisible()
+  if (dir) {
+    await page.waitForTimeout(600)
+    await page.getByTestId('comparison-detail').screenshot({ path: `${dir}/comparison-ai.png` })
+  }
+})

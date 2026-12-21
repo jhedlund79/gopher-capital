@@ -1,0 +1,90 @@
+# Unattended operation runbook
+
+How MicroTrader AI tells you something is wrong while you are away, and what to do.
+
+## One-time setup
+
+1. `make mac-setup` shows what is not ready; `make mac-setup APPLY=1` turns off system sleep and Power Nap and turns on restart-after-power-failure (asks for your password).
+2. `make install-agents` starts the server at login under `caffeinate` (keeps the Mac awake while it runs) and restarts it if it exits.
+3. Heartbeat (dead-man's switch): create a free check at healthchecks.io (period 1 minute, grace 5 minutes, alerts to your phone), then put its ping URL in `.env` as `HEARTBEAT_URL` and `<ping URL>/fail` as `HEARTBEAT_FAIL_URL`. Restart the server. The dashboard Settings page shows the last ping.
+4. Phone alerts: install the ntfy app, subscribe to a hard-to-guess topic, set `ALERTS_NTFY_TOPIC`.
+5. Phone kill switch: subscribe to a second hard-to-guess topic, set `REMOTE_KILL_TOPIC` and `REMOTE_KILL_SECRET` (12+ characters, no spaces). Test it once in simulation: publish `kill <secret>` to the topic, see the kill switch engage on the dashboard, then release it on the dashboard.
+6. Optional but recommended: a small UPS for the Mac and the router.
+
+## What each alert means
+
+| Alert | Meaning | What to do |
+|---|---|---|
+| Heartbeat check is DOWN (from healthchecks.io) | The app has not pinged for 5+ minutes: crash, Mac asleep, power or internet loss | If you have open positions and the market is open, close them in the Alpaca app (below). Then check the Mac. |
+| Heartbeat reports FAIL | App alive but unhealthy (kill switch, loss halt, reconciliation halt, stale data, low disk, clock off) | Open the dashboard; the Settings > Unattended operation card lists the problems. |
+| Kill switch engaged | Entries blocked (you, the CLI, the phone or an account limit) | Read the reason. Release it on the dashboard only once you understand it. Releasing re-arms the weekly and drawdown limits from today's equity. |
+| Account limit: weekly loss / drawdown | Equity fell past the limit; positions were closed | Review the trades before releasing. |
+| Account limit: orders today exceeds | Possible runaway loop; entries stopped, exits keep working | Check the Activity log; report it before releasing. |
+| The Mac was asleep | Nothing ran for that time; stops were not checked | Fix the power settings (`make mac-setup`). |
+| Reconciliation mismatch | The local book and the broker disagree | Compare positions in the Alpaca dashboard; clear the halt in Settings once they match. |
+
+## If the Mac is unreachable and positions are open
+
+The app cannot help while it is down. Use Alpaca directly:
+
+1. Open the Alpaca app or app.alpaca.markets (paper or live account, whichever is in use).
+2. Positions > Close all positions (or close each one). Orders > Cancel all.
+3. When the Mac is back, the app reconciles at startup. If its book does not match, it pauses the session and shows the mismatch; clear it in Settings once it matches.
+
+## Phone commands (REMOTE_KILL_TOPIC)
+
+- `kill <secret>` or `stop <secret>`: block new entries. Positions keep their stops, targets and end-of-day exits.
+- `flatten <secret>`: block new entries, cancel working orders and close every position at market.
+- There is no remote release or resume, on purpose. Release on the dashboard or with `make kill-switch-release`.
+- Commands sent while the app was down are ignored when it comes back (only new messages count).
+
+## Upgrading the code
+
+1. `git pull` (or check out the new branch), then `make upgrade`. It refuses while the market is open and positions are open (`FORCE=1` overrides), runs the backend tests, builds into `bin/server.new`, backs up the database through the server, keeps the old binary as `bin/server.prev`, and restarts the launchd agent.
+2. At startup the server copies the database to `BACKUP_DIR/premigrate-v<from>-to-v<to>-<time>.db` before applying any schema migration (the last 5 are kept). It refuses to start on a database written by a newer build, or one left half-migrated, and names the copy to restore.
+3. If the new version misbehaves: `make rollback` puts back `bin/server.prev`. If the upgrade changed the schema, the old binary refuses the newer database; restore the pre-migration copy with `make restore-db FILE=data/backups/premigrate-...db` (asks to confirm; keeps the current database aside).
+4. If the server crash-loops after an upgrade, launchd retries every 30 seconds and the heartbeat goes silent, so the outside check alerts you.
+
+## Backups off this Mac
+
+- Every nightly backup (after the close, in `BACKUP_DIR`) is also copied to `BACKUP_OFFSITE_DIR` when set, for example
+  `~/Library/Mobile Documents/com~apple~CloudDocs/MicroTrader` (iCloud Drive) or an external drive. The newest
+  `BACKUP_OFFSITE_KEEP` (30) copies are kept. The database holds no API keys (those stay in `.env`).
+- Each copy gets a restore drill: SQLite integrity check, schema version, and order/fill counts, opened read-only.
+  A failed copy or drill sends an alert, and Settings → Unattended operation shows the `backups` check.
+- `make backup-drill` runs a backup, the offsite copy and the drill now.
+- To restore: `make restore-db FILE=<path to the copy>` (it checks integrity, asks to confirm, and keeps the current database aside).
+
+## Logs and health
+
+- Logs are in `~/Library/Logs/MicroTrader`. The launchd agent sets `LOG_ROTATE_DIR` there; once an hour the server gzips any
+  `*.log` over `LOG_MAX_MB` (50) to `name.1.gz` (keeping `LOG_KEEP`, 5) and truncates it in place. Re-run `make install-agents`
+  once so the agent picks up the setting.
+- Settings → Unattended operation also shows API errors and latency (last 512 requests) and whether Ollama answers. A 5xx rate
+  over 5% or a p95 over 2 s fails the `api` check; with `AI_MODE=gate` an unreachable Ollama blocks new entries, never exits.
+
+## Order updates
+
+With the paper broker on, fills arrive over Alpaca's `trade_updates` stream and are booked within about a second
+(`BROKER_TRADE_STREAM=true`, the default). If the stream drops, the app reconnects on its own and still finds fills with its
+once-a-minute check; Settings → Unattended operation shows "Order updates stream".
+
+## Locking down reads
+
+Reads are open to programs on this Mac by default. To require the token for them too, set `API_READ_AUTH=true` (and,
+for real protection, `DASHBOARD_AUTO_TOKEN=false`, then type the token once per browser tab). `/api/v1/health` stays open
+for the heartbeat and scripts; `make` scripts send the token from `.env`.
+
+## Real money (D-057)
+
+The live broker is built and locked. Nothing below happens unless you do it. Do it only after the paper soak and the first 30-day run look right.
+
+1. **Open a dedicated live Alpaca account** (cash account, `ACCOUNT_TYPE=cash`) with no other positions or orders: reconciliation halts on anything the app did not place. Subscribe to the SIP data plan and set `ALPACA_DATA_FEED=sip`.
+2. **Store the live keys in the Keychain:** `make live-keys` (key id starts with `AK`; the secret is typed at the `security` prompt, never on the command line or in `.env`). When macOS first asks whether the server may read the item, choose *Always Allow*. `ALPACA_API_KEY`/`ALPACA_SECRET_KEY` in `.env` stay your **paper** keys (market data).
+3. **Switch to live in dry run:** in `.env` set `TRADING_MODE=live`, `LIVE_TRADING_ENABLED=true`, `PAPER_BROKER_ENABLED=false`, keep `LIVE_DRY_RUN=true` and `LIVE_MAX_CAPITAL=100`. Restart. The badge shows **LIVE DRY RUN**. The app reads the live account (reconciliation, buying power, settled cash) and logs every order it would send: Settings → Real-money trading, and the audit log (`live_dry_run_order`). Nothing is sent. Start a new session whose capital equals the cap (e.g. $100).
+4. **Go live:** when the dry-run orders look right, set `LIVE_DRY_RUN=false`, restart, check `make live-status` (every blocker gone), then `make arm-live` and type the phrase it shows, e.g. `ARM LIVE TRADING WITH $100.00`. Arming needs every readiness item met and no kill switch, reconciliation halt or loss-limit halt.
+5. **Stop:** `make disarm-live` (or the Settings button) blocks new entries at once. The kill switch, a loss limit or a reconciliation halt disarms automatically and alerts. Exits, stops and cancels always keep working, so a position is never trapped.
+6. **Ramp the cap:** change `LIVE_MAX_CAPITAL` (e.g. 100 → 250 → 1000) and restart: the change disarms, and you arm again with the new amount in the phrase. Money at risk (cost basis of live positions + open buys + the new order) never exceeds the cap.
+7. **Back to paper:** set `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, restart. The arming state is cleared at startup.
+
+While live, every autopilot change waits for your approval, and the AI stays advisory only.

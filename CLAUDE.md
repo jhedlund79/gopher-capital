@@ -21,11 +21,12 @@ Never leave the only copy of important work in conversation context. When usage 
 
 ## Product in one paragraph
 
-MicroTrader AI is a local-first, autonomous **simulated** stock-trading research system: $1,000 virtual capital, 30 calendar days, Alpaca market data, local AI via Ollama as an advisor only, a native Go simulated broker, SQLite for all state, and a React dashboard. No real-money trading. Full requirements: `PROJECT.md`.
+MicroTrader AI is a local-first, autonomous **simulated** stock-trading research system: $1,000 virtual capital, 30 calendar days, Alpaca market data, local AI via Ollama as an advisor only, a native Go simulated broker, SQLite for all state, and a React dashboard. Real money only through the locked live broker that Jason arms himself (D-057). Full requirements: `PROJECT.md`.
 
 ## Hard rules (never violate)
 
-- **No live trading.** `LIVE_TRADING_ENABLED` defaults to false and nothing (config migration, model output, restart) may turn it on. No live order code in Phases 1–8.
+- **No live trading without Jason.** `LIVE_TRADING_ENABLED` defaults to false and nothing (config migration, model output, restart, autopilot) may turn it on. The locked live broker exists (DECISIONS.md D-057): it needs `TRADING_MODE=live` + `LIVE_TRADING_ENABLED=true`, Keychain live keys, arming by Jason (`make arm-live` + typed phrase), a capital cap, and is dry-run by default. Never enable, arm, raise the cap or turn off dry run on Jason's behalf.
+- **Alpaca market-data client is read-only** (GET only, paper host for calendar/assets). Order placement belongs behind the future `Broker` interface and risk engine, never in `internal/market`.
 - **AI is advisory only.** AI cannot submit orders, change risk limits, change balances, see credentials, or override deterministic strategy/risk decisions. Validate every model response; invalid or missing output fails safe (no trade).
 - **No cloud AI.** No paid or hosted LLM dependencies.
 - **Secrets** only in env vars / `.env` (gitignored). Never commit keys. Never send credentials to the frontend or the AI.
@@ -41,7 +42,7 @@ MicroTrader AI is a local-first, autonomous **simulated** stock-trading research
 | DB | SQLite via pure-Go `modernc.org/sqlite` (no cgo), WAL mode, foreign keys on |
 | Migrations | `golang-migrate` with embedded SQL files in `backend/internal/storage/migrations` |
 | Queries | sqlc (introduced when real query volume arrives; see DECISIONS.md) |
-| Frontend | React + TypeScript + Vite, Tailwind CSS, pnpm. shadcn/ui and Lightweight Charts arrive in Phase 6 |
+| Frontend | React + TypeScript + Vite, Tailwind CSS, shadcn/ui with a **monochrome** (neutral grayscale) theme, pnpm. Lightweight Charts arrives in Phase 6 |
 | AI | Ollama running natively on macOS (not in Docker) |
 | Deploy | Docker Compose for backend + frontend only |
 | Tests | `go test`, Vitest, Playwright (Playwright from Phase 6) |

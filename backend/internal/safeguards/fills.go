@@ -1,0 +1,182 @@
+package safeguards
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/alpacapaper"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+)
+
+// KeyCashBaseline stores the broker-cash baseline for cash reconciliation.
+const KeyCashBaseline = "safeguards.cash_baseline"
+
+// fillWindow is how far back fills are compared with the broker.
+const fillWindow = 3 * 24 * time.Hour
+
+// settleGrace skips orders that changed this recently (a fill may be
+// booked on one side and not yet the other).
+const settleGrace = 2 * time.Minute
+
+// CashBaseline pairs the broker's cash with the local ledger's cash at one
+// moment; afterwards both must move by the same amount (D-045).
+type CashBaseline struct {
+	AccountID  string      `json:"account_id"`
+	RemoteCash money.Cents `json:"remote_cash_cents"`
+	LocalCash  money.Cents `json:"local_cash_cents"`
+	At         time.Time   `json:"at"`
+}
+
+// OrderHistory is the optional broker capability to list past orders.
+type OrderHistory interface {
+	OrdersSince(ctx context.Context, after time.Time) ([]alpacapaper.Order, error)
+}
+
+func parseCents(s *string) (money.Cents, bool) {
+	if s == nil || *s == "" {
+		return 0, false
+	}
+	var a alpacapaper.Amount
+	if err := a.UnmarshalJSON([]byte(`"` + *s + `"`)); err != nil {
+		return 0, false
+	}
+	return a.Cents(), true
+}
+
+// compareFills checks every local order with fills in the window against
+// the broker's record of the same order (quantity and average price), and
+// looks for broker fills this app never booked.
+func (m *Manager) compareFills(ctx context.Context, acct string, now time.Time) ([]string, error) {
+	hist, ok := m.d.Remote.(OrderHistory)
+	if !ok || m.d.LocalOrders == nil {
+		return nil, nil
+	}
+	since := now.Add(-fillWindow)
+	local, err := m.d.LocalOrders(ctx, acct, since)
+	if err != nil {
+		return nil, fmt.Errorf("local orders: %w", err)
+	}
+	remote, err := hist.OrdersSince(ctx, since.Add(-time.Hour))
+	if err != nil {
+		return nil, fmt.Errorf("broker orders: %w", err)
+	}
+	byID := map[string]alpacapaper.Order{}
+	for _, ro := range remote {
+		byID[ro.ClientOrderID] = ro
+	}
+	var problems []string
+	ours := map[string]bool{}
+	for _, o := range local {
+		cid := alpacapaper.RemoteClientID(acct, o.ClientOrderID)
+		ours[cid] = true
+		if o.FilledQty == 0 || !o.Status.Final() || now.Sub(o.UpdatedAt) < settleGrace {
+			continue
+		}
+		ro, found := byID[cid]
+		if !found {
+			problems = append(problems, fmt.Sprintf("%s %s order %s: filled locally but unknown at the broker", o.Symbol, o.Side, o.ID))
+			continue
+		}
+		rq, err := parseQty(ro.FilledQty)
+		if err != nil {
+			return nil, err
+		}
+		if rq != o.FilledQty {
+			problems = append(problems, fmt.Sprintf("%s %s order %s: broker filled %s, local book %s", o.Symbol, o.Side, o.ID, rq, o.FilledQty))
+			continue
+		}
+		if avg, ok := parseCents(ro.FilledAvgPrice); ok {
+			if d := avg - o.AvgFillPrice; d > 1 || d < -1 {
+				problems = append(problems, fmt.Sprintf("%s %s order %s: broker average price %s, local %s", o.Symbol, o.Side, o.ID, avg, o.AvgFillPrice))
+			}
+		}
+	}
+	for _, ro := range remote {
+		if ours[ro.ClientOrderID] {
+			continue
+		}
+		q, err := parseQty(ro.FilledQty)
+		if err != nil || q == 0 {
+			continue
+		}
+		if upd, err := time.Parse(time.RFC3339Nano, ro.UpdatedAt); err == nil && now.Sub(upd) < settleGrace {
+			continue // a protective stop that just executed is booked on the next tick
+		}
+		if strings.HasPrefix(ro.ClientOrderID, alpacapaper.StopClientPrefix) {
+			problems = append(problems, fmt.Sprintf("broker protective stop for %s filled %s shares but no exit is booked", ro.Symbol, q))
+			continue
+		}
+		problems = append(problems, fmt.Sprintf("broker filled a %s %s order for %s shares that this app did not place", ro.Side, ro.Symbol, q))
+	}
+	return problems, nil
+}
+
+// compareCash checks that the broker's cash moved by the same amount as
+// the local ledger's since the baseline. Small differences are expected
+// from the simulator's fee estimates, so the tolerance is $1 plus 2 cents
+// per fill since the baseline.
+func (m *Manager) compareCash(ctx context.Context, acct string, now time.Time, openOrders bool) (problem string, drift *money.Cents, err error) {
+	if m.d.Remote == nil || m.d.LocalAccount == nil {
+		return "", nil, nil
+	}
+	ra, err := m.d.Remote.Account(ctx)
+	if err != nil {
+		return "", nil, fmt.Errorf("broker account: %w", err)
+	}
+	la, err := m.d.LocalAccount(ctx, acct)
+	if err != nil {
+		return "", nil, fmt.Errorf("local account: %w", err)
+	}
+	var base CashBaseline
+	ok, err := m.load(ctx, KeyCashBaseline, &base)
+	if err != nil {
+		return "", nil, err
+	}
+	if !ok || base.AccountID != acct {
+		if openOrders {
+			return "", nil, nil // set the baseline only when nothing is in flight
+		}
+		base = CashBaseline{AccountID: acct, RemoteCash: ra.Cash.Cents(), LocalCash: la.Cash, At: now}
+		return "", nil, m.save(ctx, KeyCashBaseline, base)
+	}
+	d := (ra.Cash.Cents() - base.RemoteCash) - (la.Cash - base.LocalCash)
+	drift = &d
+	if openOrders {
+		return "", drift, nil
+	}
+	tol := money.Cents(100)
+	if m.d.Fills != nil {
+		if fs, err := m.d.Fills(ctx, acct); err == nil {
+			for _, f := range fs {
+				if f.FilledAt.After(base.At) {
+					tol += 2
+				}
+			}
+		}
+	}
+	if d > tol || d < -tol {
+		return fmt.Sprintf("broker cash moved %s more than the local ledger since %s (tolerance %s): deposits, withdrawals, fees or trades outside this app",
+			d, base.At.Format("Jan 2 15:04 MST"), tol), drift, nil
+	}
+	return "", drift, nil
+}
+
+// rebaseCash restarts cash reconciliation from the current balances (used
+// when a halt is cleared after the person checked the account).
+func (m *Manager) rebaseCash(ctx context.Context) error {
+	if m.d.Remote == nil || m.d.LocalAccount == nil {
+		return nil
+	}
+	acct := m.d.Engine.AccountID(ctx)
+	ra, err := m.d.Remote.Account(ctx)
+	if err != nil {
+		return err
+	}
+	la, err := m.d.LocalAccount(ctx, acct)
+	if err != nil {
+		return err
+	}
+	return m.save(ctx, KeyCashBaseline, CashBaseline{AccountID: acct, RemoteCash: ra.Cash.Cents(), LocalCash: la.Cash, At: m.d.Now().UTC()})
+}

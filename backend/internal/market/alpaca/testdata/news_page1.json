@@ -1,0 +1,31 @@
+{
+  "news": [
+    {
+      "id": 41230001,
+      "headline": "Apple Q1 Earnings Preview: What To Expect From The iPhone Maker",
+      "author": "Benzinga Insights",
+      "created_at": "2026-12-18T13:02:11Z",
+      "updated_at": "2026-12-18T13:02:12Z",
+      "summary": "Apple is scheduled to report results after the close.",
+      "content": "",
+      "images": [],
+      "symbols": ["AAPL"],
+      "source": "benzinga",
+      "url": "https://www.benzinga.com/news/earnings/26/12/41230001/apple-q1-earnings-preview"
+    },
+    {
+      "id": 41229876,
+      "headline": "Tech Stocks Rally As Treasury Yields Ease",
+      "author": "Jane Doe",
+      "created_at": "2026-12-18T11:40:00Z",
+      "updated_at": "2026-12-18T11:40:00Z",
+      "summary": "",
+      "content": "",
+      "images": [{"size": "thumb", "url": "https://cdn.benzinga.com/x.jpg"}],
+      "symbols": ["AAPL", "MSFT", "NVDA"],
+      "source": "benzinga",
+      "url": null
+    }
+  ],
+  "next_page_token": "MTcxMjM0NTY3ODkwMHw0MTIyOTg3Ng=="
+}

@@ -1,34 +1,154 @@
 # PROGRESS
 
-_Last updated: 2026-12-20_
+_Last updated: 2026-12-21_
 
 ## Current phase
-Phase 1 — Foundation (in progress)
+**Production readiness (2026-12-20, Jason: "Do all must have"):** building the 11 must-haves from the readiness review (doc: https://claude.ai/artifact/X5pa5QZDpFCs4xVctdwC2u) on branch `claude/project-thread-u7m99b` (PR 2). Real-money trading stays off: the live broker (must-have 12) needs Jason's separate go-ahead.
+- PR-1 done: dead-man heartbeat (`HEARTBEAT_URL`/`HEARTBEAT_FAIL_URL`) + phone kill switch over a private ntfy topic (`REMOTE_KILL_TOPIC`/`REMOTE_KILL_SECRET`, engage only) in `internal/heartbeat`; GET /api/v1/ops.
+- PR-2 done: unattended Mac: self-check every 5 min (clock vs Alpaca, free disk, pmset sleep/autorestart, caffeinate, sleep detection with alert); launchd agent runs the server under `caffeinate -ism`; `make mac-setup [APPLY=1]`; docs/runbook.md.
+- PR-3 done: account-level limits in safeguards (D-043): weekly loss 5%, drawdown from peak 10% (both engage kill switch + flatten), 4 entries/min (blocks), 20 orders/day (kill switch, no flatten). Releasing the kill switch re-arms from current equity.
+- PR-4 done: safe upgrades. `storage.OpenSafely` copies the DB to `BACKUP_DIR/premigrate-*.db` before migrations (keeps 5), refuses newer or dirty schemas (names the backup); `make upgrade` (refuses with market + positions open unless FORCE=1, tests, builds to server.new, backs up, keeps server.prev, kickstarts the agent), `make rollback`, `make restore-db FILE=`.
+- PR-5 done: broker-held protective stops (D-044): `internal/broker/alpacapaper/stops.go`, `storage.StopStore`, migration 000017; released before every other sell; executions booked as `broker_stop` exits; reconciliation accepts them. Tests with the fake Alpaca.
+- PR-6 done: fill + cash reconciliation (D-045) in `safeguards/fills.go`; Alpaca `OrdersSince`; `alpacapaper.RemoteClientID`; tests.
+- PR-7 done: continuous sessions (D-046): `Engine.StartContinuous`, API `continuous`, `CONTINUOUS=1 make sim-start`. Dashboard option pending (UI batch).
+- PR-8 done: autopilot real-money rules (D-047) in `autopilot/live.go`: drift cap + anchors, holdout budget, consistency blocks, approval mode (propose/approve/dismiss/expire), API + OpenAPI. Tests.
+- PR-9 done: paper-vs-sim fill calibration (D-048): paper fills keep the submit quote, `internal/calibration` report, `GET /api/v1/calibration`, `SIM_SLIPPAGE_AUTO` raises backtest/autopilot slippage, `fill_calibration` self-check. Tests.
+- PR-10/11 done: `ACCOUNT_TYPE` cash|margin (D-049; cash trades a margin paper account as cash), readiness items for account type and the live data feed (SIP before real money). Tests.
+- Dashboard cards done: Settings has account loss limits (state + fields), cash drift, broker-held stops, a margin-as-cash note, and a new "Unattended operation" card (heartbeat, phone kill switch, self-checks, paper-vs-sim fill calibration). SimControls can start a continuous session; Overview/Reports handle continuous sessions. Autopilot page has the proposal card (approve/dismiss), approval/holdout/anchor KPIs with re-anchor, and the new guardrail fields. New endpoint `GET /api/v1/broker/stops`. Vitest 20 files / 65 tests pass; Playwright safeguards + screens pass (fixed a stale PAPER badge assertion).
+- Coding-model rule (Jason, 2026-12-21): prefer Ollama and local models for coding; use a hosted model only when Ollama is unreachable or its result isn't good enough, say so, and review/test local output before keeping it. This cloud session cannot reach Ollama on Jason's iMac (127.0.0.1:11434 unreachable), so the hosted fallback applies here.
+- Final checkpoint 2026-12-21: go vet + go test ./... all pass; tsc, Vitest (65), vite build and Playwright (42 passed, 29 skipped by design) pass. README, ROADMAP (row 9a), NEXT_SESSION updated.
+- Jason chose a paper soak before any live broker (D-050). Nice-to-haves started 2026-12-21 ("carry on"):
+- NH-1 done: offsite backups + restore drills (D-051). Tests.
+- NH-2 done: launchd log rotation (LOG_ROTATE_DIR set by the agent, gzip + truncate), API request/5xx/latency metrics in /ops and an `api` self-check, an `ollama` self-check. Tests.
+- NH-3 done: stock-split entry gate + split alerts, possible-halt alert for stuck exits (D-052). Tests.
+- NH-4 done: trade_updates WebSocket wakes order processing (D-053). Tests incl. reconnect.
+- NH-5 done: seeded chaos tests for the paper broker (D-054), pass with -race.
+- NH-6 done: tax.csv with estimated wash sales (internal/tax, D-055). Tests.
+- NH-7 done: optional read auth with an HMAC session cookie (D-056). Tests.
+- Nice-to-haves checkpoint 2026-12-21: go vet + go test ./... pass (chaos tests with -race too); tsc, lint, Vitest (65), vite build, Playwright (42 passed, 29 skipped) pass.
+- Locked live broker (D-057, 2026-12-21; Jason chose "Build it now, locked" so it is ready when the 30-day run ends): live-only Alpaca client + stream (api.alpaca.markets only), `internal/live` (Keychain keys, arming state, typed phrase, capital cap, dry-run gate, tripwire auto-disarm), guard checks `live_armed` + `live_capital_cap`, readiness items updated (authorization/live_broker; track_record uses the longest completed session), `/api/v1/live` + arm/disarm, `make live-keys|live-status|arm-live|disarm-live`, Settings "Real-money trading" card, LIVE / LIVE DRY RUN badge, `.env.example`, OpenAPI, runbook "Real money". Off by default; dry run by default; only Jason arms. Files: backend/internal/{live,broker/alpacapaper/{client,stream,broker}.go,app/realmoney.go,api/live.go,safeguards,config}, scripts/live.sh, frontend LiveTradingCard.
+- Live broker checkpoint 2026-12-21: go vet + go test ./... pass; tsc, Vitest (21 files / 68 tests), vite build, Playwright (43 passed, 29 skipped) pass.
+- Next: Jason's paper soak and the 30-day run on his Mac (D-050). After that, if he wants real money, he follows docs/runbook.md "Real money" himself (dry run first).
+
+**Full-product features (2026-12-20, branch `claude/project-thread-t7s4cn`, merged into u7m99b):** all 21 suggested features plus Jason's later asks are built and merged: performance, journal, reports, activity, settings, alerts, backups/CSV, mode badge, ⌘K, screener (D-034), risk presets + header switch (D-035), deeper backtesting/comparisons, regime filter + news/earnings (D-036), ORB second strategy (D-037), live updates + AI leaderboard (D-038), launchd/setup wizard/PWA (D-039), autopilot (D-040), AI strategy lab (D-041), paper broker + safeguards, off by default (D-042). Built with parallel worker agents in git worktrees, then merged and tested. Tests: Go `go test ./...` pass, Vitest 62/62, typecheck clean. Not yet verified on Jason's Mac: launchd agents, paper broker, screener against live Alpaca screener endpoints.
+
+Phase 7 — Backtesting: **complete** (2026-12-20). Run from the dashboard (Backtesting page) or `make backtest FETCH=1`.
+Phase 6 — Dashboard: complete (2026-12-20).
+Phase 5 — Risk and Simulation Engine: **complete in code** (2026-12-20); a real forward run needs market data on Jason's Mac (Phase 8).
+Phase 4 — Local AI: complete; `make ai-check` passed on Jason's iMac 2026-12-20 with `qwen3.8:27b` (19 GB, 3/3 valid, ~4.3 s warm, ~25 s cold, fully on GPU). Next: Phase 5 (risk + simulation engine).
+Phase 3 — Strategy and Scanner: complete (2026-12-20).
+Phase 2 — Market Data: complete; `make market-check` passed against the real Alpaca API on Jason's Mac (2026-12-20). His .env had used `ALPACA_SECRET`, which is now also accepted as an alias.
+Phase 1 — Foundation: complete (pushed to GitHub branch `claude/project-thread-u7m99b`; no PR yet, per Jason).
 
 ## Completed
 - 1.1 Handoff docs: CLAUDE.md, PROJECT.md (plan v1.1 verbatim), ROADMAP.md, PROGRESS.md, DECISIONS.md, NEXT_SESSION.md.
+- 1.2 Go module (Go 1.27), `internal/config` (env + .env, validation, live trading rejected), `internal/logging` (slog JSON).
+- 1.3 `internal/storage`: modernc SQLite (WAL, foreign keys, busy timeout), embedded golang-migrate migrations, migration 000001 (application_settings, audit_events, simulation_sessions), audit helper.
+- 1.4 `internal/api`: GET /api/v1/health (503 when DB down/dirty), bearer-token guard on state-changing requests (denials audited), security headers, request logging; `internal/app` wiring + graceful shutdown; `cmd/server`; `docs/openapi.yaml`; `.env.example`.
+- 1.5 `frontend/`: Vite + React 19 + TypeScript (strict) + Tailwind v4, pnpm; status page polling `/api/v1/health` through the Vite proxy; Vitest + Testing Library tests; oxlint.
+- 1.6 `docker-compose.yml` (backend + frontend/nginx, 127.0.0.1 ports, named volume, Ollama via host.docker.internal), Dockerfiles, Makefile, README dev instructions.
+- 1.7 Verification (see below).
+
+## Phase 2 progress
+Done:
+- 2.0 Checked Alpaca docs (2026-12-20): bars `GET data.alpaca.markets/v2/stocks/bars` (default feed is sip → always send `feed=iex`; limit ≤10000 total, paginate on next_page_token); latest quotes `/v2/stocks/quotes/latest`; assets `paper-api/v2/assets/{symbol}`; calendar `paper-api/v3/calendar/XNYS` (v2/calendar marked legacy, used as fallback). Free plan: IEX only, 200 historical calls/min.
+- 2.1 Migration 000002: symbols, market_bars, market_quotes, market_calendar, market_calendar_coverage.
+- 2.2 `internal/market`: types, read-only `Provider` interface, `Calendar` (open/closed, holidays, early closes, next/previous session, expected bar starts), validation (bar sanity, forming bars, gaps/coverage, staleness, quote crossed/stale). Tests pass.
+- 2.3 `internal/market/alpaca`: GET-only client with rate limiter (180/min), retries on 429/5xx, pagination, error mapping (401/403/404), v3→v2 calendar fallback. Tests against hand-made fixtures that follow the documented schemas, plus a test asserting only GET requests and no order/position paths.
+
+- 2.4 sqlc wired (`backend/sqlc.yaml`, queries in `internal/storage/queries/market.sql`, generated `internal/storage/sqlcdb`). `storage.MarketStore` implements `market.Store` (fixed-width UTC timestamps so TEXT sorts; calendar coverage merging). `market.Service`: SyncCalendar / Calendar (fetch once, then cached), SyncSymbols, SyncBars (incremental from newest stored bar, skips forming bars, drops invalid bars), RefreshQuotes (+validation), SessionReport. Tests on temp SQLite pass.
+
+- 2.5 Config: ALPACA_DATA_URL, ALPACA_TRADING_URL (paper host only), MARKET_SYMBOLS, MARKET_TIMEFRAME, MARKET_SYNC_ENABLED, MARKET_SYNC_INTERVAL_SECONDS. App builds the Alpaca client + `market.Service` when keys are set (otherwise `NoProvider`), and a background `market.Poller` when MARKET_SYNC_ENABLED=true (backfill at start, then polls while the session is open).
+- 2.6 API: GET /api/v1/market/status, /market/bars, /market/quotes/latest; POST /api/v1/market/sync (token; audited as category=market). OpenAPI updated (v0.2.0). Auditor interface generalised to `Record(category, action, details)`.
+- 2.7 `cmd/marketcheck` + `make market-check` (read-only check of calendar, assets, bars coverage/staleness and quotes using .env keys; `STORE=1` also saves into the DB). Tested against a fake Alpaca server.
+- Recorded Jason's new directions: long-term autonomous live trading (D-018, ROADMAP phase 10, live stays disabled now) and monochrome shadcn/ui (D-019).
+
+- 2.8 Frontend on shadcn/ui (new-york style, neutral base, fully grayscale theme incl. destructive/chart colours, light/dark from OS): Card, Badge, Button, Alert, Separator, Skeleton, Table, Tabs added via the shadcn CLI; `@/` path alias; `usePolling` hook; System card + Market data card (open/closed, next open/close in ET, feed, universe, last sync, IEX limitations). Vitest 6/6.
+
+## Phase 3 progress
+Done:
+- 3.1 `internal/indicators`: EMA (SMA-seeded), RSI (Wilder), TrueRange/ATR (Wilder), session VWAP (bar VWAP-weighted), ROC, RelativeVolume (same time-of-day vs prior N sessions). Table tests.
+- 3.2 Migration 000003 (strategies, strategy_parameters, signals with deterministic unique signal_uid) + sqlc queries; `storage.StrategyStore`.
+- 3.3 `internal/strategy`: Strategy interface, explainable Evaluation (named entry/exit checks), Momentum v1 (long-only; entry = all checks, exit = any check; ATR stop/target; 0–1 score), params JSON overlay + validation + hash, `Manager` (registers defaults, persists param updates, survives restart), `Signal` with idempotent UID.
+- 3.4 `internal/scanner`: loads stored bars (12 prior sessions), validates today's series, skips unusable/stale data, evaluates, records signals only while the market is open; keeps last result. Runs after every poller sync.
+- 3.5 API: GET /strategies, PUT /strategies/{id}/params (token, audited), GET /signals, GET /scanner, POST /scanner/run (token, audited). Covered by app end-to-end test.
+
+- 3.6 Dashboard Scanner card (per-symbol price/RSI/rel. volume/momentum/vs VWAP, setup badge, why-not reasons, recent signals) + OpenAPI v0.3.0. Vitest 8/8.
+
+## Phase 4 progress
+Done:
+- 4.1 `internal/ai`: Provider interface; Ollama client (POST /api/chat, stream=false, think=false, `format` = JSON schema, temperature 0, seed 42, num_ctx); GET /api/tags model listing; `CheckLocalURL` (runtime must be loopback/private, no cloud AI). Strict `ParseRecommendation` (unknown fields rejected, enums, 0–1 confidence, symbol must match, reasoning required). Fake-Ollama tests.
+- 4.2 Migration 000004 (model_configurations, ai_analyses) + sqlc queries; `storage.AIStore` (save valid and invalid analyses, list, per-signal lookup, per-model stats).
+- 4.3 Versioned prompt `candidate-review-v1`: strategy evaluation, indicators, last 12 bars, risk context; never credentials or balances.
+- 4.4 `ai.Analyzer` + app wiring: every new ENTER_LONG signal is reviewed; analysis stored; signal status set to `ai_reviewed` with the verdict. `AI_MODE` off|advisory|gate. `EntryVerdict` (gate): BUY with confidence ≥ AI_MIN_CONFIDENCE allows, anything else (invalid, timeout, missing) blocks the entry. Exits are never blocked.
+- 4.5 API GET /ai/status, /ai/analyses, /ai/models/stats; OpenAPI v0.4.0; dashboard AI card (runtime, model installed, recent analyses, per-model stats). `cmd/aicheck` + `make ai-check` (lists models, runs a canned candidate N times, validates each response). Vitest 9/9.
+
+## Phase 5 progress
+Done (tested, committed):
+- 5.1a `internal/money` (integer cents, explicit rounding), `internal/broker` (Broker interface, Order/Fill/Position/Trade/Account), migration 000005 (accounts, orders, fills, positions, trades, portfolio_snapshots, daily_risk_state, risk_events) + sqlc queries, `storage.SimStore`, `internal/simulation/types.go` (Session, Snapshot, DailyState, RiskEvent, Store).
+- 5.1b `internal/broker/sim`: simulated broker (order + first fill in one transaction, idempotent client order id, ask/bid + slippage, fees, partial fills, limit orders, WorstPrice cap for stops, no shorting, no leverage, closed-market/stale-price rejection). Tests pass.
+- 5.2 `internal/risk`: limits, sizing, named entry checks (min risk target is informational). Tests pass.
+
+- 5.3 `internal/simulation` Engine + Pricer: entries via risk + AI verdict; stop (bid or bar low) / target / end_of_day / overnight_carry / daily_loss / session_end exits; snapshots every 5 min; restart reconcile; pause/resume/emergency-stop/stop.
+- 5.4 Config (RISK_*, SIM_*), app wiring (signal → AI gate → engine; poller sync → scanner → engine.Tick; 1-minute sim loop), API (/simulation[/start|pause|resume|emergency-stop|stop], /account, /portfolio, /positions, /orders, /trades, /risk, /risk/events; token on POSTs, audited), OpenAPI v0.5.0, `scripts/sim.sh` + `make sim-*`.
+- 5.5 Dashboard Simulation card (equity, P&L, halt/paused alerts, positions, recent trades, risk events). Vitest 11/11.
+- Decisions D-023..D-026.
+
+## Phase 6 progress
+Done:
+- 6.1 App shell: shadcn sidebar (collapsible), header with market open/closed + next open/close, live ET clock, session badge; hash routes: Overview, Positions & orders, Scanner & charts, Local AI, Risk & controls. Monochrome sidebar tokens.
+- 6.2 Overview: KPI strip (equity, total P&L, today, positions/exposure, entries), equity curve (Lightweight Charts, grayscale, ET axis), open positions, recent trades, risk events, market + system cards.
+- 6.3 Positions & orders page with tabbed tables (positions, orders, trades, fills) and counts.
+- 6.4 Scanner page: candlestick + volume chart per symbol with signal and fill markers; scanner card.
+- 6.5 Risk & controls: start / pause / resume / emergency stop (confirm dialog) / end session; API token kept in sessionStorage only; limits and execution model tables.
+- 6.6 Tests: Vitest 14/14 (App routing, trading components); Playwright smoke 3/3 against a mocked API (`pnpm e2e`); `SCREENS=dir pnpm e2e e2e/screens.spec.ts` captures screenshots. Screenshots in project files phase6/.
+
+## Phase 7 progress
+Done:
+- 7.1 `internal/backtest`: replay market (only completed bars visible; quote = last close ± half of a 10 bps spread, unusable if the last bar is >2 bars old), same scanner + engine + sim broker on a scratch SQLite (`storage.OpenScratch`) with a simulated clock (each bar end + 1 s). AI not replayed. Deterministic: fingerprint = hash of request, params, limits, execution and every bar.
+- 7.2 Metrics: net P&L, return %, wins/losses, win rate, avg win/loss, profit factor, expectancy, max drawdown (cents + %), fees, entry signals, risk rejections by reason, exits by reason, P&L by symbol, halted days; equity curve from 30-min snapshots.
+- 7.3 Migration 000006 `backtest_runs` (summary + full result JSON); `backtest.Manager` (one background run at a time, progress, optional history download via Alpaca read-only); API GET/POST /api/v1/backtests, GET /api/v1/backtests/{id} (POST needs token, audited); OpenAPI v0.6.0.
+- 7.4 `cmd/backtest` + `make backtest FROM= TO= SYMBOLS= FETCH=1`; `make dev` runs backend + frontend together.
+- Tests: backtest determinism/validation/no-lookahead, storage, API end-to-end. `go test ./...` all pass.
+
+- 7.5 Dashboard Backtesting page (#/backtest): new-run form (symbols, dates, name, download history, token), live progress, runs table, selected run with KPIs, equity curve vs starting capital, exit/blocked/by-symbol breakdown, trades, assumptions + fingerprint. Screenshots in project files phase7/.
+- Tests: Vitest 14/14, Playwright 4/4 smoke (+ screenshots 12/12), typecheck + oxlint clean; `go test ./...` all pass.
+- Decision D-027 (backtest model).
+- Backtest starting capital (+ optional limit scaling) and a Starting → Ending capital summary; theme toggle; automatic local API token (GET /api/v1/auth/local-token); `make env-sync`.
+
+- Fractional shares (D-028), shadcn chart palette (D-029).
+- AI Elements (D-030): Local AI page shows each analysis as a Trace (strategy proposal + exact prompt, raw reply, validation, reasoning, gate verdict) with a context-window hover; GET /ai/status gains `num_ctx`. Tests: Vitest 17/17, Playwright smoke 6/6, AI screenshots checked light + dark, go vet + api/ai tests pass. Files: frontend/src/components/ai/AnalysisTrace.tsx, src/lib/ai.ts, ui/{trace,hover-card,progress,collapsible}.tsx, AIPanel.tsx, e2e/mockApi.ts, backend api/ai.go, ai/analyzer.go.
+
+- Market feeds (D-031): ALPACA_HISTORY_FEED=sip for backtest history (16-min SIP delay respected, IEX fallback with note), backtests prefer stored SIP bars, market status shows live + history feed, data-limitations text follows the live feed, market-check probes SIP. Tests: go test ./... pass (new market + backtest feed tests), Vitest 17/17, Playwright smoke 6/6.
+
+- App icon "Chip chart" (D-032): sidebar logo, favicon, PWA/Apple icons regenerated. Branch fast-forwarded to the feature thread's work first. Tests: Vitest 48/48, Playwright smoke + PWA pass.
 
 ## In progress
-- 1.2 Go module, config, logging.
+Nothing. Next: Phase 8 prep.
 
-## Remaining (Phase 1)
-- 1.3 SQLite + migrations (application_settings, audit_events, simulation_sessions)
-- 1.4 HTTP server, `/api/v1/health`, token middleware, OpenAPI stub
-- 1.5 React + TS + Tailwind frontend showing health
-- 1.6 Docker Compose, Makefile, README dev instructions
-- 1.7 Tests green, end-to-end local verification
+## Remaining
+Phase 1: only Jason's confirmation of defaults D-001…D-005 and merging the branch into main when Jason is ready.
+Phases 2–9: see ROADMAP.md.
 
-## Known bugs
-None.
+## Known bugs / limitations
+- No Playwright yet (planned for Phase 6 when there are real pages).
+- Real Alpaca and real Ollama both verified on Jason's Mac 2026-12-20. Ollama was installed via Homebrew and is not auto-started at login (`brew services start ollama`).
 
 ## Decisions made
-See DECISIONS.md D-001 … D-010. D-001 to D-005 are defaults awaiting Jason's confirmation.
+DECISIONS.md D-001 … D-026. D-024 confirmed by Jason ($3 is a target only). D-001 to D-005 are defaults awaiting Jason's confirmation.
 
 ## Files created or modified
-CLAUDE.md, PROJECT.md, ROADMAP.md, PROGRESS.md, DECISIONS.md, NEXT_SESSION.md
+CLAUDE.md, PROJECT.md, ROADMAP.md, PROGRESS.md, DECISIONS.md, NEXT_SESSION.md, README.md, Makefile, docker-compose.yml, .gitignore, .env.example, docs/openapi.yaml, backend/** , frontend/** , scripts/.gitkeep
 
-## Latest test results
-No code yet.
+## Latest test results (2026-12-20, Phase 2)
+- `go test -race ./...` all pass (api, app incl. market end-to-end against a fake Alpaca server, config, logging, market, market/alpaca, storage, cmd/marketcheck).
+- Not yet run against the real Alpaca API (keys only on Jason's Mac): Jason runs `make market-check`.
+
+## Earlier test results (2026-12-20, Phase 1)
+- `make test`: go vet clean; go test pass (api, app, config, logging, storage); tsc typecheck clean; Vitest 3/3 pass.
+- `make lint`: gofmt clean, oxlint clean.
+- Native run: backend on 127.0.0.1:8080 creates ./data/microtrader.db, migrates to v1, health 200; unauthenticated POST → 401 and audit row; Vite dev server on :5173 renders "Healthy / Connected (schema v1) / Live trading Disabled".
+- Docker Compose: both images build, backend container healthy, dashboard on 127.0.0.1:3000, `/api` proxied through nginx, token guard works.
 
 ## Exact next task
-1.2: create `backend/go.mod`, `internal/config` (env + optional .env, validation), `internal/logging` (slog JSON), with unit tests.
+Phase 8 prep: see NEXT_SESSION.md.

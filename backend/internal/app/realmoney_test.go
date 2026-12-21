@@ -1,0 +1,61 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+)
+
+func TestLiveLockedByDefault(t *testing.T) {
+	a := newTestApp(t, nil)
+	code, body, _ := call(t, a, "GET", "/api/v1/live", "", "")
+	if code != 200 || body["active"] != false || body["dry_run"] != true || body["can_arm"] != false || body["max_capital_cents"] != float64(10000) {
+		t.Fatalf("%d %v", code, body)
+	}
+	if code, _, _ := call(t, a, "POST", "/api/v1/live/arm", "", `{"phrase":"ARM LIVE TRADING WITH $100.00"}`); code != 401 {
+		t.Fatalf("arm without token: %d", code)
+	}
+	code, body, _ = call(t, a, "POST", "/api/v1/live/arm", "tok", `{"phrase":"ARM LIVE TRADING WITH $100.00"}`)
+	if code != 409 || !strings.Contains(body["error"].(string), "not configured") {
+		t.Fatalf("arm while inactive: %d %v", code, body)
+	}
+	if a.paper != nil || a.cfg.EffectiveTradingMode() != "simulation" {
+		t.Fatal("live client built in simulation mode")
+	}
+}
+
+func TestLiveModeNeedsKeychainKeys(t *testing.T) {
+	keychainRunner = func(context.Context, string, ...string) ([]byte, error) { return nil, errors.New("exit status 44") }
+	defer func() { keychainRunner = nil }()
+	_, err := tryTestApp(t, map[string]string{"TRADING_MODE": "live", "LIVE_TRADING_ENABLED": "true", "ALPACA_API_KEY": "PKX", "ALPACA_SECRET_KEY": "s"})
+	if err == nil || !strings.Contains(err.Error(), "Keychain") {
+		t.Fatalf("want keychain error, got %v", err)
+	}
+}
+
+func TestLiveModeStartsInDryRun(t *testing.T) {
+	keychainRunner = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		if args[4] == "key_id" {
+			return []byte("AKLIVETEST\n"), nil
+		}
+		return []byte("secret\n"), nil
+	}
+	defer func() { keychainRunner = nil }()
+	a, err := tryTestApp(t, map[string]string{"TRADING_MODE": "live", "LIVE_TRADING_ENABLED": "true", "ALPACA_API_KEY": "PKX", "ALPACA_SECRET_KEY": "s",
+		"BROKER_TRADE_STREAM": "false"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.paper == nil || a.cfg.EffectiveTradingMode() != "live" || !a.live.Config().Active || !a.live.Config().DryRun {
+		t.Fatalf("live wiring: %+v", a.live.Config())
+	}
+	// Dry run cannot be armed (nothing would be sent anyway).
+	code, body, _ := call(t, a, "POST", "/api/v1/live/arm", "tok", `{"phrase":"ARM LIVE TRADING WITH $100.00"}`)
+	if code != 409 || !strings.Contains(body["error"].(string), "LIVE_DRY_RUN") {
+		t.Fatalf("arm in dry run: %d %v", code, body)
+	}
+	if !a.autopilotRealMoney() {
+		t.Fatal("autopilot must need approval in live mode")
+	}
+}

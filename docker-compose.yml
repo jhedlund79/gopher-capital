@@ -1,0 +1,37 @@
+# Backend + frontend only. Ollama runs natively on macOS for Apple GPU
+# acceleration; containers reach it at host.docker.internal:11434.
+# Ports are published on 127.0.0.1 only.
+services:
+  backend:
+    build:
+      context: ./backend
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      APP_HOST: 0.0.0.0
+      APP_PORT: "8080"
+      DATABASE_PATH: /data/microtrader.db
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL_DOCKER:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      # Named volume so the non-root container user owns the files on every OS.
+      # Native runs (make run-backend) use ./data instead; the two are separate databases.
+      - microtrader-data:/data
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:80"
+    restart: unless-stopped
+
+volumes:
+  microtrader-data:

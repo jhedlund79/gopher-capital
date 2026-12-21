@@ -1,0 +1,69 @@
+import { expect, test } from '@playwright/test'
+
+import { mockApi } from './mockApi'
+
+test.beforeEach(async ({ page }) => mockApi(page))
+
+test('overview shows account, chart and navigation', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByText('$1,001.90').first()).toBeVisible()
+  await expect(page.getByTestId('equity-chart')).toBeVisible()
+  await page.getByRole('link', { name: 'Positions & orders' }).click()
+  await expect(page).toHaveURL(/#\/trading/)
+  await page.getByRole('tab', { name: 'Orders' }).click()
+  await expect(page.getByText('insufficient buying power')).toBeVisible()
+})
+
+test('scanner page draws the price chart', async ({ page }) => {
+  await page.goto('/#/scanner')
+  await expect(page.getByTestId('symbol-chart')).toBeVisible()
+  await expect(page.locator('[data-testid=symbol-chart] canvas').first()).toBeVisible()
+})
+
+test('controls are authorized automatically and report API errors', async ({ page }) => {
+  await page.goto('/#/controls')
+  await expect(page.getByTestId('token-auto')).toBeVisible()
+  await expect(page.getByLabel('API token')).toHaveCount(0)
+  const pause = page.getByRole('button', { name: 'Pause entries' })
+  await expect(pause).toBeEnabled()
+  await pause.click()
+  await expect(page.getByText('invalid or missing API token')).toBeVisible()
+})
+
+test('falls back to a token box when automatic sign-in is unavailable', async ({ page }) => {
+  await page.unrouteAll()
+  await mockApi(page, { autoToken: false })
+  await page.goto('/#/controls')
+  const pause = page.getByRole('button', { name: 'Pause entries' })
+  await expect(pause).toBeDisabled()
+  await page.getByLabel('API token').fill('typed')
+  await expect(pause).toBeEnabled()
+})
+
+test('backtesting page shows runs, metrics, curve and trades', async ({ page }) => {
+  await page.goto('/#/backtest')
+  await expect(page.getByRole('heading', { name: 'November, momentum + ORB' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Strategies' }).getByRole('button', { name: /Opening-range breakout/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('backtest-detail').getByRole('table', { name: 'Results by strategy' })).toBeVisible()
+  await expect(page.getByTestId('backtest-detail').getByTestId('equity-chart')).toBeVisible()
+  await expect(page.getByText('Profit factor')).toBeVisible()
+  const run = page.getByRole('button', { name: 'Run backtest' })
+  await expect(page.getByTestId('token-auto')).toBeVisible()
+  await run.click()
+  await expect(page.getByText('invalid or missing API token')).toBeVisible()
+})
+
+test('theme toggle switches light and dark and is remembered', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto('/')
+  const html = page.locator('html')
+  await expect(html).toHaveClass(/dark/)
+  await page.getByRole('button', { name: 'Color theme' }).click()
+  await page.getByRole('menuitemradio', { name: 'Light theme' }).click()
+  await expect(html).not.toHaveClass(/dark/)
+  await page.reload()
+  await expect(html).not.toHaveClass(/dark/)
+  await page.getByRole('button', { name: 'Color theme' }).click()
+  await page.getByRole('menuitemradio', { name: 'Match system theme' }).click()
+  await expect(html).toHaveClass(/dark/)
+})

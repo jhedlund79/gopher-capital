@@ -26,7 +26,7 @@ Architecture decision log. Newest last. Entries marked **[DEFAULT — confirm wi
 ## D-007 Migrations embedded and applied at startup — 2026-12-20
 - golang-migrate with an `iofs` source over `embed.FS`; the server migrates up on boot, so a fresh checkout just runs. A dirty migration state stops startup with a clear error.
 
-## D-008 sqlc deferred until Phase 2 — 2026-12-20
+## D-008 sqlc deferred until Phase 2 — 2026-12-20 (done: wired in Phase 2.4)
 - Phase 1 has only a handful of trivial queries. sqlc (config + generated code) is introduced in Phase 2 when market-data queries make it worthwhile. Plan still calls for sqlc; this only changes timing.
 
 ## D-009 Config from environment, optional `.env` — 2026-12-20
@@ -34,3 +34,215 @@ Architecture decision log. Newest last. Entries marked **[DEFAULT — confirm wi
 
 ## D-010 Frontend: Vite + React + TS + Tailwind; shadcn/ui and charts later — 2026-12-20
 - Phase 1 only proves the frontend builds, tests, and talks to `/api/v1/health` through the Vite dev proxy (and nginx in Docker). shadcn/ui and Lightweight Charts are added in Phase 6 when pages exist.
+
+## D-011 Docker database lives in a named volume — 2026-12-20
+- The backend container runs as a non-root user; a `./data` bind mount is root-owned on Linux and failed to open. The `microtrader-data` named volume works on every OS. Native runs keep using `./data/`, so Docker and native runs have separate databases.
+
+## D-012 pnpm installed directly, not via Corepack — 2026-12-20
+- Node 25+ no longer bundles Corepack, so the frontend Dockerfile runs `npm install -g pnpm@<pinned>`. `package.json` still declares `packageManager` for local tooling.
+
+## D-013 Frontend linting with oxlint — 2026-12-20
+- The current Vite template ships oxlint instead of ESLint; kept as-is (fast, zero config).
+
+## D-014 Market data prices stored as float64 / REAL — 2026-12-20
+- Bars and quotes are observations used by indicators, which are floating-point anyway. The no-float rule in CLAUDE.md applies to accounting (cash, fills, P&L); Phase 5 converts prices to fixed-point at the simulated-broker boundary.
+
+## D-015 Alpaca endpoints and feed — 2026-12-20
+- Bars and quotes from `data.alpaca.markets` with `feed=iex` sent explicitly (API default is sip, rejected on the free plan). `adjustment=raw` for intraday work.
+- Assets and the market calendar come from the **paper** trading host (`paper-api.alpaca.markets`), `GET` only. Calendar uses `/v3/calendar/XNYS`, falling back to `/v2/calendar` (marked legacy in the docs) on 404.
+- Client-side limit of 180 requests/min (free plan allows 200), retries on 429/5xx with backoff honoring `X-RateLimit-Reset`.
+- The client has no method that can send anything but GET; a test enforces it.
+
+## D-016 Calendar coverage table — 2026-12-20
+- `market_calendar_coverage` records which date ranges were fetched, so "no session on this date" (holiday) is distinguishable from "never fetched" (unknown → treat market as closed and refuse to trade).
+
+## D-017 Only complete, valid bars are stored — 2026-12-20
+- A bar still forming at sync time is skipped and fetched on the next sync, so the database never holds a partial candle. Bars failing sanity checks (non-positive prices, inconsistent OHLC, off-minute timestamps) are dropped and reported. Missing bars are reported as coverage warnings, not errors, because IEX legitimately has no bar for minutes without IEX trades.
+- Staleness is an error only while the session is open: newest complete bar older than 3 bar lengths (configurable).
+
+## D-018 Long-term goal: autonomous real-money trading after the simulation — 2026-12-20 (Jason)
+- Jason wants the app, after the 30-day simulation and evaluation, to trade real money autonomously.
+- **Nothing changes for Phases 1–8:** live trading stays disabled and unbuilt; `LIVE_TRADING_ENABLED=true` and non-paper Alpaca hosts are still rejected by config. Enabling real money will be its own phase (after Phase 9), built only when Jason explicitly authorizes it, with its own risk review.
+- Integration path: call Alpaca's REST and WebSocket APIs directly from Go (not via the Alpaca MCP server).
+- Shape for later: the market-data client (`internal/market/alpaca`) stays read-only. Order execution will be a separate `Broker` interface (Phase 5) implemented first by the local simulator, then by an Alpaca paper broker (Phase 9), and only later by an Alpaca live broker in its own package. Risk checks sit in front of every broker implementation, so swapping simulator → paper → live does not bypass them.
+
+## D-019 UI: monochromatic design with shadcn/ui — 2026-12-20 (Jason)
+- The dashboard uses shadcn/ui components with a monochrome (neutral grayscale) theme. Status is shown with text, icons and weight rather than color hues. Colour is reserved for nothing except, if ever needed, a single destructive/alert treatment.
+- This moves shadcn/ui forward from Phase 6 to now (supersedes that part of D-010). Lightweight Charts still arrives in Phase 6, styled in grayscale.
+
+## D-020 Momentum strategy shape — 2026-12-20
+- Long-only (short selling is disabled by the plan). Entry requires *all* checks (trend EMA9>EMA21, close>EMA9, close>VWAP, RSI in (50,70), 6-bar ROC ≥0.2%, relative volume ≥1.5, ATR>0, price ≥$5, not in first 15 / last 30 minutes). Exit on *any* of: close<EMA9, close<VWAP, EMA9<EMA21, RSI≥80, ≤10 min to close. Stop = 1.5×ATR, target = 3×ATR. All values are experimental defaults stored in `strategy_parameters`.
+- Every evaluation lists each named check with pass/fail and numbers, so any signal can be explained.
+- Relative volume compares the same time of day across the previous 10 sessions (removes the intraday volume smile).
+
+## D-021 Signals are idempotent and recorded only while the market is open — 2026-12-20
+- `signal_uid` = strategy|version|params_hash|symbol|timeframe|bar|action, UNIQUE in SQLite, so re-scans and restarts never duplicate a signal. Scans while closed are informational only (shown in the dashboard, not stored).
+- Scans skip a symbol when today's data is stale or has invalid bars (protection against stale/invalid data).
+
+## D-022 Local AI: modes, gate fail-safe, local-only runtime — 2026-12-20
+- `AI_MODE`: `off` (no AI), `advisory` (analyses stored and shown, never affect trades), `gate` (default when OLLAMA_MODEL is set). In gate mode the AI may only **veto entries**: an entry is allowed only if the model returned a valid BUY with confidence ≥ `AI_MIN_CONFIDENCE` (0.6). Invalid JSON, timeouts, runtime down, or any other action block the entry (fail safe). Exits, stops and risk shutdowns never wait for or depend on the AI.
+- The AI cannot place orders, change risk limits, or see balances/credentials; it only receives the strategy evaluation, indicators and recent bars.
+- `OLLAMA_BASE_URL` must be loopback or a private address (`ai.CheckLocalURL`); hosted AI is refused (CLAUDE.md: no cloud AI).
+- Every request and raw response is stored (`ai_analyses`), including invalid ones, with model, prompt version, latency and tokens, so models can be compared (`/ai/models/stats`). Calls use temperature 0 and a fixed seed for repeatability.
+- Model choice is Jason's on his Mac; `make ai-check` verifies any installed model. A ~14–20 GB quantized model fits his 32 GB machine; check the exact tag in the Ollama library before pulling.
+
+## D-023 Money is integer cents — 2026-12-20
+- Cash, cost basis, fills, fees, P&L, limits and snapshots are `money.Cents` (int64) and INTEGER columns. Market data prices stay float64 (D-014) and are converted at the boundary with an explicit direction: buys round **up**, sells round **down** (worst case for the trader). Whole shares only in v1 (no fractional shares).
+
+## D-024 Risk per trade: $5 is a hard cap, $3 is an informational target — 2026-12-20
+- The plan says "planned risk per trade $3–$5". With a $250 max position (= $500 exposure / 2 positions) and 1.5×ATR stops on 5-minute bars, planned risk is usually well under $3 (e.g. 2 shares × $0.30). Enforcing $3 as a floor would block almost every trade, so the sizer targets the $5 cap and records "below $3 target" as a non-blocking check on every entry. **Confirmed by Jason 2026-12-20: keep $3 as a target only.**
+- Position size = min(by $5 risk, by $250 position value, by remaining $500 exposure, by available cash).
+
+## D-025 Simulated execution model — 2026-12-20
+- Market buys fill at the stored ask + 5 bps slippage (min 1 cent/share), sells at the bid − slippage. Limit orders fill only when marketable and never through the limit. Fees: $0 commission (Alpaca stocks are commission-free) plus 0.3 bps on sells (≥1 cent) as a conservative stand-in for SEC/FINRA fees. All configurable (`SIM_*`).
+- Partial fills: each fill is limited to the displayed size at the touch (1 share per size unit, the conservative reading); the remainder works on later ticks. Unfilled entry remainders are canceled after 2 minutes.
+- Quotes older than 2 minutes are not executable. If no usable quote exists, exits (only) use the last complete bar's close ± a 20 bps assumed spread (`bar_fallback`, ≤15 minutes old), flagged on the fill.
+- Stops are checked against the bid **and** the low of every complete bar since entry. A stop touched between polls exits at no better than the stop price minus slippage, even if the price has recovered (`WorstPrice`).
+- Order + first fill are one SQLite transaction; client order id `entry|<signal uid>` makes resubmission idempotent.
+
+## D-026 Position management policy — 2026-12-20
+- Intraday only: every position is closed 10 minutes before the close (`end_of_day`); anything still open on a later date is closed at the first tick (`overnight_carry`).
+- Daily loss shutdown: when equity − start-of-day equity ≤ −$10 (realized + unrealized), the day is halted (persisted), working entry orders are canceled and **all positions are closed at market** (`daily_loss`). No new entries until the next exchange date.
+- Pause: no new entries, positions still managed. Emergency stop: pause + cancel all orders + close all positions. Stop/abort requires a flat book. At the 30-day end: no new entries, close positions, then mark completed.
+- Restart: the active session resumes; stale entry orders are canceled; cash and positions are replayed from fills and a mismatch pauses the session (resume refuses until it reconciles).
+
+## D-027 Backtest model — 2026-12-20
+- A backtest replays stored bars through the **same** scanner, strategy, risk engine and simulated broker as the forward simulation, on a throwaway SQLite database, with a simulated clock that steps to each bar end + 1 s. Only completed bars are visible (no look-ahead).
+- Historical quotes are not available on IEX, so the quote is the last completed bar close ± half of an assumed 10 bps spread; it is unusable if the last bar is more than two bars old (no trading through gaps). Slippage, fees, the $5 risk cap, exposure, daily-loss and end-of-day rules are the live settings.
+- The local AI is **not** replayed (it would take hours and is not deterministic); backtests measure the deterministic strategy + risk rules. Partial fills are off (no displayed size).
+- Each run stores its request, strategy params hash, limits, assumptions and a fingerprint (hash of inputs + every bar); same inputs give the same result. One run at a time in the background; history can be downloaded first (read-only Alpaca calls).
+- 2026-12-20 (Jason's request): a backtest can set its own starting capital ($100–$10M). With "Scale risk limits with capital" (default on in the dashboard), exposure, position value, risk per trade and the daily loss limit are multiplied by capital / configured capital; position and trade counts stay the same. Without it, the $1,000-sized dollar limits apply unchanged. The choice is recorded in the run's assumptions and fingerprint.
+
+## D-028 Fractional shares — 2026-12-20 (Jason chose this)
+- The simulator and risk sizing trade fractional shares, so the $250 position cap works for any share price (e.g. AXP at ~$290 buys ~0.86 shares). Alpaca supports fractional orders, so this matches a future real account.
+- Quantities are stored as integer **micro-shares** (`money.Shares`, 1 share = 1,000,000); SQLite columns stay INTEGER (migration 000008 multiplied existing rows by 1e6). JSON shows decimal shares.
+- Value = price × qty rounded up to a cent for buys and down for sells (`money.ValueUp/ValueDown`); sizing rounds the quantity down (`money.SharesFor`), so cost never exceeds a limit. Minimum order $1 (`Limits.MinOrderValue`). Partial sells prorate cost basis exactly (`money.Prorate`).
+- `SIM_FRACTIONAL_SHARES=false` returns to whole shares.
+
+## D-029 Chart colours from shadcn/ui's chart palette — 2026-12-20 (Jason)
+- Charts use shadcn/ui's neutral-theme chart tokens `--chart-1..5` (light: orange, teal, slate blue, yellow, amber; dark: blue, green, amber, violet, red), plus `--chart-up` (chart-2) and `--chart-down` (chart-1 light / chart-5 dark) for rising and falling prices. Everything else stays monochrome (D-019).
+- Lightweight Charts can't read CSS oklch variables, so `chartColors()` in `src/lib/chartTheme.ts` resolves them to rgb at draw time; charts redraw on theme change. New charts must use `chartColors()` (or Tailwind `chart-*` classes for HTML), never hard-coded hues.
+
+## D-030 AI Elements for AI explanations — 2026-12-20 (Jason)
+- Jason asked to use shadcn/ui AI Elements where they fit. They are copy-in patterns, so we use the shadcn `Trace` component (installed from the `radix-vega` registry style, since `new-york-v4` has no `trace` item) plus HoverCard, Progress and Collapsible.
+- `src/components/ai/AnalysisTrace.tsx` shows each stored model review as a Chain of Thought: strategy proposal (collapsible exact prompt, Tool pattern), model reply (collapsible raw JSON), schema validation, Reasoning (collapsible, with risk flags), and what the deterministic gate did. A Context hover shows prompt + reply tokens against `num_ctx` (now in GET /ai/status).
+- The gate line is computed client-side by `gateVerdict()` in `src/lib/ai.ts`, which mirrors the backend `EntryVerdict`; it is explanation only. Shadow (leaderboard) models get no gate line.
+- Skipped: `code-block` (would overwrite our custom Button and pull in a highlighter); raw text uses a styled `<pre>`. Trace and HoverCard were patched to Radix `data-[state=…]` selectors and a local `shimmer` utility, since the radix-vega CSS isn't installed.
+- Reuse `AnalysisTrace` wherever AI reasoning is shown (trade journal, tuner explanations) instead of new layouts.
+
+## D-031 SIP history for backtests; live feed stays a .env choice — 2026-12-20 (Jason)
+- New `ALPACA_HISTORY_FEED` (default `sip`). History downloads for backtests use it; SIP requests end 16 minutes before now because Alpaca's free plan refuses the latest 15 minutes of SIP. If Alpaca still refuses SIP (403 → `market.ErrNotPermitted`), the download falls back to IEX and the backtest says so in its warnings.
+- Backtests replay the history feed only when every symbol has bars stored for it in range; otherwise they use the live feed with a warning. The feed is part of the fingerprint and shown on each result.
+- `ALPACA_DATA_FEED` (iex | sip) remains the live feed for polling, quotes and the simulation. It is a .env setting (restart to apply), not a dashboard toggle, so a running 30-day session can't switch feeds mid-run by accident. Real-time SIP needs the paid Algo Trader Plus plan. A session records the feed it started with.
+- Market status returns `history_feed` and `history_note`; data-limitations text follows the live feed (`market.FeedLimitations`). `make market-check` probes SIP history access with Jason's keys.
+
+## D-032 App icon "Chip chart" — 2026-12-20 (Jason picked it)
+- The mark is a chip outline with pins and a rising line (24 x 24 grid, round caps). `src/components/AppLogo.tsx` draws it in currentColor for the sidebar header (inverts with the theme); `scripts/gen-icons.py` draws the favicon, PWA and Apple touch icons from the same coordinates, white on #0a0a0a. Regenerate with `python3 scripts/gen-icons.py` after any change.
+
+## D-033 Full-product features beyond the plan — 2026-12-20 (Jason asked for all 21)
+Added on branch `claude/project-thread-t7s4cn`: performance, trade journal, 30-day/daily reports, activity log, settings overrides (stored in `application_settings` as `settings.<section>`, validated, never able to enable live trading), alerts (macOS + optional ntfy, deduped), nightly `VACUUM INTO` backups + CSV export (formula-injection guarded), mode badge, ⌘K palette. Reporting reads use hand-written SQL (`storage.InsightsStore`) rather than sqlc to keep large read-only joins readable.
+
+## D-034 Daily screener and effective universe — 2026-12-20 (Jason prioritised)
+Alpaca most-actives (top 50) and top gainers (top 30) are merged and ranked, filtered (ticker format, exclude list, max move %, min/max price, active tradable US equity on a listed exchange). Runs ~9:20 and ~9:50 ET plus on demand. Effective universe = watchlist ∪ today's picks ∪ open positions, capped at 60 symbols (Alpaca 200 calls/min). Picks only widen what is scanned; every entry still needs a signal and the risk engine. Backtests do not replay the screener (no historical lists; survivorship bias). Last result stored as `screener.last`.
+
+## D-035 Risk-appetite presets — 2026-12-20 (Jason)
+Conservative / Balanced / Aggressive in `internal/profiles` bundle risk limits and momentum entry filters. Balanced = plan defaults. All respect exposure ≤ starting capital and the $5 per-trade cap. Switchable from the header, Overview, Settings and ⌘K (token + confirm, audited, no restart). Hand edits show as "Custom". Backtests accept `profile`, and comparisons replay up to 4 variants with a walk-forward split (migration 000010).
+
+## D-036 Market regime and news/earnings — 2026-12-20
+Deterministic SPY (optional QQQ) regime from 20/50-day EMAs plus intraday drawdown; risk_off blocks (or shrinks) new entries through risk-engine gates that never touch exits; same function in backtests. Alpaca News headlines cached (migration 000011); Alpaca has no earnings calendar, so earnings are detected from headlines and labelled so; skip-earnings-day on by default. AI prompt v2 adds the regime and up to 5 sanitised headline titles marked untrusted.
+
+## D-037 Multiple strategies — 2026-12-20
+Opening-range breakout added beside momentum (ORB off by default). Strategies enable/disable via `strategies.enabled`; at least one stays on. All entries pass one risk engine. Trade attribution comes from the entry order's signal UID; performance, reports and backtests break P&L down by strategy.
+
+## D-038 Live updates and AI leaderboard — 2026-12-20
+Server-sent events (`GET /api/v1/events/stream`) from a bounded in-process bus; no secrets or settings values in payloads; polling stays as fallback; no Alpaca websocket (one IEX connection, ~30 symbols, and 1-minute polling already suits 5-minute bars). Up to 3 shadow Ollama models review signals after each decision, never affecting it; verdicts in `ai_shadow_verdicts` (migration 000013), scored on the AI models page.
+
+## D-039 Start at login, setup wizard, PWA — 2026-12-20
+`FRONTEND_DIR` makes the Go server serve the built dashboard (single process). launchd agents `com.microtrader.server` and `com.microtrader.ollama` via `make install-agents` (not yet run on a real Mac). `GET /api/v1/setup/status` returns booleans only. The service worker caches the app shell only, never API responses.
+
+## D-040 Autopilot: guarded autonomous tuning — 2026-12-20 (Jason: "as autonomous as possible")
+The autopilot may change strategy parameters and activate AI-designed rule strategies without human approval, only when walk-forward guardrails pass on the full stored history: 30% held out; beat out-of-sample net P&L by max(10%, $2); drawdown no worse than current +10% plus 1% of capital; ≥6 trades per half; parameter step ≤25% of range; one promotion per cycle; 72h cooldown; 5-session monitoring with automatic rollback; auto-pause after 2 rollbacks in 14 days. Risk limits, the $5 cap, exposure ≤ capital, position caps and the kill switch are never tunable. Every change is stored (migration 000015), audited (`autopilot`), alerted and revertible in one click. The local AI may propose candidates and explain changes; backtest numbers decide.
+
+## D-041 AI strategy lab — 2026-12-20 (Jason: "use AI to come up with its own strategy")
+AI-designed strategies are declarative RuleSpec JSON over a fixed feature whitelist (`internal/rules`), compiled by our code; model-written code is never run. Invalid output is dropped. Candidates (local AI or 5 built-in seeds) are scored on all stored history with a 70/30 split; activation requires passing the lab gates (migration 000014). The autopilot proposes new specs each cycle, replays them with the enabled strategies, re-checks the lab gates and activates at most 3 rule strategies; rollback retires them. Store lives in `internal/lab/labstore` to avoid an import cycle.
+
+## D-042 Paper broker and safeguards (off by default) — 2026-12-20
+`internal/broker/alpacapaper` talks only to `https://paper-api.alpaca.markets` (constructor and every request refuse other hosts), uses fixed `client_order_id`s, and resolves uncertain sends by lookup, never by resending. Used only with `TRADING_MODE=paper` and `PAPER_BROKER_ENABLED=true`; the simulator stays the default. Safeguards run after the risk engine and before entries (never exits): persistent kill switch (API, dashboard, `make kill-switch`), reconciliation halt, buying power/settlement/day-trade limits read from the account, max notional, price collar, stale-quote guard. The live-readiness checklist is informational: `live_trading_allowed` is always false. There is still no live order code.
+
+## D-043 Unattended operation and account-level limits — 2026-12-20 (Jason: build all production must-haves)
+- Dead-man's switch: the app pings an outside check (`HEARTBEAT_URL`, healthchecks.io style) every minute while healthy; while unhealthy it pings `HEARTBEAT_FAIL_URL` or stays silent. "Unhealthy" = database down, kill switch engaged, reconciliation or account-limit halt, stale data while open, or a failing critical self-check (clock off by >5 s, disk below `MIN_FREE_DISK_MB`). The URL is never logged or shown.
+- Phone kill switch: the app subscribes (outbound only) to a private ntfy topic. `kill|stop <secret>` engages, `flatten <secret>` engages and closes everything. There is deliberately no remote release, resume or buy. Only messages published after the listener started count.
+- The launchd agent runs the server under `caffeinate -ism`; `make mac-setup` checks/sets pmset (sleep 0, autorestart 1, powernap 0) and reports auto-login, FileVault and auto-update risks. A wall-vs-monotonic clock gap of 3+ minutes is reported as "the Mac was asleep".
+- Account limits (safeguards config, editable, never tunable by the autopilot): weekly loss 5% (equity vs 7 days ago or since re-arming), drawdown 10% from the peak since re-arming → kill switch + flatten; >20 orders in an exchange day → kill switch without flatten (runaway breaker); ≥4 entries in a rolling minute → entry blocked. Releasing the kill switch re-arms the limits from the current equity. A new session (new account) starts tracking afresh.
+
+## D-044 Broker-held protective stops — 2026-12-20
+- With the paper broker (and any future live broker), every open position also has a DAY stop (market) sell order resting at Alpaca for its full quantity at the position's stop price (`BROKER_PROTECTIVE_STOPS=true` by default). Alpaca accepts fractional stop orders with DAY time in force; bracket/OTO orders do not take fractional quantities, so the stop is placed after the entry fills, on the next order-processing tick.
+- Stops are recorded first (`protective_stops`, migration 000017) and use deterministic client ids `mt-stop-<hash(account|symbol|seq)>`, so an uncertain placement is resolved by lookup, never by resending.
+- Before any other sell of a symbol the broker cancels its resting stop and waits for Alpaca to confirm (Alpaca holds shares for open sell orders). If the stop filled meanwhile, its fill is booked as an exit order with reason `broker_stop`, and the new sell is refused locally as larger than the position.
+- Quantity or price changes replace the stop (cancel, then place). Stops are only placed while the market is open; positions are intraday, so DAY expiry at the close is intended. The engine's own minute-by-minute stop checks remain as a second line.
+- Reconciliation treats open `mt-stop-` sell orders as expected while the local book holds the symbol, and flags one for a symbol the book does not hold.
+
+## D-045 Fill and cash reconciliation with the broker — 2026-12-20
+- Besides positions and open orders, reconciliation (every minute, paper broker) now compares, for the last 3 days: every final local order with fills against Alpaca's record of the same order (filled quantity exact, average price within 1 cent), and Alpaca orders with fills that this app never placed (manual trades). Orders that changed in the last 2 minutes are skipped (a fill may be booked on one side first). Protective-stop executions map to their local `broker_stop` exits.
+- Cash: the local ledger is the session's virtual capital, not the Alpaca account, so the check is on movements. A baseline pairs Alpaca cash with local cash when nothing is in flight; afterwards both must move by the same amount within $1 + 2 cents per fill (local fees are estimates). Deposits, withdrawals, paper-account resets, real fees or outside trades show up as drift.
+- Problems feed the existing rule: two mismatching checks in a row halt entries until cleared. Clearing a halt re-baselines cash from the balances at that moment (the person has looked at the account). The latest drift is shown in the reconciliation state (`cash_drift_cents`).
+
+## D-046 Continuous sessions — 2026-12-20
+- Production use is ongoing, not a 30-day run. `POST /api/v1/simulation/start {"continuous": true}` (or `CONTINUOUS=1 make sim-start`) starts a session with no planned end. It is stored as a duration of 36,500 days (`simulation.ContinuousDays`) so every existing end-of-session rule and the schema (duration_days > 0) stay unchanged; `continuous` in the session JSON is derived from that.
+- Everything that matters day to day already rolls over per exchange date: daily loss state, trade counts, daily reports, account-level weekly/drawdown limits (D-043). The 30-day final report is generated only when a session ends (on Stop for a continuous one).
+- The 30-day simulation (Phase 8) still uses the configured `SIMULATION_DURATION_DAYS`.
+
+## D-047 Autopilot rules for real money — 2026-12-20
+- **Drift cap:** each parameter stays within `max_drift_pct` (default 50%) of its range from an anchor, however many 25% steps it takes. The anchor is the strategy's parameters when the autopilot first saw it, or whatever a person last accepted (`POST /autopilot/reanchor`).
+- **Holdout budget:** every out-of-sample replay "peeks" at the held-out sessions; after `holdout_budget` (default 40) peeks on one holdout, finalists are marked `not_applied` until the holdout has rolled forward by a fifth of its length. This limits winners found by repeated testing on the same data.
+- **Consistency:** the holdout is cut into `consistency_blocks` (default 3) blocks; a winner may trail the current settings in at most one.
+- **Approval:** with `require_approval`, or whenever real money is at stake (`LIVE_TRADING_ENABLED`, which cannot be on today), a winner becomes a proposal (`action=promote, status=proposed`) that changes nothing until approved (`POST /autopilot/approve/{id}`; re-checked against the current settings, then monitored) or dismissed; proposals expire after 72 hours and a newer one replaces an older one. Unapplied proposals do not start a cooldown.
+- For the future live phase: a change should run its monitoring period on paper or simulation before it is proposed for the live account. That is part of the live-trading build (needs Jason's authorization, D-018).
+
+
+## D-048 Paper-vs-sim fill calibration — 2026-12-20
+- The paper broker records the quote at submit (in memory) and books each fill with that quote's bid/ask and the touch (ask for buys, bid for sells) as its base, so `fills.slippage_cents` for `alpaca_paper` fills is real slippage. A restart loses pending quotes; those fills are left out.
+- `internal/calibration` measures slippage in bps against the touch over the last 90 days of paper fills (all accounts). After 30 measured fills it recommends the 75th percentile rounded up, capped at 100 bps (larger values mean a stale quote, not slippage).
+- `SIM_SLIPPAGE_AUTO` (default true): backtests and the autopilot use `max(SIM_SLIPPAGE_BPS, recommended)`. Calibration only ever makes the model more pessimistic. The live simulation engine keeps `SIM_SLIPPAGE_BPS`; raise it by hand if the report says so.
+- `GET /api/v1/calibration` shows the report; the self-check adds a `fill_calibration` check that fails when real fills are worse than configured.
+
+## D-049 Account type and live data feed — 2026-12-20
+- `ACCOUNT_TYPE` (cash | margin, default **cash**) declares the account the app plans to trade in. FINRA Regulatory Notice 26-10 replaced the PDT rule with an intraday margin standard, so a cash account is no longer about avoiding day-trade counts; it is about no borrowing, no margin calls and settled-cash-only buys (T+1, no good-faith or free-riding violations), which suits a ~$1,000 account.
+- With cash, a margin Alpaca paper account is traded as cash: buying power is capped at non-marginable funds and settlement is enforced. The account snapshot shows `broker_type` when this happens.
+- Readiness checklist adds `account_type` and `data_feed`. IEX stays fine for paper; the checklist marks it not met for real money and asks for `ALPACA_DATA_FEED=sip` (paid plan). Nothing switches automatically.
+
+## D-050 Paper soak before any live broker — 2026-12-21
+- Jason chose "Paper soak first": run on Alpaca paper (TRADING_MODE=paper, PAPER_BROKER_ENABLED=true, BROKER_PROTECTIVE_STOPS=true) for a few weeks before deciding on the real-money broker (must-have 12). No live order code is written until he decides after the soak.
+- What to watch during the soak: reconciliation halts (none expected), cash drift, protective stop placements and fills, fill calibration reaching 30 fills, loss-limit and breaker trips, heartbeat gaps.
+
+## D-051 Offsite backups and restore drills — 2026-12-21
+- `BACKUP_OFFSITE_DIR` (empty = off; e.g. iCloud Drive or an external drive) receives a copy of every backup, written to a `.partial` name and renamed; newest `BACKUP_OFFSITE_KEEP` (30) kept. The database holds no keys.
+- Every backup is restore-drilled (opened read-only: integrity check, schema version equals the app's, session/order/fill counts). Result stored under settings key `backup.last_drill`; failures alert. `POST /api/v1/backups/drill`, `make backup-drill`, and a Settings button run it on demand.
+- The self-check adds a `backups` check: newest backup ≤ 4 days old, offsite configured, last drill OK.
+
+## D-052 Stock splits and trading halts — 2026-12-21
+- Splits come from Alpaca's corporate actions endpoint (GET only), refreshed once per exchange day for the universe and open positions. Stored bars are unadjusted (`adjustment=raw`), so an entry gate `stock_split` blocks a symbol from its ex-date for 5 calendar days; a split ahead on a held symbol alerts. Backtests still replay raw bars across splits (known limitation).
+- Halts: an exit that has worked for 3 minutes while the symbol's newest quote is 2+ minutes old (or missing) during market hours raises one "possible trading halt" alert per order and an audit event. The order keeps working; nothing else can trade a halted stock. Entries were already blocked by the stale-quote guard.
+
+## D-053 Order updates by streaming — 2026-12-21
+- With the paper broker active and `BROKER_TRADE_STREAM=true` (default), the app keeps a WebSocket to `wss://paper-api.alpaca.markets/stream` (no other host accepted; library `github.com/coder/websocket`), authenticates and listens to `trade_updates`.
+- Events are only a wake-up: within ~250 ms the engine runs the broker's normal REST order refresh (`Engine.ProcessOrders`), which books fills by cumulative delta. Duplicated, missed or out-of-order events change nothing; the once-a-minute processing stays as the fallback. Reconnects back off up to a minute. The ops page shows the connection, and a `trade_stream` self-check fails (non-critical) while it is down.
+
+## D-054 Chaos tests — 2026-12-21
+- `alpacapaper/chaos_test.go` runs 12 seeded random sessions (60 steps each) of buys, sells, order processing, Alpaca-side fills/cancels and process restarts, with 30% of requests failing as connection refused, a proxy 503, or a response lost after Alpaca handled it. After the network heals: no client order id reached Alpaca twice, every local order is final with the same filled quantity as Alpaca, and the local position equals Alpaca's net fills. Run with `-race`; reproducible by seed.
+- Ollama outages are covered by the AI package tests (gate fails safe: no trade).
+
+## D-055 Tax export — 2026-12-21
+- `GET /api/v1/export/tax.csv?year=YYYY[&session=]` (and a Settings button): one Form 8949-style row per closed trade (description, dates acquired/sold in New York time, proceeds net of fees, cost basis, code W with the disallowed amount, gain after adjustment, term), then a total line.
+- Wash sales are estimated: a loss is (partly) disallowed when the same symbol is bought within 30 days before or after the sale by a different trade that was still open on or after this lot's purchase, prorated by replacement shares. No lot chaining or basis carry-forward. It is for reconciling against Alpaca's 1099-B, which is authoritative; simulated sessions have no tax effect.
+
+## D-056 Optional read authentication — 2026-12-21
+- `API_READ_AUTH` (default false). When true, every GET/HEAD under `/api/` except `/api/v1/health` and `/api/v1/auth/local-token` needs `Authorization: Bearer $API_TOKEN` or the `mt_session` cookie. The cookie (HttpOnly, SameSite=Strict, Path=/api/) holds an HMAC keyed by the token, never the token, so links, CSV downloads and the event stream work. The local-token handshake sets it; a typed token gets it from `POST /api/v1/auth/session`. Terminal scripts send the bearer token on reads.
+- Default stays off: the server binds to 127.0.0.1 and `DASHBOARD_AUTO_TOKEN` already hands the token to any local program that asks, so read auth mainly matters together with `DASHBOARD_AUTO_TOKEN=false`.
+
+## D-057 Locked real-money broker built now — 2026-12-21
+- Jason asked for the real-money code to be "available as soon as the initial 30 day run is done" and chose "Build it now, locked". This is his explicit authorization (D-018) to **build** the live broker. It is not an authorization to trade: enabling and arming stay his own steps. It replaces the D-050 hold on writing live order code; the paper soak itself still runs first.
+- Layers, all required for a real order: `TRADING_MODE=live` + `LIVE_TRADING_ENABLED=true` in `.env` (the config refuses one without the other); live keys read from the macOS Keychain, never `.env`; a client that can only reach `api.alpaca.markets`; Jason arms it with `make arm-live` and a typed phrase, only when the readiness checklist is met and the kill switch is off; a capital cap (`LIVE_MAX_CAPITAL`, default $100) on money at risk; `LIVE_DRY_RUN=true` by default, which logs the orders it would send and sends none.
+- The kill switch, any loss limit, a reconciliation halt or a restart with a changed cap disarms it. Disarming never blocks exits. Autopilot changes always wait for approval while live.
+- Built as: `alpacapaper.NewLiveClient` (host-locked transport, no redirects; the paper client still refuses the live host), `LiveStreamURL`, `internal/live` (Keychain keys via `/usr/bin/security`, service `LIVE_KEYCHAIN_SERVICE`, accounts `key_id`/`secret`; a key id starting with PK is refused; arming state in settings `live.state`; `Gate` wraps the live API: dry run refuses every order as "dry run: not sent" and records it, a buy needs arming and no tripwire, sells and cancels always pass), guard checks `live_armed` and `live_capital_cap` (cost basis of live positions + open buys + this order ≤ cap, fail closed), `GET /api/v1/live`, `POST /api/v1/live/arm|disarm`, `make live-keys|live-status|arm-live|disarm-live`, a Settings card and a LIVE / LIVE DRY RUN badge.
+- Arming is only possible with `LIVE_DRY_RUN=false`; dry run needs no arming because nothing can be sent. The readiness item `track_record` now uses the longest completed session, so starting the live session does not hide the finished 30-day run.
