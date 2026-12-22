@@ -4,7 +4,7 @@
 
 Gopher Capital is a stock-trading simulator that runs on your own Mac. You give it $1,000 of virtual money and it trades US stocks on its own for 30 days, using market data from Alpaca. A dashboard shows every trade and the reason for it.
 
-The trading decisions come from fixed rules written in Go. If you run a local AI model in Ollama, it reads each proposed trade and can veto it, but it can't place an order, size a trade or change a risk limit. The app uses no cloud AI, and everything it records stays in a SQLite database on your computer.
+The trading decisions come from fixed rules written in Go. If you run a local AI model in Ollama, it reads each proposed trade and can veto it (or only comment, with `AI_MODE=advisory`). It can't place an order, size a trade or change a risk limit. The app uses no cloud AI, and everything it records stays in a SQLite database on your computer.
 
 A real-money broker is built in, but it is locked and off by default. [Safety](#safety) explains what it takes to unlock it.
 
@@ -46,9 +46,9 @@ The results don't justify using real money yet. In a backtest of 2026 the intrad
 
 To trade real money you need two settings in `.env`, live keys in the macOS Keychain and every item on a readiness checklist met. You then have to switch off a dry-run setting that blocks all orders, and type a phrase to arm it. The money at risk is capped at $100 unless you change it.
 
-A kill switch blocks new trades from the dashboard, the terminal or, once you set it up, your phone. Daily, weekly and total loss limits also stop trading. On an Alpaca account, each open position has a stop order waiting at Alpaca, so it stays protected if the Mac goes offline.
+A kill switch blocks new trades from the dashboard, the terminal or, once you set it up, your phone. Trading also stops at a daily or weekly loss limit, or when the account falls too far from its peak. On an Alpaca account, each open position has a stop order waiting at Alpaca, so it stays protected if the Mac goes offline.
 
-The app only listens on `127.0.0.1`, and your API keys never reach the dashboard or the AI.
+The app listens only on `127.0.0.1` by default, and your Alpaca keys never reach the dashboard or the AI.
 
 ## Project documents
 
