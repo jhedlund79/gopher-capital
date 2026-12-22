@@ -3,8 +3,8 @@ package reports
 import (
 	"testing"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/performance"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
+	"github.com/jhedlund79/gopher-capital/backend/internal/performance"
+	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
 )
 
 func TestStrategyResults(t *testing.T) {

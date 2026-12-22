@@ -20,9 +20,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/backtest"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/candidates"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/backtest"
+	"github.com/jhedlund79/gopher-capital/backend/internal/candidates"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
 )
 
 // Window is a replay range on stored history.

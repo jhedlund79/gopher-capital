@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 
 /** sessionStorage key for a token typed by hand (kept only in this tab). */
-export const TOKEN_KEY = 'microtrader.apiToken'
+export const TOKEN_KEY = 'gopher-capital.apiToken'
 
 export type TokenState =
   | { kind: 'loading' }
@@ -14,7 +14,7 @@ let cached: Promise<TokenState> | undefined
 async function fetchLocalToken(): Promise<TokenState> {
   const manual = (reason: string): TokenState => ({ kind: 'manual', token: sessionStorage.getItem(TOKEN_KEY) ?? '', reason })
   try {
-    const res = await fetch('/api/v1/auth/local-token', { headers: { 'X-MicroTrader-Dashboard': '1' } })
+    const res = await fetch('/api/v1/auth/local-token', { headers: { 'X-Gopher-Capital-Dashboard': '1' } })
     const body = (await res.json()) as { token?: string; configured?: boolean; error?: string }
     if (!res.ok) return manual(body.error ?? `HTTP ${res.status}`)
     return body.configured && body.token ? { kind: 'auto', token: body.token } : { kind: 'missing' }

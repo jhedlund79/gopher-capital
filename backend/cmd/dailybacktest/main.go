@@ -16,13 +16,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/app"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/daily"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market/alpaca"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
+	"github.com/jhedlund79/gopher-capital/backend/internal/app"
+	"github.com/jhedlund79/gopher-capital/backend/internal/config"
+	"github.com/jhedlund79/gopher-capital/backend/internal/daily"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market/alpaca"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/storage"
 )
 
 func main() {

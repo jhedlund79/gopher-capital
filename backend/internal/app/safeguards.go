@@ -6,13 +6,13 @@ import (
 	"net"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/alpacapaper"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/reports"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/safeguards"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/simulation"
+	"github.com/jhedlund79/gopher-capital/backend/internal/broker"
+	"github.com/jhedlund79/gopher-capital/backend/internal/broker/alpacapaper"
+	"github.com/jhedlund79/gopher-capital/backend/internal/broker/sim"
+	"github.com/jhedlund79/gopher-capital/backend/internal/reports"
+	"github.com/jhedlund79/gopher-capital/backend/internal/risk"
+	"github.com/jhedlund79/gopher-capital/backend/internal/safeguards"
+	"github.com/jhedlund79/gopher-capital/backend/internal/simulation"
 )
 
 // brokerFactory picks the engine's broker: live (locked, realmoney.go),

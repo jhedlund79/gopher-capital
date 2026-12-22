@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 # Install, remove or inspect the macOS launchd agents that start Gopher Capital
 # at login:
-#   com.microtrader.server  backend + built dashboard (FRONTEND_DIR) on one port
-#   com.microtrader.ollama  `ollama serve` on 127.0.0.1:11434 (optional, see below)
+#   com.gophercapital.server  backend + built dashboard (FRONTEND_DIR) on one port
+#   com.gophercapital.ollama  `ollama serve` on 127.0.0.1:11434 (optional, see below)
 #
 # Usage: scripts/agents.sh install|uninstall|status
 #
 # Safe to run repeatedly. It never reads or changes .env (the server reads it
-# itself). Logs go to ~/Library/Logs/MicroTrader.
+# itself). Logs go to ~/Library/Logs/GopherCapital.
 #
 # Environment:
 #   OLLAMA_AGENT=auto|1|0   auto (default): install the Ollama agent only when
 #                           ollama is installed and nothing else (brew services,
 #                           Ollama.app) is already serving it.
 #   APP_PORT                port shown/checked by `status` (default 8080).
-#   LAUNCH_AGENTS_DIR, MICROTRADER_LOG_DIR, AGENTS_DRY_RUN=1  for testing:
+#   LAUNCH_AGENTS_DIR, GOPHER_CAPITAL_LOG_DIR, AGENTS_DRY_RUN=1  for testing:
 #                           other folders, and skip launchctl entirely.
 # Works with macOS bash 3.2.
 set -euo pipefail
@@ -24,12 +24,12 @@ shopt -u patsub_replacement 2>/dev/null || true
 cd "$(dirname "$0")/.."
 repo="$(pwd -P)"
 agents_dir="${LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}"
-log_dir="${MICROTRADER_LOG_DIR:-$HOME/Library/Logs/MicroTrader}"
+log_dir="${GOPHER_CAPITAL_LOG_DIR:-$HOME/Library/Logs/GopherCapital}"
 dry="${AGENTS_DRY_RUN:-0}"
 port="${APP_PORT:-8080}"
 domain="gui/$(id -u)"
-server_label="com.microtrader.server"
-ollama_label="com.microtrader.ollama"
+server_label="com.gophercapital.server"
+ollama_label="com.gophercapital.ollama"
 
 say() { printf '%s\n' "$*"; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
@@ -123,6 +123,9 @@ want_ollama_agent() {
 cmd_install() {
   if [[ "$dry" != 1 && "$(uname -s)" != Darwin ]]; then
     die "launchd agents are macOS only"
+  fi
+  if [[ "${RENAME_MOVE:-}" != 1 ]] && ./scripts/rename-move.sh needed; then
+    die "this installation still uses the app's old name; run: make upgrade"
   fi
   [[ -x backend/bin/server ]] || die "backend/bin/server is missing; run: make build"
   [[ -f frontend/dist/index.html ]] || die "frontend/dist is missing; run: make build"

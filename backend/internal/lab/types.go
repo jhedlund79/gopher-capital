@@ -11,10 +11,10 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/backtest"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/rules"
+	"github.com/jhedlund79/gopher-capital/backend/internal/backtest"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/rules"
 )
 
 // Status is a rule strategy's lifecycle state.

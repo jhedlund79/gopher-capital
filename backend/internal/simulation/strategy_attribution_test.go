@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
+	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
 )
 
 // With several strategies, one strategy's exit signal must not close a

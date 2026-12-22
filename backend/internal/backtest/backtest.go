@@ -20,16 +20,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/performance"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/regime"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/scanner"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/simulation"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
+	"github.com/jhedlund79/gopher-capital/backend/internal/broker"
+	"github.com/jhedlund79/gopher-capital/backend/internal/broker/sim"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/performance"
+	"github.com/jhedlund79/gopher-capital/backend/internal/regime"
+	"github.com/jhedlund79/gopher-capital/backend/internal/risk"
+	"github.com/jhedlund79/gopher-capital/backend/internal/scanner"
+	"github.com/jhedlund79/gopher-capital/backend/internal/simulation"
+	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
 )
 
 // Source is the read-only historical data the backtest uses.

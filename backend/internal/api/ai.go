@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
+	"github.com/jhedlund79/gopher-capital/backend/internal/ai"
 )
 
 // AIOptions configures the AI endpoints.

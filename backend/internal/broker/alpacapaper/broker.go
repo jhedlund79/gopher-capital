@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/broker"
+	"github.com/jhedlund79/gopher-capital/backend/internal/broker/sim"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
 )
 
 // API is the Alpaca paper endpoint set the broker uses (Client in

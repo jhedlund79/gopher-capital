@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
 /** localStorage key: the user hid the setup wizard ("don't show again"). */
-export const SETUP_DISMISSED_KEY = 'microtrader.setupDismissed'
+export const SETUP_DISMISSED_KEY = 'gopher-capital.setupDismissed'
 
 let open = false
 const listeners = new Set<() => void>()

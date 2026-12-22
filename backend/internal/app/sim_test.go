@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
+	"github.com/jhedlund79/gopher-capital/backend/internal/config"
 )
 
 func TestSimulationAPI(t *testing.T) {

@@ -1,12 +1,12 @@
 <!-- Authoritative product requirements and implementation plan. Source: Jason's plan v1.1 (2026-12-20). Change only when Jason changes the plan; record why in DECISIONS.md. -->
 
-# MicroTrader AI
+# Gopher Capital
 ## Product Requirements, Architecture & Implementation Plan
 **Version 1.1 — Autonomous Local Simulation Edition**
 
 ## 1. Product Vision
 
-Build MicroTrader AI, a locally hosted, AI-assisted and fully autonomous stock-trading application.
+Build Gopher Capital, a locally hosted, AI-assisted and fully autonomous stock-trading application.
 
 The system will use local AI models wherever practical, run on an Apple Silicon MacBook with 32GB unified memory, and use a Go modular monolith backend with a React dashboard.
 
@@ -629,7 +629,7 @@ Avoid unnecessary context consumption by:
 At the end of each session, provide:
 
 ```text
-MICROTRADER AI SESSION HANDOFF
+GOPHER CAPITAL SESSION HANDOFF
 
 Current phase:
 Completed:
@@ -757,7 +757,7 @@ APP_ENV=development
 APP_HOST=127.0.0.1
 APP_PORT=8080
 
-DATABASE_PATH=./data/microtrader.db
+DATABASE_PATH=./data/gopher-capital.db
 
 OLLAMA_BASE_URL=http://localhost:11434
 OLLAMA_MODEL=

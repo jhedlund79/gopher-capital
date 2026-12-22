@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
 )
 
 // LiveOptions serves the real-money lock (D-057): GET /api/v1/live,

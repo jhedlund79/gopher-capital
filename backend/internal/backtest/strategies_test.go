@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
 )
 
 func twoStrategyConfig(t *testing.T) Config {

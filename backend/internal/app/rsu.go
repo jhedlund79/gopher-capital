@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/rsu"
+	"github.com/jhedlund79/gopher-capital/backend/internal/rsu"
 )
 
 // buildRSU wires the company stock tracker (D-069). From outside it only gets

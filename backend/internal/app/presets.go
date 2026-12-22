@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/backtest"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/profiles"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/settings"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
+	"github.com/jhedlund79/gopher-capital/backend/internal/ai"
+	"github.com/jhedlund79/gopher-capital/backend/internal/backtest"
+	"github.com/jhedlund79/gopher-capital/backend/internal/profiles"
+	"github.com/jhedlund79/gopher-capital/backend/internal/settings"
+	"github.com/jhedlund79/gopher-capital/backend/internal/storage"
+	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
 )
 
 // Risk-appetite profiles (internal/profiles) wired into settings, the

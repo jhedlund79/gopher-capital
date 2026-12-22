@@ -7,9 +7,9 @@ import (
 	"math"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/longterm"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/longterm"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
 )
 
 // Year is one calendar year of a simulation (the first and last are partial).

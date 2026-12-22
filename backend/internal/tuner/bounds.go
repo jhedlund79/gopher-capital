@@ -15,7 +15,7 @@ import (
 	"math"
 	"slices"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
+	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
 )
 
 // Bound is the allowed range of one tunable parameter.

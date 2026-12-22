@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/events"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/leaderboard"
+	"github.com/jhedlund79/gopher-capital/backend/internal/events"
+	"github.com/jhedlund79/gopher-capital/backend/internal/leaderboard"
 )
 
 // readEvent reads one SSE frame and returns its event name and data.

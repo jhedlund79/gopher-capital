@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/longterm"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/longterm"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
 )
 
 const backtestCapital money.Cents = 100_000 // $1,000, like the paper run

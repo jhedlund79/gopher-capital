@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
 )
 
 // Screen is the in-sample filter: a candidate is only worth an

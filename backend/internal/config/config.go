@@ -17,9 +17,9 @@ import (
 
 	"github.com/joho/godotenv"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
+	"github.com/jhedlund79/gopher-capital/backend/internal/ai"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/risk"
 )
 
 // Config is the validated application configuration.
@@ -270,7 +270,7 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		Host:               get("APP_HOST", "127.0.0.1"),
 		Port:               atoi("APP_PORT", "8080"),
 		LogLevel:           strings.ToLower(get("LOG_LEVEL", "info")),
-		DatabasePath:       get("DATABASE_PATH", "./data/microtrader.db"),
+		DatabasePath:       get("DATABASE_PATH", "./data/gopher-capital.db"),
 		APIToken:           get("API_TOKEN", ""),
 		DashboardAutoToken: atob("DASHBOARD_AUTO_TOKEN", "true"),
 		APIReadAuth:        atob("API_READ_AUTH", "false"),
@@ -299,7 +299,7 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		MarketDataMonthlyCost:     atof("MARKET_DATA_MONTHLY_COST", "99"),
 		LiveMaxCapitalIgnored:     get("LIVE_MAX_CAPITAL", ""),
 		LiveDryRun:                atob("LIVE_DRY_RUN", "true"),
-		LiveKeychainService:       get("LIVE_KEYCHAIN_SERVICE", "microtrader-alpaca-live"),
+		LiveKeychainService:       get("LIVE_KEYCHAIN_SERVICE", "gopher-capital-alpaca-live"),
 		PaperBrokerEnabled:        atob("PAPER_BROKER_ENABLED", "false"),
 		PaperBrokerStops:          atob("BROKER_PROTECTIVE_STOPS", "true"),
 		PaperTradeStream:          atob("BROKER_TRADE_STREAM", "true"),

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
+	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
 )
 
 // Strategy is a compiled rule spec. It implements strategy.Strategy and is

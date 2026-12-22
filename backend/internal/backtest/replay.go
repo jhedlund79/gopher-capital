@@ -5,7 +5,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 )
 
 // replay is a market that only ever shows the past: bars that have fully

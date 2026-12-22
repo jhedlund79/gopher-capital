@@ -3,16 +3,16 @@ package app
 import (
 	"context"
 	"fmt"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/api"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/alpacapaper"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/calibration"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/api"
+	"github.com/jhedlund79/gopher-capital/backend/internal/broker/alpacapaper"
+	"github.com/jhedlund79/gopher-capital/backend/internal/calibration"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/heartbeat"
+	"github.com/jhedlund79/gopher-capital/backend/internal/heartbeat"
 )
 
 // opsState is the unattended-operation layer: the outside heartbeat

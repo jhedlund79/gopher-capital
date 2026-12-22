@@ -7,8 +7,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/storage/sqlcdb"
+	"github.com/jhedlund79/gopher-capital/backend/internal/ai"
+	"github.com/jhedlund79/gopher-capital/backend/internal/storage/sqlcdb"
 )
 
 // AIStore implements ai.Store.

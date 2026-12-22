@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
 )
 
 const good = `{"symbol":"AAPL","action":"BUY","confidence":0.78,"reasoning":"Positive momentum with elevated relative volume.","risk_flags":[],"suggested_holding_period":"intraday"}`

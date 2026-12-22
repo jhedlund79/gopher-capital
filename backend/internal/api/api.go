@@ -5,10 +5,10 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/daily"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/invest"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/longterm"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/rsu"
+	"github.com/jhedlund79/gopher-capital/backend/internal/daily"
+	"github.com/jhedlund79/gopher-capital/backend/internal/invest"
+	"github.com/jhedlund79/gopher-capital/backend/internal/longterm"
+	"github.com/jhedlund79/gopher-capital/backend/internal/rsu"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -247,7 +247,7 @@ func deny(w http.ResponseWriter, r *http.Request, auditor Auditor, log *slog.Log
 		auditor.Record(r.Context(), "security", "auth_denied", string(details))
 	}
 	if code == http.StatusUnauthorized {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="microtrader"`)
+		w.Header().Set("WWW-Authenticate", `Bearer realm="gopher-capital"`)
 	}
 	writeError(w, code, msg)
 }

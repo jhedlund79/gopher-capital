@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/lab"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/rules"
+	"github.com/jhedlund79/gopher-capital/backend/internal/lab"
+	"github.com/jhedlund79/gopher-capital/backend/internal/rules"
 )
 
 // Lab is the AI strategy lab (lab.Lab).

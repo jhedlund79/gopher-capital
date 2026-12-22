@@ -10,6 +10,8 @@
 #   3. Takes a backup through the running server (POST /api/v1/backups).
 #   4. Keeps the current binary as bin/server.prev, installs the new one and
 #      restarts the launchd agent (or tells you to restart `make dev`).
+#      An installation from before the app was called Gopher Capital is moved
+#      to the new names first (scripts/rename-move.sh).
 #   5. Waits for /api/v1/health; the server itself copies the database to
 #      BACKUP_DIR/premigrate-*.db before applying any schema migration.
 # rollback:
@@ -29,14 +31,16 @@ val() {
 host="$(val APP_HOST)"; host="${host:-127.0.0.1}"
 port="$(val APP_PORT)"; port="${port:-8080}"
 api="http://$host:$port/api/v1"
-label="com.microtrader.server"
+label="com.gophercapital.server"
 domain="gui/$(id -u)"
 
 running() { curl -fsS -m 3 "$api/health" >/dev/null 2>&1; }
 agent_loaded() { [[ "$(uname -s)" == Darwin ]] && launchctl print "$domain/$label" >/dev/null 2>&1; }
 
 restart() {
-  if agent_loaded; then
+  if [[ "${1:-}" == started ]]; then
+    : # the move to the new name has just installed and started the agent
+  elif agent_loaded; then
     launchctl kickstart -k "$domain/$label"
   else
     echo "The launchd agent is not installed: restart the server yourself (make dev or make run-backend)."
@@ -49,7 +53,7 @@ restart() {
     fi
     sleep 1
   done
-  echo "error: the server did not come back within 60 s. See ~/Library/Logs/MicroTrader/server.err.log; 'make rollback' restores the previous binary." >&2
+  echo "error: the server did not come back within 60 s. See ~/Library/Logs/GopherCapital/server.err.log; 'make rollback' restores the previous binary." >&2
   return 1
 }
 
@@ -63,6 +67,11 @@ upgrade() {
       echo "refusing: the market is open and positions are open. Upgrade after the close, or FORCE=1 (positions are unmanaged while the server restarts)." >&2
       exit 1
     fi
+  fi
+  move=0
+  if ./scripts/rename-move.sh needed; then
+    ./scripts/rename-move.sh check
+    move=1
   fi
   echo "Running backend tests..."
   (cd backend && go vet ./... && go test ./...)
@@ -83,13 +92,20 @@ upgrade() {
   [[ -x backend/bin/server ]] && cp -p backend/bin/server backend/bin/server.prev
   mv backend/bin/server.new backend/bin/server
   echo "Installed. Previous binary kept as backend/bin/server.prev."
-  restart
+  if [[ $move == 1 ]]; then
+    ./scripts/rename-move.sh run
+    if agent_loaded; then restart started; else restart; fi
+  else
+    restart
+  fi
 }
 
 rollback() {
   [[ -x backend/bin/server.prev ]] || { echo "no backend/bin/server.prev to roll back to" >&2; exit 1; }
   cp -p backend/bin/server backend/bin/server.failed 2>/dev/null || true
-  cp -p backend/bin/server.prev backend/bin/server
+  # Swapped in with mv: a running program's file cannot be overwritten safely.
+  cp -p backend/bin/server.prev backend/bin/server.new
+  mv backend/bin/server.new backend/bin/server
   echo "Restored the previous binary (the failed one is backend/bin/server.failed)."
   dir="$(val BACKUP_DIR)"; dir="${dir:-./data/backups}"
   latest="$(ls -1 "$dir"/premigrate-*.db 2>/dev/null | sort | tail -1 || true)"

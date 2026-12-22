@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react'
 export type Theme = 'light' | 'dark' | 'system'
 
 /** localStorage key; index.html reads it too, to avoid a flash on load. */
-export const THEME_KEY = 'microtrader.theme'
+export const THEME_KEY = 'gopher-capital.theme'
 
 const listeners = new Set<() => void>()
 const media = () => (typeof window !== 'undefined' ? window.matchMedia?.('(prefers-color-scheme: dark)') : undefined)

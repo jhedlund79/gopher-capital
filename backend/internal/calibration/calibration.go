@@ -12,7 +12,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
+	"github.com/jhedlund79/gopher-capital/backend/internal/broker"
 )
 
 // MinSamples is how many measured fills a recommendation needs.
