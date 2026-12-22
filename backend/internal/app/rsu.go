@@ -8,7 +8,7 @@ import (
 )
 
 // buildRSU wires the company stock tracker (D-069). From outside it only gets
-// the stock's daily closing price; what the owner enters stays in the
+// the stock's daily closing price and splits; what the owner enters stays in the
 // database and is never given to the alerts or the local AI.
 func (a *App) buildRSU() {
 	var data rsu.Data
@@ -16,6 +16,9 @@ func (a *App) buildRSU() {
 		data = a.market
 	}
 	a.rsu = rsu.New(a.db.RSU(), data, nil, a.log.With("component", "rsu"))
+	if sp, ok := a.market.Splits(); ok && data != nil {
+		a.rsu.Splits = sp.Splits
+	}
 }
 
 func (a *App) rsuLoop(ctx context.Context) {

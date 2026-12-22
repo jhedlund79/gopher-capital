@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -116,6 +117,8 @@ type parsedRow struct {
 	acquired string
 	order    string
 	grant    string
+	withheld bool   // the file says how many shares were withheld
+	note     string // shown when the line is added
 }
 
 // Skipped is a line that was not imported.
@@ -182,8 +185,16 @@ func merge(all []parsed) (parsed, error) {
 		for _, r := range p.rows {
 			k := r.vest.Key + r.sale.Key
 			if first, dup := seen[k]; dup {
-				p.skip(r.line, "also on "+first)
-				continue
+				if r.order != "" || r.grant != "" {
+					p.skip(r.line, "also on "+first)
+					continue
+				}
+				r.note = "the same line is on " + first + ". Check that it is another grant"
+				for n := 2; dup; n++ {
+					k = r.vest.Key + r.sale.Key + "|sheet" + strconv.Itoa(n)
+					_, dup = seen[k]
+				}
+				r.vest.Key, r.sale.Key = k, k
 			}
 			seen[k] = r.sheet
 			out.rows = append(out.rows, r)
@@ -285,14 +296,16 @@ func parseRows(t table, header int, m map[field]int, symbol string) parsed {
 					out.skip(line, "the shares withheld cannot be read")
 					continue
 				}
-				v.Withheld = microShares(math.Abs(w))
+				v.Withheld, r.withheld = microShares(math.Abs(w)), true
 			} else if raw := get(fNet); raw != "" {
 				n, err := parseNumber(raw)
 				if err != nil {
 					out.skip(line, "the net shares cannot be read")
 					continue
 				}
-				v.Withheld = v.Shares - microShares(n)
+				if n > 0 { // 0 before the release: not known yet
+					v.Withheld, r.withheld = v.Shares-microShares(n), true
+				}
 			}
 			if err := v.Validate(); err != nil {
 				out.skip(line, err.Error())
@@ -368,12 +381,18 @@ func parseDate(s string, excel bool) (string, error) {
 	return "", fmt.Errorf("the date %q cannot be read", clip(s, 30))
 }
 
+// grouped is a number with commas as thousands separators only.
+var grouped = regexp.MustCompile(`^-?[0-9]{1,3}(,[0-9]{3})+(\.[0-9]*)?$`)
+
 // parseNumber reads "$1,234.56", "312.45 USD" or "(12)".
 func parseNumber(s string) (float64, error) {
 	s = strings.TrimSpace(strings.ReplaceAll(s, "USD", ""))
 	neg := strings.HasPrefix(s, "(") && strings.HasSuffix(s, ")")
-	s = strings.NewReplacer("$", "", ",", "", "(", "", ")", "", " ", "", "\u00a0", "").Replace(s)
-	f, err := strconv.ParseFloat(s, 64)
+	s = strings.NewReplacer("$", "", "(", "", ")", "", " ", "", "\u00a0", "").Replace(s)
+	if strings.Contains(s, ",") && !grouped.MatchString(s) {
+		return 0, errors.New("not a number") // "12,5" is not 125
+	}
+	f, err := strconv.ParseFloat(strings.ReplaceAll(s, ",", ""), 64)
 	if err != nil || math.IsNaN(f) || math.Abs(f) > 1e12 {
 		return 0, errors.New("not a number")
 	}
@@ -498,6 +517,8 @@ func planVests(rows []parsedRow, vests []Vest, sales []Sale) []Change {
 		if at[i] < 0 {
 			if slices.ContainsFunc(vests, func(x Vest) bool { return sameLot(x, v) }) {
 				c.Reason = "a vest with this date and number of shares is already here under another order or grant. Check that it is not the same one"
+			} else {
+				c.Reason = r.note
 			}
 			out = append(out, c)
 			continue
@@ -510,7 +531,7 @@ func planVests(rows []parsedRow, vests []Vest, sales []Sale) []Change {
 		if v.Price == 0 {
 			v.Price = old.Price
 		}
-		if v.Withheld == 0 {
+		if !r.withheld {
 			v.Withheld = old.Withheld
 		}
 		if old.Grant != "" { // a name given here stays
@@ -522,7 +543,7 @@ func planVests(rows []parsedRow, vests []Vest, sales []Sale) []Change {
 			if old.Price != 0 {
 				v.Price = old.Price
 			}
-			if old.Withheld != 0 {
+			if old.Withheld != 0 || old.Key != "" { // 0 on an imported vest was chosen; on a typed one it may be left out
 				v.Withheld = old.Withheld
 			}
 			if v.Date != file.Date || v.Shares != file.Shares || v.Price != file.Price || v.Withheld != file.Withheld {
@@ -598,7 +619,7 @@ func planSales(rows []parsedRow, vests []Vest, sales []Sale) []Change {
 			s.VestID = v.ID
 			if err := checkSales(v, append(slices.Clone(all), s)); err == nil {
 				all = append(all, s)
-				c.Action, c.Reason = "add", ""
+				c.Action, c.Reason = "add", r.note
 				break
 			}
 		}

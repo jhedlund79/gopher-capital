@@ -330,9 +330,8 @@ func (s *Service) updatePaper(ctx context.Context) error {
 	}
 	// Each day is processed once, so the newest one waits until every fund
 	// that traded the day before has its close.
-	late := missingClose(panel, symbols)
-	if late != "" {
-		panel = panel.truncate(len(panel.Dates) - 1)
+	if late := missingClose(panel, symbols); late != "" {
+		return fmt.Errorf("the newest closing price of %s is not in yet; trying again later", late)
 	}
 	if err := next.advance(panel, rule, now); err != nil {
 		return err
@@ -343,9 +342,6 @@ func (s *Service) updatePaper(ctx context.Context) error {
 	s.mu.Lock()
 	s.paper = &next
 	s.mu.Unlock()
-	if late != "" {
-		return fmt.Errorf("the newest closing price of %s is not in yet; trying again later", late)
-	}
 	return nil
 }
 
@@ -364,6 +360,8 @@ func (b *Book) advance(p *Panel, rule Rule, now time.Time) error {
 		var at *time.Time
 		if i == last {
 			at = &now
+		} else {
+			b.Missed++
 		}
 		if err := b.step(p, i, rule, at); err != nil {
 			return err

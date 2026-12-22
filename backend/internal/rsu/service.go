@@ -53,10 +53,13 @@ type Service struct {
 	data  Data // nil without Alpaca keys
 	now   func() time.Time
 	log   *slog.Logger
+	// Splits looks up recent splits of the stock (optional).
+	Splits func(ctx context.Context, symbols []string, from, to time.Time) ([]market.Split, error)
 
 	mu       sync.Mutex // one change at a time: checks read before they write
 	quoteErr string
-	checked  string // symbol and New York date of the last price check
+	splits   []market.Split // of the stock, from the last year
+	checked  string         // symbol and New York date of the last price check
 }
 
 // New builds a Service. data may be nil.
@@ -91,8 +94,24 @@ func (s *Service) View(ctx context.Context) (View, error) {
 		return View{}, err
 	}
 	v, err := Compute(set, q, vests, sales, market.ExchangeDate(s.now()))
-	v.QuoteError = s.quoteErr
+	v.QuoteError, v.SplitNote = s.quoteErr, splitNote(s.splits, set.Symbol, v.Lots, v.Today)
 	return v, err
+}
+
+// splitNote warns when the stock split after a vest that is still held: the
+// price is per new share, while the vests are what was entered. They are not
+// changed here, because a later download may already have the new numbers.
+func splitNote(splits []market.Split, symbol string, lots []Lot, today string) string {
+	for _, x := range splits {
+		if x.Symbol != symbol || x.ExDate > today || x.Ratio() <= 0 {
+			continue
+		}
+		if slices.ContainsFunc(lots, func(l Lot) bool { return l.Date < x.ExDate && (l.Held > 0 || l.Upcoming) }) {
+			return fmt.Sprintf("%s split on %s: every old share became %.4g. Values here are wrong for vests from before that date until you change them: multiply their shares by %.4g and divide the price by it. Ignore this once you have.",
+				symbol, x.ExDate, x.Ratio(), x.Ratio())
+		}
+	}
+	return ""
 }
 
 func (s *Service) load(ctx context.Context) ([]Vest, []Sale, error) {
@@ -123,7 +142,7 @@ func (s *Service) SetSettings(ctx context.Context, n Settings) error {
 		if len(vests) > 0 {
 			return input(fmt.Errorf("the vests entered are for %s; delete them before tracking another stock", old.Symbol))
 		}
-		q, s.quoteErr = Quote{}, ""
+		q, s.quoteErr, s.checked = Quote{}, "", ""
 	}
 	return s.store.SaveSettings(ctx, n, q, s.now())
 }
@@ -256,6 +275,10 @@ func (s *Service) Tick(ctx context.Context) {
 		return
 	}
 	bars, _, _, err := s.data.AdjustedDaily(ctx, []string{set.Symbol}, now.AddDate(0, 0, -14), now)
+	var splits []market.Split
+	if err == nil && s.Splits != nil {
+		splits, err = s.Splits(ctx, []string{set.Symbol}, now.AddDate(-1, 0, 0), now)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err == nil && len(bars[set.Symbol]) == 0 {
@@ -279,5 +302,5 @@ func (s *Service) Tick(ctx context.Context) {
 			return
 		}
 	}
-	s.quoteErr, s.checked = "", key
+	s.quoteErr, s.checked, s.splits = "", key, splits
 }

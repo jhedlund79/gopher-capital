@@ -229,6 +229,7 @@ type View struct {
 	Settings   Settings `json:"settings"`
 	Quote      Quote    `json:"quote"`
 	QuoteError string   `json:"quote_error,omitempty"`
+	SplitNote  string   `json:"split_note,omitempty"`
 	Today      string   `json:"today"`
 	Lots       []Lot    `json:"lots"` // newest vest first
 	Totals     Totals   `json:"totals"`

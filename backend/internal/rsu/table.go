@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -65,7 +67,7 @@ func readCSV(data []byte) (table, error) {
 		}
 	}
 	r := csv.NewReader(strings.NewReader(text))
-	r.Comma, r.FieldsPerRecord, r.LazyQuotes, r.TrimLeadingSpace = sep, -1, true, true
+	r.Comma, r.FieldsPerRecord, r.LazyQuotes, r.TrimLeadingSpace = sep, -1, true, sep != '\t' // it would swallow empty cells
 	var t table
 	for {
 		rec, err := r.Read()
@@ -78,9 +80,15 @@ func readCSV(data []byte) (table, error) {
 		if len(t.rows) >= maxRows || len(rec) > maxCols {
 			return table{}, errors.New("the file has too many rows or columns")
 		}
+		if sep == ';' && slices.ContainsFunc(rec, decimalComma.MatchString) {
+			return table{}, errors.New("this file writes decimals with a comma. Save it with US number settings (312.44) and import that")
+		}
 		t.rows = append(t.rows, rec)
 	}
 }
+
+// decimalComma matches "12,5", which files separated by semicolons use.
+var decimalComma = regexp.MustCompile(`^\s*[$€]?\s*-?[0-9.]*[0-9],[0-9]+\s*$`)
 
 // decodeText removes a byte-order mark and converts UTF-16.
 func decodeText(b []byte) string {

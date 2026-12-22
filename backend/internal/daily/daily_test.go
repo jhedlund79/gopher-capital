@@ -309,6 +309,9 @@ func TestPaperWaitsForLateClosesAndDecidesNothingWhileOff(t *testing.T) {
 	if p.LastDate != market.ExchangeDate(d.bars["SPY"][340].Start) || len(p.Points) != 40 {
 		t.Fatalf("catch-up: last %s, %d points", p.LastDate, len(p.Points))
 	}
+	if p.Missed != 38 { // days 302 to 339
+		t.Fatalf("%d missed decisions", p.Missed)
+	}
 	if got := p.held(); !reflect.DeepEqual(got, held) {
 		t.Fatalf("holdings changed while off: %v, want %v", got, held)
 	}

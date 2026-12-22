@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 )
 
@@ -179,11 +180,61 @@ func TestImportKeepsCorrectionsMadeByHand(t *testing.T) {
 	v := *first.Changes[0].Vest
 	v.ID, v.Source, v.Price = 1, "manual", PriceFromFloat(310.10)
 	pl := planOf(t, "Vest Date,Order Number,Quantity,Price,Shares Withheld\n01/15/2026,1,20,312.44,8\n", []Vest{v}, nil)
-	if got := pl.Changes[0]; got.Action != "update" || got.Vest.Price != v.Price || got.Vest.Withheld != sh(8) || got.Reason == "" {
+	if got := pl.Changes[0]; got.Action != "same" || got.Vest.Price != v.Price || got.Reason == "" {
 		t.Fatalf("%+v", got)
 	}
 	if got := planOf(t, "Vest Date,Order Number,Quantity,Price\n01/15/2026,1,20,312.44\n", []Vest{v}, nil).Changes[0]; got.Action != "same" || got.Reason == "" {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestImportAndTheWithheldCount(t *testing.T) {
+	const file = "Vest Date,Order Number,Quantity,Net Share Proceeds\n01/15/2026,1,20,"
+	v := *planOf(t, file+"0\n", nil, nil).Changes[0].Vest // before the release
+	if v.ID = 1; v.Withheld != 0 {
+		t.Fatalf("not known yet: %+v", v)
+	}
+	v = *planOf(t, file+"12\n", []Vest{v}, nil).Changes[0].Vest
+	if v.Withheld != sh(8) {
+		t.Fatalf("%+v", v)
+	}
+	if got := planOf(t, file+"20\n", []Vest{v}, nil).Changes[0].Vest; got.Withheld != 0 {
+		t.Fatalf("taxes paid in cash: %+v", got)
+	}
+	v.Source, v.Withheld = "manual", 0 // corrected by hand
+	if got := planOf(t, file+"12\n", []Vest{v}, nil).Changes[0]; got.Action != "same" || got.Reason == "" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestNumbersWithCommas(t *testing.T) {
+	for in, want := range map[string]float64{"$1,234.56": 1234.56, "1,050.000": 1050, "(1,000)": -1000, "12": 12} {
+		if got, err := parseNumber(in); err != nil || got != want {
+			t.Errorf("%s: %v %v", in, got, err)
+		}
+	}
+	for _, in := range []string{"12,5", "312,44", "1,23,456", "1.234,56"} {
+		if got, err := parseNumber(in); err == nil {
+			t.Errorf("%s read as %v", in, got)
+		}
+	}
+	if _, err := parse([]byte("Vest Date;Quantity;Price\n2026-01-15;12;312,440\n"), "AXP"); err == nil || !strings.Contains(err.Error(), "comma") {
+		t.Errorf("semicolon file: %v", err)
+	}
+	p, err := parse([]byte("Vest Date\tGrant\tQuantity\tPrice\n01/15/2026\t\t20\t312\n"), "AXP")
+	if err != nil || p.rows[0].vest.Shares != sh(20) || p.rows[0].vest.Price != PriceFromFloat(312) {
+		t.Errorf("empty cell in a tab-separated file: %+v %v", p, err)
+	}
+}
+
+func TestSplitNote(t *testing.T) {
+	split := []market.Split{{Symbol: "AXP", ExDate: "2026-06-01", OldRate: 1, NewRate: 2}}
+	before, after := Lot{Vest: Vest{Date: "2026-01-15"}, Held: sh(1)}, Lot{Vest: Vest{Date: "2026-08-15"}, Held: sh(1)}
+	if n := splitNote(split, "AXP", []Lot{before}, "2026-12-21"); !strings.Contains(n, "became 2") {
+		t.Errorf("no warning: %q", n)
+	}
+	if n := splitNote(split, "AXP", []Lot{after}, "2026-12-21") + splitNote(split, "AXP", []Lot{before}, "2026-05-31"); n != "" {
+		t.Errorf("needless warning: %q", n)
 	}
 }
 
@@ -219,6 +270,14 @@ func TestWorkbookWithOneSheetPerGrant(t *testing.T) {
 	p, err := parseTables([]table{a, b, c, d}, "AXP")
 	if err != nil {
 		t.Fatal(err)
+	}
+	noGrant := func(name string) table {
+		return table{name: name, rows: [][]string{{"Vest Date", "Quantity"}, {"01/15/2026", "20"}}}
+	}
+	if q, err := parseTables([]table{noGrant("sheet 1"), noGrant("sheet 2")}, "AXP"); err != nil {
+		t.Fatal(err)
+	} else if pl := plan(q, nil, nil); pl.Adds != 2 || pl.Changes[1].Reason == "" || pl.Changes[0].Vest.Key == pl.Changes[1].Vest.Key {
+		t.Fatalf("without a grant column: %+v", pl)
 	}
 	pl := plan(p, nil, nil)
 	if pl.Kind != "vests" || pl.Adds != 2 || pl.Skips != 2 || pl.Changes[1].Reason != "also on sheet 2" || !strings.Contains(pl.Changes[3].Reason, "sales") {

@@ -15,6 +15,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { useKept } from '@/hooks/useKept'
 import { usePolling } from '@/hooks/usePolling'
 import { ago, longDay, sessionDay, signedPct, usd } from '@/lib/format'
 import { rememberManualToken, tokenOf, useApiToken } from '@/lib/token'
@@ -280,7 +281,7 @@ function PaperCard({ p, v, busy, onStart, onStop }: { p: DailyPaper | null; v: D
             {p.active && !p.last_date && <Empty>The first decision is made after 5 PM or before 8 AM New York time.</Empty>}
             {p.missed > 0 && (
               <p className="text-muted-foreground text-sm">
-                {p.missed} decision{p.missed === 1 ? '' : 's'} came too late for the open and {p.missed === 1 ? 'was' : 'were'} dropped because the app was not running overnight.
+                {p.missed} trading day{p.missed === 1 ? '' : 's'} had no decision in time, because the app was off or prices came late. The holdings simply stayed.
               </p>
             )}
             {p.pending && change && (
@@ -351,17 +352,16 @@ export function DailyPage() {
   const [token, setToken] = useApiToken()
   const [msg, setMsg] = useState('')
   const load = useCallback((sig: AbortSignal) => getDaily(sig), [n]) // eslint-disable-line react-hooks/exhaustive-deps -- n forces a reload
-  const st = usePolling(load, 4_000, NO_EVENTS)
-  if (st.kind === 'loading') return <Skeleton className="h-96 w-full" />
-  if (st.kind === 'error')
+  const { data: v, error } = useKept(usePolling(load, 4_000, NO_EVENTS))
+  if (!v && !error) return <Skeleton className="h-96 w-full" />
+  if (!v)
     return (
       <Alert variant="destructive">
         <CircleX />
         <AlertTitle>Daily strategy unavailable</AlertTitle>
-        <AlertDescription>{friendlyError(st.message)}</AlertDescription>
+        <AlertDescription>{friendlyError(error)}</AlertDescription>
       </Alert>
     )
-  const v = st.data
   const act = async (fn: () => Promise<unknown>) => {
     setMsg('')
     try {
@@ -384,6 +384,13 @@ export function DailyPage() {
           These rules look at closing prices once a day, so they do not need the real-time feed{v.backtest?.monthly_data_cents ? ` (${usd(v.backtest.monthly_data_cents)} a month)` : ''}. They place no orders and do not touch the 30-day run.
         </AlertDescription>
       </Alert>
+      {error && (
+        <Alert>
+          <CircleAlert />
+          <AlertTitle>Not updated</AlertTitle>
+          <AlertDescription>{friendlyError(error)}</AlertDescription>
+        </Alert>
+      )}
       {!v.available && (
         <Alert variant="destructive">
           <CircleX />

@@ -27,7 +27,7 @@ type Book struct {
 	Points     []Point     `json:"points"`
 	Trades     []Trade     `json:"trades"`
 	Costs      money.Cents `json:"costs_cents"`
-	Missed     int         `json:"missed"` // decisions made after the open they were for (app off)
+	Missed     int         `json:"missed"` // days without a decision in time for the next open
 }
 
 // Position is one holding.

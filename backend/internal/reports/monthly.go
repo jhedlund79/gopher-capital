@@ -139,7 +139,7 @@ func (s *Service) MonthTrading(ctx context.Context, month string) (*MonthTrading
 	if bestSession.EndedAt != nil {
 		to = minTime(to, *bestSession.EndedAt)
 	}
-	best.DataCost = money.Cents(math.Round(float64(s.dataCost) * to.Sub(from).Hours() / 24 / daysPerMonth))
+	best.DataCost = money.Cents(math.Round(float64(DataShare(s.dataCost, bestSession.StartingCapital)) * to.Sub(from).Hours() / 24 / daysPerMonth))
 	pnl, err := s.benchmarkPnL(ctx, bestSession.Feed, from, to, best.StartEquity)
 	if err != nil {
 		return nil, err

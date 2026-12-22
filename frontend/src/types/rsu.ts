@@ -36,6 +36,7 @@ export interface RsuView {
   settings: { symbol: string; other_savings_cents: number | null }
   quote: { price: number; date: string }
   quote_error?: string
+  split_note?: string
   today: string
   lots: RsuLot[]
   totals: {

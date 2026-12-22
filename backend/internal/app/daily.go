@@ -10,6 +10,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/backtest"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/daily"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/reports"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
 )
 
@@ -71,7 +72,7 @@ func LongestIntraday(ctx context.Context, st *storage.BacktestStore, symbols []s
 	}
 	m := best.Metrics
 	months := (to.Sub(from).Hours()/24 + 1) / (365.25 / 12)
-	cost := money.Cents(math.Round(float64(monthly) * months))
+	cost := money.Cents(math.Round(float64(reports.DataShare(monthly, m.StartingCapital)) * months))
 	return &daily.Intraday{RunID: best.ID, StrategyID: best.StrategyID, From: best.From, To: best.To, Sessions: m.Sessions, Trades: m.Trades,
 		Capital: m.StartingCapital, NetPnL: m.NetPnL, DataCost: cost,
 		Return:          float64(m.NetPnL) / float64(m.StartingCapital),

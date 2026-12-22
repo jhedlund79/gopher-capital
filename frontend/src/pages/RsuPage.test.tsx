@@ -58,6 +58,16 @@ it('previews an import and saves only after confirming', async () => {
   expect(sent('/rsu/import')[1]).toEqual({ content: btoa('a,b'), apply: true })
 })
 
+it('keeps an open form when a refresh fails', async () => {
+  const { useKept } = await import('@/hooks/useKept')
+  const { renderHook } = await import('@testing-library/react')
+  const h = renderHook(({ st }) => useKept(st), { initialProps: { st: { kind: 'loading' } as Parameters<typeof useKept<number>>[0] } })
+  expect(h.result.current).toEqual({ data: null, error: '' })
+  h.rerender({ st: { kind: 'ready', data: 7 } })
+  h.rerender({ st: { kind: 'error', message: 'down' } })
+  expect(h.result.current).toEqual({ data: 7, error: 'down' })
+})
+
 it('adds a vest by hand and keeps the form open when it is refused', async () => {
   renderPage()
   const add = await screen.findByRole('button', { name: 'Add vest' })

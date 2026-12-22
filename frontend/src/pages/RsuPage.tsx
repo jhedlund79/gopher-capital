@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { useKept } from '@/hooks/useKept'
 import { usePolling } from '@/hooks/usePolling'
 import { longDay, shares, usd } from '@/lib/format'
 import { rememberManualToken, tokenOf, useApiToken } from '@/lib/token'
@@ -406,7 +407,7 @@ function LotsCard({ v, locked, open }: { v: RsuView; locked: boolean; open: (o: 
   )
 }
 
-function Body({ v, reload }: { v: RsuView; reload: () => void }) {
+function Body({ v, error, reload }: { v: RsuView; error: string; reload: () => void }) {
   const [state, setToken] = useApiToken()
   const [open, setOpen] = useState<Open | null>(null)
   const token = tokenOf(state)
@@ -427,6 +428,20 @@ function Body({ v, reload }: { v: RsuView; reload: () => void }) {
         <Kpi label="Long-term shares" value={shares(t.long_term_held)} sub={`${shares(t.short_term_held)} still short-term`} />
         <Kpi label="Next vest" value={t.next_vest ? longDay(t.next_vest) : '—'} sub={t.upcoming_shares ? `${shares(t.upcoming_shares)} shares still to vest` : 'None entered'} />
       </div>
+      {error && (
+        <Alert>
+          <CircleAlert />
+          <AlertTitle>Not updated</AlertTitle>
+          <AlertDescription>{friendlyError(error)}</AlertDescription>
+        </Alert>
+      )}
+      {v.split_note && (
+        <Alert variant="destructive">
+          <CircleAlert />
+          <AlertTitle>Stock split</AlertTitle>
+          <AlertDescription>{v.split_note}</AlertDescription>
+        </Alert>
+      )}
       {v.quote_error && (
         <Alert>
           <CircleAlert />
@@ -467,15 +482,15 @@ function Body({ v, reload }: { v: RsuView; reload: () => void }) {
 export function RsuPage() {
   const [n, setN] = useState(0)
   const load = useCallback((sig: AbortSignal) => getRsu(sig), [n]) // eslint-disable-line react-hooks/exhaustive-deps -- n forces a reload
-  const st = usePolling(load, 60_000, NO_EVENTS)
-  if (st.kind === 'loading') return <Skeleton className="h-96 w-full" />
-  if (st.kind === 'error')
+  const { data, error } = useKept(usePolling(load, 60_000, NO_EVENTS))
+  if (!data && !error) return <Skeleton className="h-96 w-full" />
+  if (!data)
     return (
       <Alert variant="destructive">
         <CircleX />
         <AlertTitle>Company stock unavailable</AlertTitle>
-        <AlertDescription>{friendlyError(st.message)}</AlertDescription>
+        <AlertDescription>{friendlyError(error)}</AlertDescription>
       </Alert>
     )
-  return <Body v={st.data} reload={() => setN((x) => x + 1)} />
+  return <Body v={data} error={error} reload={() => setN((x) => x + 1)} />
 }

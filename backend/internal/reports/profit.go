@@ -210,12 +210,18 @@ type profitInput struct {
 	variants    int
 }
 
+// DataShare is the part of the monthly market-data cost that a run with this
+// capital carries.
+func DataShare(monthly, capital money.Cents) money.Cents {
+	if capital > 0 && capital < ProfitFullCostCapital {
+		return money.Cents(math.Ceil(float64(monthly) * float64(capital) / float64(ProfitFullCostCapital)))
+	}
+	return monthly
+}
+
 func evaluateProfit(in profitInput) ProfitCheck {
 	months := in.length.Hours() / 24 / daysPerMonth
-	monthly := in.monthlyData
-	if in.capital > 0 && in.capital < ProfitFullCostCapital {
-		monthly = money.Cents(math.Ceil(float64(monthly) * float64(in.capital) / float64(ProfitFullCostCapital)))
-	}
+	monthly := DataShare(in.monthlyData, in.capital)
 	cost := money.Cents(math.Ceil(float64(monthly) * months))
 	c := ProfitCheck{Interim: in.interim, Days: in.days, Trades: len(in.trades), StartingCapital: in.capital,
 		NetPnL: in.net, DataCost: cost, NetAfterCosts: in.net - cost, Benchmark: ProfitBenchmark, BenchmarkPnL: in.bench}
