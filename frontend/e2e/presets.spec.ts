@@ -8,16 +8,16 @@ const dir = process.env.SCREENS
 test.use({ viewport: { width: 1440, height: 1000 } })
 test.beforeEach(async ({ page }) => mockApi(page))
 
-test('settings previews a risk profile before applying', async ({ page }) => {
-  await page.goto('/#/settings')
-  const card = page.getByTestId('risk-profiles')
-  await expect(card.getByTestId('profile-active')).toHaveText('Active: Balanced')
+test('risk & controls previews a risk preset before applying', async ({ page }) => {
+  await page.goto('/#/controls')
+  const card = page.getByTestId('risk-tolerance-card')
+  await expect(card.getByRole('radio', { name: /Balanced/ })).toHaveAttribute('aria-checked', 'true')
   await card.getByRole('radio', { name: /Aggressive/ }).click()
-  const preview = card.getByTestId('profile-preview')
+  const preview = page.getByTestId('risk-confirm')
   await expect(preview.getByText('Max total exposure')).toBeVisible()
   await expect(preview.getByText('$900.00')).toBeVisible()
-  await expect(card.getByRole('button', { name: 'Apply Aggressive' })).toBeEnabled()
-  if (dir) await card.screenshot({ path: `${dir}/profiles-aggressive.png` })
+  await expect(preview.getByRole('button', { name: 'Apply Aggressive' })).toBeEnabled()
+  if (dir) await preview.screenshot({ path: `${dir}/profiles-aggressive.png` })
 })
 
 test('backtest page compares presets with walk-forward and AI checks', async ({ page }) => {
@@ -26,6 +26,7 @@ test('backtest page compares presets with walk-forward and AI checks', async ({ 
   await expect(page.getByTestId('compare-options')).toBeVisible()
   await expect(page.getByText('Up to 20 replays · runs one at a time, cancellable')).toBeVisible()
   if (dir) await page.locator('form').screenshot({ path: `${dir}/compare-form.png` })
+  await page.getByRole('tab', { name: /Comparisons/ }).click()
   await page.getByText('Presets, November').click()
   const detail = page.getByTestId('comparison-detail')
   await expect(detail.getByText('Picked in-sample')).toBeVisible()
@@ -43,8 +44,8 @@ test('backtest page compares presets with walk-forward and AI checks', async ({ 
   }
 })
 
-test('settings has the trade-protection rules, off by default', async ({ page }) => {
-  await page.goto('/#/settings')
+test('limits have the trade-protection rules, off by default', async ({ page }) => {
+  await page.goto('/#/controls?tab=limits')
   const rising = page.getByRole('switch', { name: 'Rising stop' })
   await expect(rising).not.toBeChecked()
   await expect(page.getByRole('switch', { name: 'Similar-stock limit' })).not.toBeChecked()
@@ -55,6 +56,7 @@ test('settings has the trade-protection rules, off by default', async ({ page })
 
 test('a comparison over several held-out periods shows each one and the total', async ({ page }) => {
   await page.goto('/#/backtest')
+  await page.getByRole('tab', { name: /Comparisons/ }).click()
   await page.getByText('Rising stop, autumn').click()
   const detail = page.getByTestId('comparison-detail')
   await expect(detail.getByTestId('walk-forward-rolling').getByText('Following the pick')).toBeVisible()

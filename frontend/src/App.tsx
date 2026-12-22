@@ -1,9 +1,10 @@
+import { useEffect } from 'react'
+
 import { AppShell } from '@/components/AppShell'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useHashRoute } from '@/hooks/useHashRoute'
 import { LiveEventsProvider } from '@/hooks/useLiveEvents'
 import { ActivityPage } from '@/pages/ActivityPage'
-import { AIModelsPage } from '@/pages/AIModelsPage'
 import { AIPage } from '@/pages/AIPage'
 import { AutopilotPage } from '@/pages/AutopilotPage'
 import { BacktestPage } from '@/pages/BacktestPage'
@@ -15,6 +16,7 @@ import { LongTermPage } from '@/pages/LongTermPage'
 import { OverviewPage } from '@/pages/OverviewPage'
 import { PerformancePage } from '@/pages/PerformancePage'
 import { PortfoliosPage } from '@/pages/PortfoliosPage'
+import { RealMoneyPage } from '@/pages/RealMoneyPage'
 import { ReportsPage } from '@/pages/ReportsPage'
 import { RsuPage } from '@/pages/RsuPage'
 import { ScannerPage } from '@/pages/ScannerPage'
@@ -33,8 +35,8 @@ const pages: Record<string, () => React.JSX.Element> = {
   '/autopilot': AutopilotPage,
   '/lab': LabPage,
   '/ai': AIPage,
-  '/ai-models': AIModelsPage,
   '/controls': ControlsPage,
+  '/real-money': RealMoneyPage,
   '/performance': PerformancePage,
   '/journal': JournalPage,
   '/reports': ReportsPage,
@@ -42,8 +44,14 @@ const pages: Record<string, () => React.JSX.Element> = {
   '/settings': SettingsPage,
 }
 
+/** Old addresses that now live elsewhere (bookmarks, old alerts). */
+const moved: Record<string, string> = { '/ai-models': '/ai?tab=models' }
+
 export default function App() {
   const route = useHashRoute()
+  useEffect(() => {
+    if (moved[route]) window.location.replace(`#${moved[route]}`)
+  }, [route])
   const Page = pages[route] ?? OverviewPage
   return (
     <LiveEventsProvider>

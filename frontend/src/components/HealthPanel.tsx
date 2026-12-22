@@ -19,11 +19,11 @@ export function HealthPanel({ pollMs = 10_000 }: { pollMs?: number }) {
         {state.kind === 'ready' && (
           <CardAction>
             {state.data.status === 'ok' ? (
-              <Badge variant="outline">
+              <Badge variant="success">
                 <CircleCheck /> Healthy
               </Badge>
             ) : (
-              <Badge>
+              <Badge variant="danger">
                 <CircleAlert /> Degraded
               </Badge>
             )}

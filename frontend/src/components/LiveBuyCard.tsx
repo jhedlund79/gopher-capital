@@ -67,25 +67,32 @@ export function LiveBuyCard({ holdings, marketOpen }: { holdings: PositionView[]
     setNote(o.status === 'dry_run' ? o.message : `Order for ${o.symbol} sent${o.qty ? `: ${o.filled_qty} of ${o.qty} shares filled so far` : ''}.`)
     setN((x) => x + 1)
   }
+  // While the lock is on this is one quiet line, not an empty card.
+  if (s === 'off')
+    return (
+      <div data-testid="live-buy" className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-dashed px-4 py-3 text-sm">
+        <Badge variant="outline" className="font-mono text-[11px] tracking-wider"><Lock /> LOCKED</Badge>
+        <span className="min-w-0 flex-1 basis-64">
+          Buy stocks yourself, with real money: works once you switch the app to your live account (<a className={link} href="#/real-money">Real money</a>).
+          To buy with virtual money now, use <a className={link} href="#/portfolios">Paper portfolios</a>.
+        </span>
+      </div>
+    )
   const why = !marketOpen ? 'The market is closed.' : ''
   return (
-    <Card data-testid="live-buy" className={s === 'armed' ? 'border-destructive border-2' : ''}>
+    <Card data-testid="live-buy" className={s === 'armed' ? 'border-negative border-2' : ''}>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">{s === 'armed' ? <ShieldAlert className="text-destructive size-4" /> : <Lock className="size-4" />} Buy stocks yourself, with real money</CardTitle>
+        <CardTitle className="flex items-center gap-2">{s === 'armed' ? <ShieldAlert className="text-negative size-4" /> : <Lock className="size-4" />} Buy stocks yourself, with real money</CardTitle>
         <CardDescription>
-          {s === 'off' && <>Locked. It works once you switch the app to your live account (<a className={link} href="#/settings">Settings</a>). To buy with virtual money now, use <a className={link} href="#/portfolios">Paper portfolios</a>.</>}
           {s === 'dry_run' && 'Dry run: orders are checked and logged, but not sent.'}
-          {s === 'disarmed' && <>Live trading is not armed. Arm it in <a className={link} href="#/settings">Settings</a> first.</>}
-          {s === 'armed' && <>Orders are real. You can have up to {usd(v.limits.manual_cents)} invested, separate from the strategy&apos;s {usd(v.limits.strategy_cents)}. Change it in <a className={link} href="#/settings">Settings</a>.</>}
+          {s === 'disarmed' && <>Live trading is not armed. Arm it in <a className={link} href="#/real-money">Real money</a> first.</>}
+          {s === 'armed' && <>Orders are real. You can have up to {usd(v.limits.manual_cents)} invested, separate from the strategy&apos;s {usd(v.limits.strategy_cents)}. Change it in <a className={link} href="#/real-money">Real money</a>.</>}
         </CardDescription>
         <CardAction>
-          {s === 'off' ? <Badge variant="outline" className="font-mono text-[11px] tracking-wider">LOCKED</Badge> : (
-            <Button variant={s === 'armed' ? 'destructive' : 'default'} disabled={!t || !marketOpen || s === 'disarmed'} onClick={() => { setNote(''); setOpen('buy') }}><ShoppingCart /> Buy now</Button>
-          )}
+          <Button variant={s === 'armed' ? 'destructive' : 'default'} disabled={!t || !marketOpen || s === 'disarmed'} onClick={() => { setNote(''); setOpen('buy') }}><ShoppingCart /> Buy now</Button>
         </CardAction>
       </CardHeader>
-      {s !== 'off' && (
-        <CardContent className="space-y-4">
+      <CardContent className="space-y-4">
           {why && <p className="text-muted-foreground text-sm">{why}</p>}
           {note && <Alert><AlertDescription>{note}</AlertDescription></Alert>}
           {holdings.length > 0 && (
@@ -111,8 +118,7 @@ export function LiveBuyCard({ holdings, marketOpen }: { holdings: PositionView[]
             </Table>
           )}
           <ApiTokenField state={token} onChange={setToken} />
-        </CardContent>
-      )}
+      </CardContent>
       {open === 'buy' && <BuyDialog dry={s === 'dry_run'} cap={v.limits.manual_cents} token={t} onDone={done} onClose={() => setOpen(null)} />}
       {open && open !== 'buy' && (
         <FormDialog title={`Sell all ${open.sell}?`} description="This sends a real sale of everything you hold in it, at the current market price." submit={`Sell ${open.sell}`} onClose={() => setOpen(null)}

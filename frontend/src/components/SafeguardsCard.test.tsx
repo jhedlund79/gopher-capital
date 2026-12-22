@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { Readiness, SafeguardsView } from '@/types/safeguards'
 import { LiveReadinessCard } from './LiveReadinessCard'
-import { SafeguardsCard } from './SafeguardsCard'
+import type { TokenState } from '@/lib/token'
+import { KillSwitchPanel, SafeguardsCard, useSafeguards } from './SafeguardsCard'
 
 const view = (over: Partial<SafeguardsView> = {}): SafeguardsView => ({
   kill_switch: { engaged: false, flattened: false },
@@ -24,6 +25,12 @@ const view = (over: Partial<SafeguardsView> = {}): SafeguardsView => ({
 })
 
 afterEach(() => vi.unstubAllGlobals())
+
+/** The two cards as Risk & controls shows them: kill switch first, then the guards. */
+function Both({ token }: { token: TokenState }) {
+  const [v, , reload] = useSafeguards()
+  return <>{v && <KillSwitchPanel view={v} token={token} onChange={reload} />}<SafeguardsCard token={token} /></>
+}
 
 describe('SafeguardsCard', () => {
   it('shows loss limits, broker-held stops and a margin account traded as cash', async () => {
@@ -64,10 +71,10 @@ describe('SafeguardsCard', () => {
       }
       return Promise.resolve(new Response(JSON.stringify(state), { status: 200 }))
     }))
-    render(<SafeguardsCard token={{ kind: 'auto', token: 't0k' }} />)
+    render(<Both token={{ kind: 'auto', token: 't0k' }} />)
     const card = await screen.findByTestId('safeguards-card')
     expect(within(card).getByText('ALPACA PAPER')).toBeInTheDocument()
-    expect(within(card).getByTestId('kill-switch')).toHaveTextContent('Kill switch off')
+    expect(await screen.findByTestId('kill-switch')).toHaveTextContent('Kill switch off')
     expect(within(card).getByText('Clean')).toBeInTheDocument()
     expect(within(card).getAllByText('$900.00').length).toBeGreaterThan(0); expect(within(card).getByText('Buying power')).toBeInTheDocument()
 
@@ -86,7 +93,7 @@ describe('SafeguardsCard', () => {
       reconciliation: { halted: true, problems: ['AAPL: local 2 shares, broker 3'], broker: 'alpaca_paper', mismatch_streak: 2 },
     })
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify(halted), { status: 200 }))))
-    render(<SafeguardsCard token={{ kind: 'missing' }} />)
+    render(<Both token={{ kind: 'missing' }} />)
     expect(await screen.findByText('Halted')).toBeInTheDocument()
     expect(screen.getByText('AAPL: local 2 shares, broker 3')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Engage kill switch/ })).toBeDisabled()
@@ -103,7 +110,7 @@ describe('SafeguardsCard', () => {
 })
 
 describe('LiveReadinessCard', () => {
-  it('lists requirements and always shows live as locked', async () => {
+  it('lists what is met and what is still missing', async () => {
     const r: Readiness = {
       live_trading_allowed: false, summary: 'Live trading stays locked.', met: 1, total: 2, checked_at: '2026-12-18T15:00:00Z',
       items: [
@@ -114,7 +121,7 @@ describe('LiveReadinessCard', () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify(r), { status: 200 }))))
     render(<LiveReadinessCard tradingMode="paper" liveEnabled={false} />)
     expect(await screen.findByText('1 of 2 requirements met')).toBeInTheDocument()
-    expect(screen.getByText('LIVE LOCKED')).toBeInTheDocument()
+    expect(screen.getByText('All needed to arm')).toBeInTheDocument()
     expect(screen.getByText('30 paper trading days').closest('li')).toHaveAttribute('data-status', 'not_met')
   })
 })

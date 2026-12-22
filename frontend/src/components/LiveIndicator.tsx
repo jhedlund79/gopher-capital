@@ -3,7 +3,7 @@ import { useLiveStatus } from '@/hooks/useLiveEvents'
 import { ago } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-const labels = { live: 'Live', connecting: 'Connecting', offline: 'Polling' } as const
+const labels = { live: 'Streaming', connecting: 'Connecting', offline: 'Polling' } as const
 
 /** Header dot showing whether live updates are streaming. */
 export function LiveIndicator() {
@@ -25,12 +25,12 @@ export function LiveIndicator() {
             {live && lastEventAt && (
               // One soft pulse per event (restarted by the key).
               <span key={lastEventAt}
-                className="bg-foreground/50 absolute inline-flex size-full animate-[ping_1.2s_cubic-bezier(0,0,0.2,1)_1] rounded-full opacity-0 motion-reduce:hidden" />
+                className="bg-positive/50 absolute inline-flex size-full animate-[ping_1.2s_cubic-bezier(0,0,0.2,1)_1] rounded-full opacity-0 motion-reduce:hidden" />
             )}
             <span className={cn('relative inline-flex size-2 rounded-full',
-              live ? 'bg-foreground' : status === 'connecting' ? 'bg-muted-foreground/60 animate-pulse' : 'border-muted-foreground border')} />
+              live ? 'bg-positive' : status === 'connecting' ? 'bg-muted-foreground/60 animate-pulse' : 'border-muted-foreground border')} />
           </span>
-          <span className={cn( live && 'text-foreground')}>{labels[status]}</span>
+          <span className={cn(live && 'text-foreground')}>{labels[status]}</span>
         </span>
       </TooltipTrigger>
       <TooltipContent className="max-w-64">{hint}</TooltipContent>

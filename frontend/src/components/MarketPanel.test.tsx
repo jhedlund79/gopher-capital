@@ -38,7 +38,7 @@ describe('MarketPanel', () => {
     expect(await screen.findByText('Market open')).toBeInTheDocument()
     expect(screen.getByText('Closes')).toBeInTheDocument()
     expect(screen.getByText(/Dec 18.*4:00\s?PM EST/)).toBeInTheDocument()
-    expect(screen.getByText('SPY')).toBeInTheDocument()
+    expect(screen.getByText('Universe').parentElement).toHaveTextContent('2')
     expect(screen.getByText(/IEX exchange only/)).toBeInTheDocument()
     expect(screen.getByText('History feed')).toBeInTheDocument()
     expect(screen.getByText(/backtests use the SIP feed/)).toBeInTheDocument()

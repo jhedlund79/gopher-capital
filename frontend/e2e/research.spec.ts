@@ -7,10 +7,11 @@ import { liveDryRunView } from './safeguardsMocks'
 test.beforeEach(async ({ page }) => mockApi(page))
 
 test('daily strategy page compares the rules and shows the paper run', async ({ page }) => {
-  await page.goto('/#/daily')
+  await page.goto('/#/daily') // opens on the paper run while one is active
+  await expect(page.getByTestId('daily-paper')).toContainText('Running')
+  await page.getByRole('tab', { name: 'Backtest' }).click()
   await expect(page.getByTestId('daily-summary')).toContainText('Hold SPY')
   await expect(page.getByRole('row', { name: /after real-time data/ })).toBeVisible()
-  await expect(page.getByTestId('daily-paper')).toContainText('Running')
   await expect(page.locator('[data-testid=compare-chart] canvas').first()).toBeVisible()
 })
 
@@ -100,9 +101,9 @@ test('buy now on paper, and on the live account once it is armed', async ({ page
 
 test('company stock page fits a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  for (const path of ['/#/rsu', '/#/daily', '/#/portfolios', '/#/longterm']) {
+  for (const path of ['/#/rsu', '/#/daily?tab=backtest', '/#/portfolios', '/#/longterm']) {
     await page.goto(path)
-    await expect(page.getByTestId({ '/#/rsu': 'rsu-lots', '/#/daily': 'daily-summary', '/#/portfolios': 'portfolio-detail', '/#/longterm': 'recommendations' }[path]!)).toBeVisible()
+    await expect(page.getByTestId({ '/#/rsu': 'rsu-lots', '/#/daily?tab=backtest': 'daily-summary', '/#/portfolios': 'portfolio-detail', '/#/longterm': 'recommendations' }[path]!)).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   }
 })

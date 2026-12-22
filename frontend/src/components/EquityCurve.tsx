@@ -9,7 +9,7 @@ export interface EquityPoint {
   cents: number
 }
 
-/** Grayscale equity area chart. An optional baseline (e.g. starting capital)
+/** Equity area chart. An optional baseline (e.g. starting capital)
  * is drawn as a dotted price line. */
 const toData = (points: EquityPoint[]) => {
   // The chart needs strictly increasing times: one point per second at most.
@@ -32,12 +32,12 @@ export function EquityCurve({ points, height = 220, baselineCents, compare }: {
     const c = chartColors()
     const chart = createChart(el.current, chartOptions(height))
     const series = chart.addSeries(AreaSeries, {
-      lineColor: c.c1, topColor: alpha(c.c1, 0.35), bottomColor: alpha(c.c1, 0.02), lineWidth: 2,
+      lineColor: c.c1, topColor: alpha(c.c1, 0.22), bottomColor: alpha(c.c1, 0.02), lineWidth: 2,
       priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
     })
     series.setData(toData(points))
     if (compare && compare.length > 1) {
-      const cmp = chart.addSeries(LineSeries, { color: c.c2, lineWidth: 2, lineStyle: LineStyle.Dashed, priceLineVisible: false,
+      const cmp = chart.addSeries(LineSeries, { color: c.neutral, lineWidth: 2, lineStyle: LineStyle.Dashed, priceLineVisible: false,
         lastValueVisible: false, crosshairMarkerVisible: false, priceFormat: { type: 'price', precision: 2, minMove: 0.01 } })
       cmp.setData(toData(compare))
     }

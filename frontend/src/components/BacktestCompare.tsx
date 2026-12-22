@@ -220,7 +220,7 @@ function RollingSummary({ c }: { c: Comparison }) {
   ]
   return (
     <Card className="py-5" data-testid="walk-forward-rolling">
-      <CardContent className="space-y-4 px-6">
+      <CardContent className="space-y-4 px-5">
         <div className="grid gap-6 sm:grid-cols-3">
           {stats.map(([k, v, note]) => (
             <div key={k}>
@@ -345,7 +345,7 @@ export function ComparisonDetail({ id, onOpenRun }: { id: string; onOpenRun: (ru
       )}
       {split && (
         <Card className="py-5" data-testid="walk-forward">
-          <CardContent className="grid items-center gap-6 px-6 md:grid-cols-[1fr_auto_1fr_1.4fr]">
+          <CardContent className="grid items-center gap-6 px-5 md:grid-cols-[1fr_auto_1fr_1.4fr]">
             <div>
               <div className="text-muted-foreground text-xs font-medium tracking-wide uppercase">In-sample</div>
               <div className="font-semibold tabular-nums">{split.in_from} → {split.in_to}</div>
@@ -396,7 +396,7 @@ export function ComparisonDetail({ id, onOpenRun }: { id: string; onOpenRun: (ru
                 <CardAction>
                   <ToggleGroup type="single" variant="outline" size="sm" value={String(shown)} onValueChange={(v) => v && setFold(Number(v))} aria-label="Held-out period">
                     {folds.map((f, i) => (
-                      <ToggleGroupItem key={f.out_from} value={String(i)} aria-label={`Period ${i + 1}`} className="data-[state=on]:bg-foreground data-[state=on]:text-background px-3">{i + 1}</ToggleGroupItem>
+                      <ToggleGroupItem key={f.out_from} value={String(i)} aria-label={`Period ${i + 1}`} className="px-3">{i + 1}</ToggleGroupItem>
                     ))}
                   </ToggleGroup>
                 </CardAction>
@@ -404,8 +404,8 @@ export function ComparisonDetail({ id, onOpenRun }: { id: string; onOpenRun: (ru
               {split && (
                 <CardAction>
                   <ToggleGroup type="single" variant="outline" size="sm" value={part} onValueChange={(v) => v && setPart(v as typeof part)}>
-                    <ToggleGroupItem value="in_sample" className="data-[state=on]:bg-foreground data-[state=on]:text-background px-3">In-sample</ToggleGroupItem>
-                    <ToggleGroupItem value="out_of_sample" className="data-[state=on]:bg-foreground data-[state=on]:text-background px-3">Out-of-sample</ToggleGroupItem>
+                    <ToggleGroupItem value="in_sample" className="px-3">In-sample</ToggleGroupItem>
+                    <ToggleGroupItem value="out_of_sample" className="px-3">Out-of-sample</ToggleGroupItem>
                   </ToggleGroup>
                 </CardAction>
               )}

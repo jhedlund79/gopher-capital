@@ -4,8 +4,9 @@ import { useCallback, useMemo, useState } from 'react'
 import { ApiTokenField } from '@/components/ApiTokenField'
 import { CompareChart, type CompareSeries } from '@/components/CompareChart'
 import { Field, FormDialog } from '@/components/FormDialog'
+import { Disclaimer } from '@/components/Disclaimer'
 import { friendlyError } from '@/components/LoadState'
-import { Empty, Kpi, Pnl } from '@/components/sim'
+import { Empty, Kpi, KpiGroup, Pnl } from '@/components/sim'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -17,7 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { navigate, useHashParams } from '@/hooks/useHashRoute'
 import { useKept } from '@/hooks/useKept'
 import { usePolling } from '@/hooks/usePolling'
-import { longDay, num, sessionDay, signedPct, usd } from '@/lib/format'
+import { longDay, num, sessionDay, signedPct, tone, usd } from '@/lib/format'
 import { rememberManualToken, tokenOf, useApiToken } from '@/lib/token'
 import { need } from '@/lib/utils'
 import { buyWaitingNow, cancelOrder, createPortfolio, deletePortfolio, getPortfolios, placeOrder, simulateMix } from '@/services/invest'
@@ -34,7 +35,7 @@ const curves = (name: string, benchmark: string, points: PaperPoint[]): CompareS
   const at = (p: PaperPoint) => `${p.date}T21:00:00Z`
   return [
     { key: 'own', label: name, points: points.map((p) => ({ time: at(p), equity_cents: p.value_cents })) },
-    { key: 'bench', label: `Hold ${benchmark}`, points: points.map((p) => ({ time: at(p), equity_cents: p.benchmark_cents })) },
+    { key: 'bench', label: `Hold ${benchmark}`, points: points.map((p) => ({ time: at(p), equity_cents: p.benchmark_cents })), benchmark: true },
   ]
 }
 
@@ -116,7 +117,7 @@ function SimulationResult({ s, benchmark }: { s: MixSimulation; benchmark: strin
           {s.years.map((y) => (
             <TableRow key={y.label}>
               <TableCell>{y.label}</TableCell>
-              <TableCell className={`text-right tabular-nums ${y.return > y.benchmark ? 'font-semibold' : ''}`}>{signedPct(y.return)}</TableCell>
+              <TableCell className={`text-right tabular-nums ${tone(y.return)}`}>{signedPct(y.return)}</TableCell>
               <TableCell className="text-right tabular-nums">{signedPct(y.benchmark)}</TableCell>
             </TableRow>
           ))}
@@ -238,7 +239,7 @@ function Builder({ v, picks, token, onCreated, onClose }: { v: PortfoliosView; p
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" disabled={rows.length >= 30} onClick={() => setRows([...rows, row()])}><Plus /> Add stock</Button>
             <Button variant="outline" size="sm" onClick={even}>Split evenly</Button>
-            <span className={`text-sm tabular-nums ${total > 100.001 ? 'text-destructive' : 'text-muted-foreground'}`} data-testid="mix-total">
+            <span className={`text-sm tabular-nums ${total > 100.001 ? 'text-negative' : 'text-muted-foreground'}`} data-testid="mix-total">
               {total.toFixed(2).replace(/\.?0+$/, '')}% invested{total < 99.995 ? `, ${(100 - total).toFixed(2).replace(/\.?0+$/, '')}% stays in cash` : ''}
             </span>
           </div>
@@ -257,7 +258,7 @@ function Builder({ v, picks, token, onCreated, onClose }: { v: PortfoliosView; p
             </Select>
           </div>
         </div>
-        {msg && <p className="text-destructive text-sm" role="alert">{friendlyError(msg)}</p>}
+        {msg && <p className="text-negative text-sm" role="alert">{friendlyError(msg)}</p>}
         {sim && sim.of === state && <SimulationResult s={sim.s} benchmark={v.benchmark} />}
       </CardContent>
     </Card>
@@ -297,7 +298,7 @@ function OrderDialog({ p, side, symbol, benchmark, marketOpen, token, onDone, on
         <Field id="o-amount" label="Amount ($)"><Input id="o-amount" inputMode="decimal" value={all ? '' : amount} placeholder={all ? 'Everything' : ''} disabled={all} onChange={(e) => setAmount(e.target.value)} /></Field>
         {side === 'buy' && <BuyWhen id="o-when" now={now} marketOpen={marketOpen} onChange={(x) => setAtClose(!x)} />}
         {side === 'sell' && (
-          <div className="flex items-end"><Button type="button" variant={all ? 'default' : 'outline'} aria-pressed={all} onClick={() => setAll(!all)}>Sell all</Button></div>
+          <div className="flex items-end"><Button type="button" variant={all ? 'secondary' : 'outline'} aria-pressed={all} onClick={() => setAll(!all)}>Sell all</Button></div>
         )}
       </div>
       {p.rebalance !== 'none' && (
@@ -340,12 +341,12 @@ function Detail({ p, v, token, onView }: { p: PaperPortfolio; v: PortfoliosView;
         </CardAction>
       </CardHeader>
       <CardContent className="space-y-6">
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <KpiGroup className="lg:grid-cols-4">
           <Kpi label="Value" value={usd(s.value_cents)} sub={<Pnl cents={s.value_cents - p.capital_cents} />} />
-          <Kpi label="Return" value={signedPct(s.return)} sub={`${v.benchmark} ${signedPct(s.benchmark_return)}`} />
+          <Kpi label="Return" value={<span className={tone(s.return)}>{signedPct(s.return)}</span>} sub={`${v.benchmark} ${signedPct(s.benchmark_return)}`} />
           <Kpi label="Worst drop" value={signedPct(-s.max_drawdown)} sub={`${v.benchmark} ${signedPct(-s.benchmark_max_drawdown)}`} />
           <Kpi label="Cash" value={usd(p.cash_cents)} sub={`${usd(p.costs_cents)} trading costs`} />
-        </div>
+        </KpiGroup>
         {p.orders.length > 0 && (
           <section className="space-y-2" data-testid="waiting-orders">
             <div className="flex items-center justify-between gap-3">
@@ -368,7 +369,7 @@ function Detail({ p, v, token, onView }: { p: PaperPortfolio; v: PortfoliosView;
             </ul>
           </section>
         )}
-        {msg && <p className="text-destructive text-sm" role="alert">{friendlyError(msg)}</p>}
+        {msg && <p className="text-negative text-sm" role="alert">{friendlyError(msg)}</p>}
         {p.points.length > 1 && <CompareChart series={series} baselineCents={p.capital_cents} height={280} />}
         {p.positions.length === 0 ? (
           <Empty>{p.orders.length ? 'Your first purchases are made at the next close.' : 'Only cash so far. Use Buy to pick a stock.'}</Empty>
@@ -391,7 +392,7 @@ function Detail({ p, v, token, onView }: { p: PaperPortfolio; v: PortfoliosView;
                   <TableCell className="hidden sm:table-cell">{longDay(x.since)}</TableCell>
                   <TableCell className="text-right tabular-nums">{usd(x.value_cents)}</TableCell>
                   <TableCell className="hidden text-right tabular-nums sm:table-cell">{((x.value_cents / s.value_cents) * 100).toFixed(1)}%</TableCell>
-                  <TableCell className="text-right tabular-nums">{signedPct(x.paid_cents ? x.value_cents / x.paid_cents - 1 : 0)}</TableCell>
+                  <TableCell className={`text-right tabular-nums ${tone(x.value_cents - x.paid_cents)}`}>{signedPct(x.paid_cents ? x.value_cents / x.paid_cents - 1 : 0)}</TableCell>
                   <TableCell className="text-right whitespace-nowrap">
                     <Button variant="ghost" size="sm" disabled={locked || over || !v.available} aria-label={`Buy more ${x.symbol}`} onClick={() => setOpen({ kind: 'buy', symbol: x.symbol })}>Buy</Button>
                     <Button variant="ghost" size="sm" disabled={locked || over || !v.available} aria-label={`Sell ${x.symbol}`} onClick={() => setOpen({ kind: 'sell', symbol: x.symbol })}>Sell</Button>
@@ -463,7 +464,7 @@ function Overview({ v, selected, onSelect, onNew }: { v: PortfoliosView; selecte
                   <button type="button" className="text-left font-medium underline-offset-4 hover:underline" aria-pressed={p.id === selected} onClick={() => onSelect(p.id)}>{p.name}</button>
                 </TableCell>
                 <TableCell className="text-right tabular-nums">{usd(p.stats.value_cents)}</TableCell>
-                <TableCell className={`text-right tabular-nums ${p.stats.return > p.stats.benchmark_return ? 'font-semibold' : ''}`}>{p.points.length ? signedPct(p.stats.return) : '—'}</TableCell>
+                <TableCell className={`text-right tabular-nums ${tone(p.stats.return)}`}>{p.points.length ? signedPct(p.stats.return) : '—'}</TableCell>
                 <TableCell className="text-right tabular-nums">{p.points.length ? signedPct(p.stats.benchmark_return) : '—'}</TableCell>
                 <TableCell className="hidden text-right tabular-nums sm:table-cell">{p.points.length ? signedPct(-p.stats.max_drawdown) : '—'}</TableCell>
               </TableRow>
@@ -506,13 +507,9 @@ export function PortfoliosPage() {
   const failed = error || v.last_error
   return (
     <div className="space-y-6">
-      <Alert>
-        <CircleAlert />
-        <AlertTitle>Virtual money only</AlertTitle>
-        <AlertDescription>
-          Buy at the current price while the market is open, or at the next closing price. Sales are made at the next close. Each has a {v.cost_bps / 100}% trading cost, and values are updated every evening. Dividends count as reinvested. Nothing here sends a real order or touches the 30-day run.
-        </AlertDescription>
-      </Alert>
+      <Disclaimer title="Virtual money only.">
+        Buy at the current price while the market is open, or at the next closing price. Sales are made at the next close. Each has a {v.cost_bps / 100}% trading cost, and values are updated every evening. Dividends count as reinvested. Nothing here sends a real order or touches the 30-day run.
+      </Disclaimer>
       {!v.available && (
         <Alert variant="destructive">
           <CircleX />

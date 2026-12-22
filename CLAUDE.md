@@ -42,7 +42,7 @@ Gopher Capital is a local-first, autonomous **simulated** stock-trading research
 | DB | SQLite via pure-Go `modernc.org/sqlite` (no cgo), WAL mode, foreign keys on |
 | Migrations | `golang-migrate` with embedded SQL files in `backend/internal/storage/migrations` |
 | Queries | sqlc (introduced when real query volume arrives; see DECISIONS.md) |
-| Frontend | React + TypeScript + Vite, Tailwind CSS, shadcn/ui with a **monochrome** (neutral grayscale) theme, pnpm. Lightweight Charts arrives in Phase 6 |
+| Frontend | React + TypeScript + Vite, Tailwind CSS, shadcn/ui on a neutral grayscale base with subtle colour (D-074), pnpm. Lightweight Charts arrives in Phase 6 |
 | AI | Ollama running natively on macOS (not in Docker) |
 | Deploy | Docker Compose for backend + frontend only |
 | Tests | `go test`, Vitest, Playwright (Playwright from Phase 6) |

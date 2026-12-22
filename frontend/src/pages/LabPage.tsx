@@ -25,7 +25,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ApiTokenField } from '@/components/ApiTokenField'
 import { EquityCurve, type EquityPoint } from '@/components/EquityCurve'
 import { friendlyError, InlineError } from '@/components/LoadState'
-import { Empty, Kpi, Pnl } from '@/components/sim'
+import { Empty, Pnl } from '@/components/sim'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -68,7 +68,7 @@ const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`
 const statusLabel: Record<RuleStatus, string> = { candidate: 'Candidate', active: 'Active', retired: 'Retired', rejected: 'Rejected' }
 
 function StatusBadge({ s }: { s: RuleStatus }) {
-  const variant = s === 'active' ? 'default' : s === 'candidate' ? 'secondary' : 'outline'
+  const variant = s === 'active' ? 'success' : s === 'candidate' ? 'info' : 'outline'
   return (
     <Badge variant={variant} className={cn(s === 'rejected' && 'text-muted-foreground')} data-testid={`status-${s}`}>
       {statusLabel[s]}
@@ -146,7 +146,7 @@ function RunProgress({ run, onCancel, cancelling }: { run: LabRun; onCancel: () 
   const frac = run.steps_total > 0 ? run.steps_done / run.steps_total : 0
   return (
     <Card className="py-4" data-testid="lab-progress">
-      <CardContent className="space-y-2 px-6">
+      <CardContent className="space-y-2 px-5">
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <span className="flex items-center gap-2 font-medium">
             <Loader2 className="size-4 animate-spin" /> {run.step || 'Starting'}
@@ -161,7 +161,7 @@ function RunProgress({ run, onCancel, cancelling }: { run: LabRun; onCancel: () 
           </span>
         </div>
         <div className="bg-muted h-1.5 overflow-hidden rounded-full">
-          <div className="bg-foreground h-full rounded-full transition-[width] duration-500" style={{ width: `${Math.max(frac * 100, 2)}%` }} />
+          <div className="bg-info h-full rounded-full transition-[width] duration-500" style={{ width: `${Math.max(frac * 100, 2)}%` }} />
         </div>
       </CardContent>
     </Card>
@@ -389,7 +389,7 @@ function StrategyDetail({ id, token, onChanged }: { id: string; token: string; o
                 <div className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Equity</div>
                 <div className="text-muted-foreground flex items-center gap-3 text-[11px]">
                   <span className="flex items-center gap-1"><span className="bg-chart-1 inline-block h-0.5 w-4" /> in sample</span>
-                  <span className="flex items-center gap-1"><span className="border-chart-2 inline-block w-4 border-t-2 border-dashed" /> out of sample</span>
+                  <span className="flex items-center gap-1"><span className="border-chart-neutral inline-block w-4 border-t-2 border-dashed" /> out of sample</span>
                 </div>
               </div>
               {isPts.length + oosPts.length > 1 ? (
@@ -542,7 +542,6 @@ function Body({ d, reload }: { d: LabOverview; reload: () => void }) {
     for (const r of d.strategies) c[r.status]++
     return c
   }, [d.strategies])
-  const best = d.strategies.filter((r) => r.evaluation).sort((a, b) => (b.score ?? -1e9) - (a.score ?? -1e9))[0]
 
   const start = async () => {
     setBusy(true)
@@ -571,23 +570,16 @@ function Body({ d, reload }: { d: LabOverview; reload: () => void }) {
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Kpi label="Active" value={counts.active} sub="trading in the simulation" />
-        <Kpi label="Candidates" value={counts.candidate} sub="passed, not active" />
-        <Kpi label="Rejected" value={counts.rejected} sub="failed a gate" />
-        <Kpi label="Best out of sample" value={best ? pct(best.evaluation?.out_of_sample.metrics.return_pct) : '—'} sub={best?.name ?? 'nothing evaluated yet'} />
-      </div>
-
       <Card>
         <CardContent className="flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1">
+          <div className="min-w-0 flex-1 basis-72 space-y-1">
             <div className="flex items-center gap-2 text-sm font-medium">
               <Sparkles className="size-4" /> Ask the local AI for new strategies
             </div>
             <p className="text-muted-foreground max-w-2xl text-xs">
               {d.ai_ready
-                ? `${d.model} reads the history summary and past results, then writes rule strategies in a fixed, validated rule language. Each is tested on all stored data.`
-                : 'Local AI is off or unavailable (turn it on in Settings). The lab still runs the built-in seed strategies.'}
+                ? `${d.model} reads the history summary and past results, then writes strategies as rules in a fixed language, never code. Each is tested on all stored data. An active one only produces signals: the risk engine still decides every trade.`
+                : 'Local AI is off or unavailable (turn it on under Settings, Local AI). The lab still runs the built-in seed strategies.'}
             </p>
             <ApiTokenField state={tokenState} onChange={setToken} />
           </div>
@@ -619,12 +611,12 @@ function Body({ d, reload }: { d: LabOverview; reload: () => void }) {
         </Alert>
       )}
 
-      <div className="grid items-start gap-6 xl:grid-cols-5">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-5">
         <div className="space-y-6 xl:col-span-3">
           <Card>
             <CardHeader>
               <CardTitle>Rule strategies</CardTitle>
-              <CardDescription>Ranked by score. Out-of-sample results count most: those sessions were never used to pick the strategy.</CardDescription>
+              <CardDescription>{counts.active} active, {counts.candidate} passed but not active, {counts.rejected} rejected. Ranked by score; out-of-sample results count most, because those sessions were never used to pick the strategy.</CardDescription>
             </CardHeader>
             <CardContent>
               <StrategiesTable rs={d.strategies} selected={sel} onSelect={setSelected} />
@@ -656,9 +648,6 @@ export function LabPage() {
   const res = usePolling(load, fast ? 3_000 : 30_000, ['settings.changed'])
   return (
     <div className="space-y-6">
-      <p className="text-muted-foreground max-w-3xl text-sm">
-        Strategies are data in a validated rule language, never code. An active strategy only produces signals: the risk engine still decides every trade.
-      </p>
       {res.kind === 'loading' && <Skeleton className="h-96 w-full" />}
       {res.kind === 'error' && <InlineError what="the strategy lab" message={res.message} />}
       {res.kind === 'ready' && <Body d={res.data} reload={() => setNonce((n) => n + 1)} />}

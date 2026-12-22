@@ -17,16 +17,18 @@ function cssColor(name: string, fallback: string): string {
   return `rgb(${r}, ${g}, ${b})`
 }
 
-/** Chart colours from shadcn/ui's chart palette (D-029), for the current theme. */
+/** Chart colours for the current theme (D-074): c1..c5 are series, neutral is a
+ * benchmark, up/down are gains and losses. */
 export function chartColors() {
   return {
-    c1: cssColor('--chart-1', '#e76e50'),
-    c2: cssColor('--chart-2', '#2a9d90'),
-    c3: cssColor('--chart-3', '#274754'),
-    c4: cssColor('--chart-4', '#e8c468'),
-    c5: cssColor('--chart-5', '#f4a462'),
-    up: cssColor('--chart-up', '#2a9d90'),
-    down: cssColor('--chart-down', '#e76e50'),
+    c1: cssColor('--chart-1', '#2a78d6'),
+    c2: cssColor('--chart-2', '#eda100'),
+    c3: cssColor('--chart-3', '#4a3aa7'),
+    c4: cssColor('--chart-4', '#1baf7a'),
+    c5: cssColor('--chart-5', '#c2417c'),
+    neutral: cssColor('--chart-neutral', '#808080'),
+    up: cssColor('--chart-up', '#00845a'),
+    down: cssColor('--chart-down', '#c93a45'),
   }
 }
 

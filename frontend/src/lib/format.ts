@@ -76,3 +76,6 @@ export const num = (s: string, empty = NaN) => {
   if (t.includes(',') && !/^-?\d{1,3}(,\d{3})+(\.\d*)?$/.test(t)) return NaN
   return t === '' ? empty : Number(t.replaceAll(',', ''))
 }
+
+/** Text colour for a signed amount: green above zero, red below, plain at zero. */
+export const tone = (n: number | null | undefined) => (!n ? '' : n > 0 ? 'text-positive' : 'text-negative')

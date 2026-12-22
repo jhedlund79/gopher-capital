@@ -22,7 +22,7 @@ const pct = (v: number | undefined) => (v === undefined ? '—' : `${(v * 100).t
 export function ActionBadge({ action }: { action: StrategyAction }) {
   if (action === 'ENTER_LONG')
     return (
-      <Badge>
+      <Badge variant="success">
         <ArrowUpRight /> Enter long
       </Badge>
     )
@@ -142,7 +142,7 @@ export function ScannerPanel({ pollMs = 15_000, picks }: { pollMs?: number; pick
         </CardDescription>
         {scan.kind === 'ready' && scan.data.scan && (
           <CardAction>
-            <Badge variant={scan.data.scan.live ? 'default' : 'outline'}>{scan.data.scan.live ? 'Live' : 'Informational'}</Badge>
+            <Badge variant={scan.data.scan.live ? 'success' : 'outline'}>{scan.data.scan.live ? 'Live' : 'Informational'}</Badge>
           </CardAction>
         )}
       </CardHeader>

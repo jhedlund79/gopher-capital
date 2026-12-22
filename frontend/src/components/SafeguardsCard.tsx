@@ -79,14 +79,14 @@ export function KillSwitchPanel({ view, token, onChange }: { view: SafeguardsVie
   return (
     <div className="space-y-3" data-testid="kill-switch">
       <div
-        className={`flex flex-wrap items-center gap-4 rounded-lg border p-4 ${k.engaged ? 'border-destructive border-2 bg-muted' : ''}`}
+        className={`flex flex-wrap items-center gap-4 rounded-lg border p-4 ${k.engaged ? 'border-negative border-2 bg-negative/5' : ''}`}
       >
-        <div className={`flex size-10 shrink-0 items-center justify-center rounded-full border ${k.engaged ? 'border-destructive' : ''}`}>
-          {k.engaged ? <OctagonX className="text-destructive size-5" /> : <ShieldCheck className="text-muted-foreground size-5" />}
+        <div className={`flex size-10 shrink-0 items-center justify-center rounded-full border ${k.engaged ? 'border-negative' : ''}`}>
+          {k.engaged ? <OctagonX className="text-negative size-5" /> : <ShieldCheck className="text-muted-foreground size-5" />}
         </div>
         <div className="min-w-0 flex-1 space-y-0.5">
           <p className="font-medium">
-            Kill switch {k.engaged ? <span className="text-destructive font-semibold uppercase">engaged</span> : 'off'}
+            Kill switch {k.engaged ? <span className="text-negative font-semibold uppercase">engaged</span> : 'off'}
           </p>
           <p className="text-muted-foreground text-sm">
             {k.engaged
@@ -101,7 +101,7 @@ export function KillSwitchPanel({ view, token, onChange }: { view: SafeguardsVie
         ) : (
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-              <Button variant="destructive" disabled={!t || busy}>
+              <Button variant="destructive-outline" disabled={!t || busy}>
                 <OctagonX /> Engage kill switch
               </Button>
             </DialogTrigger>
@@ -183,7 +183,7 @@ function Reconciliation({ view, token, onChange }: { view: SafeguardsView; token
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="text-sm font-medium">Reconciliation</h3>
-        <Badge variant={r.halted ? 'destructive' : 'outline'} data-testid="reconcile-state">
+        <Badge variant={r.halted ? 'danger' : r.problems.length ? 'warning' : r.checked_at ? 'success' : 'outline'} data-testid="reconcile-state">
           {state}
         </Badge>
         <span className="text-muted-foreground text-xs">
@@ -202,7 +202,7 @@ function Reconciliation({ view, token, onChange }: { view: SafeguardsView; token
         </div>
       </div>
       {r.problems.length > 0 && (
-        <Alert variant={r.halted ? 'destructive' : 'default'}>
+        <Alert variant={r.halted ? 'destructive' : 'warning'}>
           <TriangleAlert />
           <AlertTitle>{r.halted ? 'New entries halted: the book does not match the broker' : 'Mismatch seen once; halting if it persists'}</AlertTitle>
           <AlertDescription>
@@ -214,7 +214,7 @@ function Reconciliation({ view, token, onChange }: { view: SafeguardsView; token
           </AlertDescription>
         </Alert>
       )}
-      {error && <p className="text-destructive text-sm">{error}</p>}
+      {error && <p className="text-negative text-sm">{error}</p>}
     </div>
   )
 }
@@ -239,7 +239,7 @@ function BrokerAccount({ view }: { view: SafeguardsView }) {
             Alpaca account is {a.broker_type} ×{a.multiplier}; traded as cash (ACCOUNT_TYPE=cash)
           </span>
         )}
-        {a.blocked && <Badge variant="destructive">{a.blocked_reason}</Badge>}
+        {a.blocked && <Badge variant="danger">{a.blocked_reason}</Badge>}
         <span className="text-muted-foreground text-xs">
           {a.source === 'alpaca_paper' ? 'Read from Alpaca paper' : 'Local ledger'} · {ago(a.fetched_at)}
         </span>
@@ -308,7 +308,7 @@ function Limits({ view, token, onSaved }: { view: SafeguardsView; token: TokenSt
         <NumField id="sg-age" label="Max quote age (s)" help="Older quotes block entries."
           value={c.max_quote_age_seconds} onChange={(v) => set({ max_quote_age_seconds: v })} />
       </div>
-      <h3 className="pt-2 text-sm font-medium">Account loss limits and order-rate breaker</h3>
+      <h3 className="pt-2 text-sm font-medium">Loss limits and order-rate breaker</h3>
       <div className="grid gap-4 sm:grid-cols-4">
         <NumField id="sg-weekly" label="Max weekly loss (%)" help="Of equity since Monday's open. Breach: kill switch + close all." step={0.5}
           value={c.max_weekly_loss_pct} onChange={(v) => set({ max_weekly_loss_pct: v })} />
@@ -354,8 +354,8 @@ function LossLimits({ view }: { view: SafeguardsView }) {
   return (
     <div className="space-y-3" data-testid="loss-limits">
       <div className="flex flex-wrap items-center gap-3">
-        <h3 className="text-sm font-medium">Account loss limits</h3>
-        <Badge variant={l.halted ? 'destructive' : 'outline'}>{l.halted ? 'Breached' : 'Within limits'}</Badge>
+        <h3 className="text-sm font-medium">Loss limits right now</h3>
+        <Badge variant={l.halted ? 'danger' : 'success'}>{l.halted ? 'Breached' : 'Within limits'}</Badge>
         <span className="text-muted-foreground text-xs">checked {ago(l.checked_at)} · every minute</span>
       </div>
       {l.halted && (
@@ -398,7 +398,7 @@ function ProtectiveStops() {
             : 'Used with the Alpaca paper broker (on by default there; BROKER_PROTECTIVE_STOPS=false turns it off). The simulator checks stops itself.'}
         </span>
       </div>
-      {error && <p className="text-destructive text-sm">{error}</p>}
+      {error && <p className="text-negative text-sm">{error}</p>}
       {v && v.active.length > 0 && (
         <div className="overflow-x-auto rounded-md border">
           <table className="w-full text-sm">
@@ -429,7 +429,7 @@ function ProtectiveStops() {
   )
 }
 
-/** Settings: kill switch, reconciliation, broker account and pre-trade checks. */
+/** Reconciliation, broker account and pre-trade checks. */
 export function SafeguardsCard({ token }: { token: TokenState }) {
   const [view, error, reload, setView] = useSafeguards()
   if (!view) return error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : <Skeleton className="h-96 w-full" />
@@ -445,8 +445,6 @@ export function SafeguardsCard({ token }: { token: TokenState }) {
         </CardAction>
       </CardHeader>
       <CardContent className="space-y-6">
-        <KillSwitchPanel view={view} token={token} onChange={reload} />
-        <Separator />
         <Reconciliation view={view} token={token} onChange={reload} />
         <Separator />
         <LossLimits view={view} />

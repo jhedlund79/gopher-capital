@@ -1,47 +1,58 @@
-import { Bot, CircleAlert, CircleCheck, CircleX } from 'lucide-react'
+import { CircleAlert, CircleCheck, CircleX } from 'lucide-react'
 
+import { Kpi, KpiGroup } from '@/components/sim'
 import { AnalysisTrace } from '@/components/ai/AnalysisTrace'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { PollView, friendlyError } from '@/components/LoadState'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { usePolling } from '@/hooks/usePolling'
-import { getAIStatus, getAnalyses, getModelStats } from '@/services/api'
-import type { AIStatus, Analysis, ModelStats } from '@/types/api'
+import { getAIStatus, getAnalyses } from '@/services/api'
+import type { AIStatus, Analysis } from '@/types/api'
 
-const modeText: Record<AIStatus['mode'], string> = {
-  off: 'Off: strategy decides alone',
-  advisory: 'Advisory: opinions recorded, never decide',
-  gate: 'Gate: entries also need an AI BUY',
+const modeText: Record<AIStatus['mode'], [string, string]> = {
+  off: ['Off', 'The strategy decides alone'],
+  advisory: ['Advisory', 'Opinions are recorded, never decide'],
+  gate: ['Gate', 'Entries also need an AI BUY'],
 }
 
-function StatusDetails({ s }: { s: AIStatus }) {
+/** Mode, model and connection in one strip above the tabs. */
+export function AIStatusStrip({ pollMs = 20_000 }: { pollMs?: number }) {
+  const status = usePolling(getAIStatus, pollMs)
+  if (status.kind === 'loading') return <Skeleton className="h-20 w-full" />
+  if (status.kind === 'error')
+    return (
+      <Alert variant="destructive">
+        <CircleAlert />
+        <AlertTitle>AI status unavailable</AlertTitle>
+        <AlertDescription>{friendlyError(status.message)}</AlertDescription>
+      </Alert>
+    )
+  const s = status.data
+  const [mode, modeHint] = modeText[s.mode]
+  const conn = s.mode === 'off' ? 'Not used' : !s.reachable ? 'Unreachable' : 'Reachable'
   return (
-    <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
-      <dt className="text-muted-foreground">Mode</dt>
-      <dd>{modeText[s.mode]}</dd>
-      <dt className="text-muted-foreground">Model</dt>
-      <dd className="font-mono text-xs leading-5">{s.model || '—'}</dd>
-      {s.mode === 'gate' && (
-        <>
-          <dt className="text-muted-foreground">Min confidence</dt>
-          <dd>{s.min_confidence.toFixed(2)}</dd>
-        </>
+    <div className="space-y-4">
+      <KpiGroup className="grid-cols-1 sm:grid-cols-3" data-testid="ai-status">
+        <Kpi label="Mode" value={mode} sub={s.mode === 'gate' ? `${modeHint} at ${Math.round(s.min_confidence * 100)}% confidence or more` : modeHint} />
+        <Kpi label="Model" value={<span className="block truncate font-mono text-lg">{s.model || '—'}</span>} sub={`Prompt ${s.prompt_version}`} />
+        <Kpi label="Ollama"
+          value={
+            <span className="inline-flex items-center gap-2">
+              {s.mode !== 'off' && (s.reachable && s.model_installed ? <CircleCheck className="text-positive size-4" /> : <CircleX className="text-negative size-4" />)}
+              {conn}
+            </span>
+          }
+          sub={s.mode === 'off' ? 'AI is off' : s.reachable ? (s.model_installed ? 'Model installed' : 'Model NOT installed') : 'Runs on this computer'} />
+      </KpiGroup>
+      {s.error && (
+        <Alert variant="warning">
+          <CircleAlert />
+          <AlertTitle>Ollama not reachable</AlertTitle>
+          <AlertDescription>{s.error}</AlertDescription>
+        </Alert>
       )}
-      {s.mode !== 'off' && (
-        <>
-          <dt className="text-muted-foreground">Ollama</dt>
-          <dd className="flex items-center gap-2">
-            {s.reachable ? <CircleCheck className="size-4" /> : <CircleX className="size-4" />}
-            {s.reachable ? (s.model_installed ? 'Reachable, model installed' : 'Reachable, model NOT installed') : 'Unreachable'}
-          </dd>
-        </>
-      )}
-      <dt className="text-muted-foreground">Prompt</dt>
-      <dd className="font-mono text-xs leading-5">{s.prompt_version}</dd>
-    </dl>
+    </div>
   )
 }
 
@@ -64,84 +75,20 @@ function AnalysisList({ items, status }: { items: Analysis[]; status?: AIStatus 
   )
 }
 
-function StatsTable({ rows }: { rows: ModelStats[] }) {
-  if (rows.length === 0) return null
-  return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Model</TableHead>
-          <TableHead className="text-right">Calls</TableHead>
-          <TableHead className="text-right">Valid</TableHead>
-          <TableHead className="text-right">Avg latency</TableHead>
-          <TableHead className="text-right">Avg conf.</TableHead>
-          <TableHead className="text-right" title="BUY / HOLD / SELL / no action">B / H / S / –</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map((m) => (
-          <TableRow key={m.model + m.prompt_version}>
-            <TableCell className="font-mono text-xs">{m.model}</TableCell>
-            <TableCell className="text-right tabular-nums">{m.analyses}</TableCell>
-            <TableCell className="text-right tabular-nums">{(m.valid_rate * 100).toFixed(0)}%</TableCell>
-            <TableCell className="text-right tabular-nums">{(m.avg_latency_ms / 1000).toFixed(1)}s</TableCell>
-            <TableCell className="text-right tabular-nums">{m.avg_confidence.toFixed(2)}</TableCell>
-            <TableCell className="text-right tabular-nums">
-              {m.buys} / {m.holds} / {m.sells} / {m.no_actions}
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
-  )
-}
-
 const AI_EVENTS = ['signal', 'settings.changed'] as const
 
-export function AIPanel({ pollMs = 20_000 }: { pollMs?: number }) {
+/** Every recorded review, newest first. */
+export function AIReviews({ pollMs = 20_000 }: { pollMs?: number }) {
   const status = usePolling(getAIStatus, pollMs)
   const analyses = usePolling(getAnalyses, pollMs, AI_EVENTS)
-  const stats = usePolling(getModelStats, pollMs * 3)
-
   return (
-    <Card className="md:col-span-2">
+    <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Bot className="size-5" /> Local AI
-        </CardTitle>
-        <CardDescription>Ollama on this machine · advisory only, can never place or size trades</CardDescription>
-        {status.kind === 'ready' && (
-          <CardAction>
-            <Badge variant={status.data.mode === 'off' ? 'outline' : 'default'} className="capitalize">
-              {status.data.mode}
-            </Badge>
-          </CardAction>
-        )}
+        <CardTitle>Recent analyses</CardTitle>
+        <CardDescription>What the model was shown, what it answered and what happened next. It can never place or size a trade.</CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-6 md:grid-cols-2">
-        <div className="space-y-4">
-          {status.kind === 'loading' && <Skeleton className="h-24 w-full" />}
-          {status.kind === 'error' && (
-            <Alert variant="destructive">
-              <CircleAlert />
-              <AlertTitle>AI status unavailable</AlertTitle>
-              <AlertDescription>{friendlyError(status.message)}</AlertDescription>
-            </Alert>
-          )}
-          {status.kind === 'ready' && <StatusDetails s={status.data} />}
-          {status.kind === 'ready' && status.data.error && (
-            <Alert>
-              <CircleAlert />
-              <AlertTitle>Ollama not reachable</AlertTitle>
-              <AlertDescription>{status.data.error}</AlertDescription>
-            </Alert>
-          )}
-          {stats.kind === 'ready' && <StatsTable rows={stats.data.models} />}
-        </div>
-        <div className="space-y-2">
-          <h3 className="text-sm font-medium">Recent analyses</h3>
-          <PollView state={analyses} what="analyses">{(d) => <AnalysisList items={d.analyses} status={status.kind === 'ready' ? status.data : undefined} />}</PollView>
-        </div>
+      <CardContent>
+        <PollView state={analyses} what="analyses">{(d) => <AnalysisList items={d.analyses} status={status.kind === 'ready' ? status.data : undefined} />}</PollView>
       </CardContent>
     </Card>
   )

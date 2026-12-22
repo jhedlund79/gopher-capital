@@ -108,7 +108,7 @@ func (a *App) buildSafeguards(ctx context.Context) error {
 			if err != nil {
 				return false, "", err
 			}
-			return c.Passed, c.Summary + " Details: Performance page.", nil
+			return c.Passed, c.Summary + " Details: Real money page.", nil
 		},
 		Static: safeguards.Static{TradingMode: a.cfg.EffectiveTradingMode(), PaperBrokerActive: a.cfg.PaperBrokerActive(),
 			LiveTradingEnabled: a.cfg.LiveTradingEnabled, LiveBrokerActive: a.cfg.LiveBrokerActive(), APITokenSet: a.cfg.APIToken != "",

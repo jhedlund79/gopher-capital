@@ -30,25 +30,78 @@ With the default limits it holds at most two stocks, puts no more than $500 to w
 ## New in December 2026
 
 - You can build paper portfolios from your own picks or a ready-made mix and run up to 20 side by side. Each one is compared with putting the same money in SPY, an S&P 500 fund. A portfolio can also run for a fixed time, such as 30 days.
+- Buy now buys for a paper portfolio at the current price while the market is open, so you don't have to wait for the close. Once you trade real money, you can also buy and sell stocks yourself under Positions & orders.
 - The daily strategy page has four simple rules that decide once a day, after the close, so Alpaca's free data is enough. One of them just buys the S&P 500 and holds it.
 - Long-term picks ranks about 110 large US stocks each month on price history and recent news, and lists the top 10. You can follow the list with virtual money. It's research, not financial advice.
+- Each stock on that list is now marked Buy or Watch, with the reasons. A Buy needs a ranking that has beaten SPY and the average stock on the list in tests on past prices, plus recent news that the local AI rates as good or neutral. If the test or the news check is missing, the stock stays on Watch. The app follows every Buy for six months to see how it did against SPY.
 - The company stock page tracks RSU vests, taxes withheld, sales and holding periods. It imports CSV or Excel files you download from Morgan Stanley at Work and never asks for that login.
 - A monthly report compares your results with the S&P 500 and can be sent to your phone.
 - The real-money checklist has a new profit check. It needs a finished run of at least 30 days that beat SPY and made money after costs, including market data.
-- Two optional protections are in Settings, both off by default: a stop that rises with the price, and a limit on holding stocks that move together.
+- Two optional protections are under Risk & controls → Limits, both off by default: a stop that rises with the price, and a limit on holding stocks that move together.
+- The dashboard has been reorganized so each section is on one page. Long pages are split into tabs, and real-money trading has its own page.
 - The app is now called Gopher Capital and has a gopher icon.
 
 ## Results so far
 
-The results don't justify using real money yet. In a backtest of 2026 the intraday strategy lost 24.9%, and its trading costs were about as large as the loss. The best of the three daily rules tested from 2017 to 2026 made 9.0% a year, while SPY made 14.2%. [DECISIONS.md](DECISIONS.md) has the details under D-067. A 30-day run on an Alpaca paper account is in progress and ends on 2027-01-19.
+The results don't justify using real money yet. In a backtest of 2026 the intraday strategy lost 24.9%, and its trading costs were about as large as the loss. The best of the three daily rules tested from 2017 to 2026 made 9.0% a year, while SPY made 14.2%. [DECISIONS.md](DECISIONS.md) has the details under D-067. The long-term ranking did better over five years of past prices: its picks gained 12.8% on average over six months, against 7.3% for SPY. Only 51% of them beat SPY, so a few big winners made the difference, and the test uses today's large companies, which flatters the result (D-071). A 30-day run on an Alpaca paper account is in progress and ends on 2027-01-19.
 
 ## Safety
 
-To trade real money you need two settings in `.env`, live keys in the macOS Keychain and every item on a readiness checklist met. You then have to switch off a dry-run setting that blocks all orders, and type a phrase to arm it. The money at risk is capped, and you can change the limit.
+To trade real money you need two settings in `.env`, live keys in the macOS Keychain and every item on a readiness checklist met. You then have to switch off a dry-run setting that blocks all orders, and type a phrase to arm it. The money at risk is capped at $1,000 for the strategy and another $1,000 for stocks you buy yourself. You can change both limits on the Real money page, and raising either one means arming again.
 
 A kill switch blocks new trades from the dashboard, the terminal or, once you set it up, your phone. Trading also stops at a daily or weekly loss limit, or when the account falls too far from its peak. On an Alpaca account, each position the strategy opens has a stop order waiting at Alpaca, so it stays protected if the Mac goes offline.
 
+With real money, the app never puts a stop order on stocks you bought yourself, and no loss limit sells them. They are sold only when you sell them, or when you use the emergency stop or the kill switch to close everything.
+
 The app listens only on `127.0.0.1` by default, and your Alpaca keys never reach the dashboard or the AI.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  User[User / operator]
+  Dashboard[React dashboard]
+  Launchd[macOS launchd / CLI]
+
+  subgraph Backend[Go modular monolith]
+    API[REST API<br/>/api/v1]
+    App[Application services<br/>scheduler, research, controls]
+    Trading[Trading core<br/>strategy, risk, execution]
+    Backtest[Backtesting]
+  end
+
+  DB[(SQLite)]
+  AlpacaData[Alpaca market data<br/>read-only]
+  Ollama[Ollama<br/>local AI]
+  Sim[Native simulation broker]
+  Paper[Alpaca paper broker]
+  Live[Locked live broker]
+  Alerts[macOS / ntfy alerts]
+
+  User --> Dashboard
+  User --> Launchd
+  Dashboard -->|HTTP + bearer auth| API
+  Launchd -->|runs and schedules| App
+  API --> App
+  App --> Trading
+  App --> Backtest
+  App --> DB
+  Trading -->|validates and sizes| DB
+  Backtest --> DB
+  App -->|market bars, quotes, calendar| AlpacaData
+  Trading -->|advisory analysis| Ollama
+  Trading --> Sim
+  Trading -->|paper mode| Paper
+  Trading -->|live mode, explicitly armed| Live
+  App --> Alerts
+
+  classDef external fill:#f5f5f5,stroke:#737373,color:#171717;
+  classDef control fill:#e5e5e5,stroke:#525252,color:#171717;
+  class AlpacaData,Ollama,DB,Alerts external;
+  class Live control;
+```
+
+The React dashboard and operator commands both reach the same Go application. The backend owns scheduling, research, strategy, risk, execution, reporting, and persistent state. Alpaca is read-only market-data infrastructure; broker implementations receive orders only after backend risk checks. The locked live broker remains disabled unless Jason explicitly enables and arms it.
 
 ## Project documents
 
@@ -135,8 +188,8 @@ make uninstall-agents # stops and removes the agents (logs are kept)
 
 See [docs/runbook.md](docs/runbook.md) for the full operator guide. In short: `make mac-setup APPLY=1` (no sleep, restart after
 power loss), set `HEARTBEAT_URL` (outside dead-man check) and `REMOTE_KILL_TOPIC`/`REMOTE_KILL_SECRET` (kill switch from your phone),
-upgrade with `make upgrade` (backup, tests, restart, health wait) and undo with `make rollback`. Settings → Unattended operation shows
-the heartbeat, phone kill switch, self-checks and paper-vs-sim fill calibration; Settings → Safeguards shows the account loss limits,
+upgrade with `make upgrade` (backup, tests, restart, health wait) and undo with `make rollback`. Settings → System → Unattended operation shows
+the heartbeat, phone kill switch and self-checks; Risk & controls → Costs & fills shows how paper fills compare with the simulator, and → Safeguards shows the account loss limits,
 order-rate breaker and broker-held stops. `CONTINUOUS=1 make sim-start` (or the dashboard switch) starts a session with no planned end.
 
 ### First-run setup

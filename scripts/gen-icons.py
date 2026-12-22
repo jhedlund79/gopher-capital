@@ -41,6 +41,8 @@ def main() -> None:
     art = Image.open(SOURCE).convert("RGBA")
     face, full = art.crop(FACE), art.crop(FULL)
     tile(face, 32, bg=CLEAR).save(OUT / "gopher-favicon-32.png", optimize=True)
+    # Browsers that ignore the icon links ask for /favicon.ico; 16, 32 and 48 px in one file.
+    tile(face, 48, bg=CLEAR).save(OUT.parent / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)])
     tile(face, 96, bg=CLEAR).save(OUT / "gopher-face-96.png", optimize=True)
     tile(full, 192, 0.9).save(OUT / "gopher-192.png", optimize=True)
     tile(full, 512, 0.9).save(OUT / "gopher-512.png", optimize=True)

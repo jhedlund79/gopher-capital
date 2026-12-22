@@ -79,7 +79,7 @@ function ArmDialog({ view, token, onDone }: { view: LiveView; token: string; onD
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="destructive" disabled={!token || !view.can_arm} data-testid="live-arm">
+        <Button variant="destructive-outline" disabled={!token || !view.can_arm} data-testid="live-arm">
           <LockOpen /> Arm live trading
         </Button>
       </DialogTrigger>
@@ -157,9 +157,9 @@ function LimitsForm({ view, token, onDone }: { view: LiveView; token: string; on
         {row('live-limit-strategy', 'Strategy ($)', strategy, setStrategy, view.exposure?.strategy_cents, view.limits.strategy_cents)}
         {row('live-limit-manual', 'Your own purchases ($)', manual, setManual, view.exposure?.manual_cents, view.limits.manual_cents)}
       </div>
-      {!valid && <p className="text-destructive text-xs">Enter $1 to $100,000 for the strategy and $0 to $100,000 for your own purchases.</p>}
+      {!valid && <p className="text-negative text-xs">Enter $1 to $100,000 for the strategy and $0 to $100,000 for your own purchases.</p>}
       {view.state.armed && valid && raised && <p className="text-xs">Raising a limit disarms live trading. You arm it again with the new amounts.</p>}
-      {note && <p className={`text-xs ${note.bad ? 'text-destructive' : ''}`} role="status">{note.text}</p>}
+      {note && <p className={`text-xs ${note.bad ? 'text-negative' : ''}`} role="status">{note.text}</p>}
       <Button type="submit" size="sm" variant="outline" disabled={!token || !valid || !changed || busy}>
         {busy && <Loader2 className="animate-spin" />} Save limits
       </Button>
@@ -206,10 +206,10 @@ export function LiveTradingCard({ token }: { token: TokenState }) {
 
   const s = v ? liveStatus(v) : 'off'
   return (
-    <Card data-testid="live-trading" className={s === 'armed' ? 'border-destructive border-2' : ''}>
+    <Card data-testid="live-trading" className={s === 'armed' ? 'border-negative border-2' : ''}>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          {s === 'armed' ? <ShieldAlert className="text-destructive size-4" /> : <Lock className="size-4" />} Real-money trading
+          {s === 'armed' ? <ShieldAlert className="text-negative size-4" /> : <Lock className="size-4" />} Real-money trading
         </CardTitle>
         <CardDescription>
           Live mode is switched on only in <code className="font-mono">.env</code> (TRADING_MODE=live, LIVE_TRADING_ENABLED=true). Dry run logs orders

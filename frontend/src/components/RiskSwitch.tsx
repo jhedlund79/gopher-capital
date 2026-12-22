@@ -1,10 +1,10 @@
 import { ArrowRight, Check, ChevronDown, Loader2, Settings2, Shield, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
-import { fmtValue, profileIcons, riskLabels } from '@/components/RiskProfiles'
+import { fmtValue, profileIcons, riskLabels } from '@/lib/riskProfiles'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -61,7 +61,7 @@ export function useApplyRiskProfile(origin = 'switch') {
     }
   }
   const tokenReady = !!tokenOf(token)
-  const tokenHint = token.kind === 'loading' ? 'Checking the API token…' : 'Enter the API token in Settings to change risk tolerance.'
+  const tokenHint = token.kind === 'loading' ? 'Checking the API token…' : 'Enter the API token on Risk & controls to change risk tolerance.'
   return { apply, busy, tokenReady, tokenHint }
 }
 
@@ -78,8 +78,6 @@ export function ProfileConfirm({ profile, active, onCancel, onConfirm, busy, tok
   tokenHint: string
 }) {
   const Icon = profileIcons[profile.id] ?? Shield
-  const shown = profile.preview.slice(0, 5)
-  const more = profile.preview.length - shown.length
   return (
     <div className="space-y-3" data-testid="risk-confirm">
       <div className="space-y-1">
@@ -107,7 +105,7 @@ export function ProfileConfirm({ profile, active, onCancel, onConfirm, busy, tok
             {profile.preview.length} value{profile.preview.length === 1 ? '' : 's'} change from {profileName(active)}
           </p>
           <ul className="divide-y text-xs">
-            {shown.map((c) => (
+            {profile.preview.map((c) => (
               <li key={`${c.section}.${c.key}`} className="flex items-center gap-2 py-1">
                 <span className="min-w-0 flex-1 truncate">{changeLabel(c.section, c.key)}</span>
                 <span className="text-muted-foreground tabular-nums">{fmtValue(c, c.from)}</span>
@@ -116,12 +114,6 @@ export function ProfileConfirm({ profile, active, onCancel, onConfirm, busy, tok
               </li>
             ))}
           </ul>
-          {more > 0 && (
-            <button type="button" className="text-muted-foreground hover:text-foreground text-xs underline underline-offset-4"
-              onClick={() => (onCancel(), navigate('/settings'))}>
-              +{more} more in Settings
-            </button>
-          )}
         </div>
       ) : (
         <p className="text-muted-foreground text-xs">Nothing changes: this preset is already in effect.</p>
@@ -139,7 +131,7 @@ export function ProfileConfirm({ profile, active, onCancel, onConfirm, busy, tok
   )
 }
 
-/** Confirmation popover anchored to children, shared by the header and the Overview card. */
+/** Confirmation popover anchored to children, shared by the header and the presets card. */
 function ConfirmPopover({ view, pick, setPick, children, align = 'end' }: {
   view?: ProfilesView
   pick: string | null
@@ -201,7 +193,7 @@ export function RiskSwitch() {
                   onSelect={() => ((choosing.current = true), setPick(p.id))} className="items-start gap-2.5 py-2 data-[disabled]:opacity-100">
                   <PIcon className="mt-0.5" />
                   <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-2 font-medium">{p.name}{on && <Badge className="h-4 px-1.5 text-[10px]">Active</Badge>}</span>
+                    <span className="flex items-center gap-2 font-medium">{p.name}{on && <Badge variant="info" className="h-4 px-1.5 text-[10px]">Active</Badge>}</span>
                     <span className="text-muted-foreground block text-xs leading-snug">
                       {p.risk.max_open_positions} position{p.risk.max_open_positions === 1 ? '' : 's'} · {usd(p.risk.max_exposure_cents)} max · {usd(p.risk.daily_loss_limit_cents)} daily stop
                     </span>
@@ -212,13 +204,13 @@ export function RiskSwitch() {
             <DropdownMenuItem disabled className="items-start gap-2.5 py-2 data-[disabled]:opacity-100" data-testid="risk-option-custom">
               <SlidersHorizontal className="mt-0.5" />
               <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-2 font-medium">Custom{active === 'custom' && <Badge className="h-4 px-1.5 text-[10px]">Active</Badge>}</span>
-                <span className="text-muted-foreground block text-xs leading-snug">Values edited by hand in Settings</span>
+                <span className="flex items-center gap-2 font-medium">Custom{active === 'custom' && <Badge variant="info" className="h-4 px-1.5 text-[10px]">Active</Badge>}</span>
+                <span className="text-muted-foreground block text-xs leading-snug">Values edited by hand</span>
               </span>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => navigate('/settings')}>
-              <Settings2 /> Compare presets in Settings
+            <DropdownMenuItem onSelect={() => navigate('/controls')}>
+              <Settings2 /> Compare presets and limits
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -227,7 +219,7 @@ export function RiskSwitch() {
   )
 }
 
-/** Overview card: the three presets side by side, switchable in place. */
+/** The three presets side by side, switchable in place. */
 export function RiskToleranceCard() {
   const res = useRiskProfiles()
   const [pick, setPick] = useState<string | null>(null)
@@ -240,16 +232,17 @@ export function RiskToleranceCard() {
       <CardHeader>
         <CardTitle>Risk tolerance</CardTitle>
         <CardDescription>How much the simulation may invest and risk. Switching applies to the next entry, without a restart.</CardDescription>
-        <CardAction>
-          <Button variant="ghost" size="sm" className="text-muted-foreground h-7 text-xs" onClick={() => navigate('/settings')}>
-            Details <ArrowRight />
-          </Button>
-        </CardAction>
       </CardHeader>
       <CardContent className="@container space-y-3">
         {active === 'custom' && (
           <p className="text-muted-foreground flex items-center gap-2 text-xs">
-            <SlidersHorizontal className="size-3.5" /> Custom values are active (edited in Settings). Choosing a preset replaces them.
+            <SlidersHorizontal className="size-3.5 shrink-0" />
+            <span data-testid="custom-note">
+              Custom: your values were edited by hand
+              {view.match.risk !== 'custom' && ` (risk limits match ${profileName(view.match.risk, view)}; strategy parameters are custom)`}
+              {view.match.params !== 'custom' && view.match.risk === 'custom' && ` (strategy parameters match ${profileName(view.match.params, view)}; risk limits are custom)`}
+              . Choosing a preset replaces both.
+            </span>
           </p>
         )}
         <div className="grid gap-3 @2xl:grid-cols-3" role="radiogroup" aria-label="Risk tolerance">
@@ -261,13 +254,14 @@ export function RiskToleranceCard() {
                 <button type="button" role="radio" aria-checked={on} disabled={!p.available}
                   onClick={() => !on && setPick(p.id)}
                   className={cn('focus-visible:ring-ring @container/preset flex h-full min-w-0 flex-col gap-2.5 rounded-lg border p-4 text-left transition-colors outline-none focus-visible:ring-2',
-                    on ? 'border-foreground bg-muted/50 ring-foreground ring-1' : 'hover:bg-muted/40',
+                    on ? 'border-info/60 bg-info/5' : 'hover:bg-muted/40',
                     !p.available && 'cursor-not-allowed opacity-50')}>
                   <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                     <span className="flex min-w-0 items-center gap-2 text-sm font-semibold"><Icon className="size-4" aria-hidden /> {p.name}</span>
-                    {on ? <Badge className="gap-1"><Check className="size-3" /> Active</Badge> : <span className="text-muted-foreground flex items-center gap-1 text-xs">Switch <ArrowRight className="size-3" /></span>}
+                    {on ? <Badge variant="info" className="gap-1"><Check className="size-3" /> Active</Badge> : <span className="text-muted-foreground flex items-center gap-1 text-xs">Switch <ArrowRight className="size-3" /></span>}
                   </span>
-                  <span className="text-muted-foreground line-clamp-3 text-xs leading-relaxed">{p.summary}</span>
+                  <span className="text-muted-foreground text-xs leading-relaxed">{p.summary}</span>
+                  {!p.available && p.unavailable_reason && <span className="text-xs font-medium">{p.unavailable_reason}</span>}
                   <span className="grid grid-cols-2 gap-x-3 gap-y-2 border-t pt-2 text-[11px] leading-tight @[17rem]/preset:grid-cols-4 @[17rem]/preset:gap-x-2">
                     {([
                       ['Positions', String(p.risk.max_open_positions)],

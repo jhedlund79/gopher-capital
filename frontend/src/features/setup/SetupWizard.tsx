@@ -175,7 +175,7 @@ function StepRow({ step, model, expanded, onToggle }: { step: SetupStep; model: 
               </Button>
             )}
             {(fix.action === 'settings' || fix.action === 'test-alert') && (
-              <Button size="sm" variant="secondary" className="h-7 text-xs" onClick={() => { closeSetup(); navigate('/settings') }}>
+              <Button size="sm" variant="secondary" className="h-7 text-xs" onClick={() => { closeSetup(); navigate(fix.action === 'test-alert' ? '/settings?tab=alerts' : '/settings') }}>
                 Open Settings
               </Button>
             )}

@@ -35,7 +35,8 @@ label="com.gophercapital.server"
 domain="gui/$(id -u)"
 
 # Exists from the moment an upgrade that moves the installation to the new name
-# swaps the binary until the server is back up.
+# swaps the binary until the server is back up (seen by that upgrade, or by the
+# next one when the server took longer than restart waits).
 unfinished="data/rename-unfinished"
 
 running() { curl -fsS -m 3 "$api/health" >/dev/null 2>&1; }
@@ -61,8 +62,8 @@ restart() {
   return 1
 }
 
-finish_move() {
-  ./scripts/rename-move.sh run
+start_moved() {
+  ./scripts/rename-move.sh agents
   if agent_loaded; then restart started; else restart; fi
 }
 
@@ -81,6 +82,8 @@ upgrade() {
   if ./scripts/rename-move.sh needed; then
     ./scripts/rename-move.sh check
     move=1
+  elif [[ -f "$unfinished" ]] && running; then
+    rm -f data/rename-unfinished # the move did finish, and its server works
   fi
   echo "Running backend tests..."
   (cd backend && go vet ./... && go test ./...)
@@ -108,12 +111,25 @@ upgrade() {
   if [[ $move == 1 ]]; then mkdir -p data && : >"$unfinished"; fi
   mv backend/bin/server.new backend/bin/server
   echo "Installed. Previous binary kept as backend/bin/server.prev."
-  if [[ $move == 1 ]]; then finish_move; else restart; fi
+  if [[ $move == 1 ]]; then
+    ./scripts/rename-move.sh files
+    start_moved
+  else
+    restart
+  fi
   rm -f data/rename-unfinished
 }
 
 rollback() {
   [[ -x backend/bin/server.prev ]] || { echo "no backend/bin/server.prev to roll back to" >&2; exit 1; }
+  moving=0
+  if [[ -f "$unfinished" ]] && ./scripts/rename-move.sh needed; then
+    # Half-moved. Finish the files before the old server goes back: unlike the
+    # new one it would start on an empty database if its own is not there yet.
+    # If this fails, the new server stays in place and refuses to do that.
+    ./scripts/rename-move.sh files
+    moving=1
+  fi
   cp -p backend/bin/server backend/bin/server.failed 2>/dev/null || true
   # Swapped in with mv: a running program's file cannot be overwritten safely.
   cp -p backend/bin/server.prev backend/bin/server.new
@@ -125,13 +141,7 @@ rollback() {
     echo "If the server now refuses a newer database schema, restore the copy taken before the upgrade:"
     echo "  make restore-db FILE=$latest"
   fi
-  if [[ -f "$unfinished" ]] && ./scripts/rename-move.sh needed; then
-    # Half-moved: the restored server would look for the database under a name
-    # it does not have yet. .env names it, so the old server works after the move.
-    finish_move
-  else
-    restart
-  fi
+  if [[ $moving == 1 ]]; then start_moved; else restart; fi
   rm -f data/rename-unfinished
 }
 

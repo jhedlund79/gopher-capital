@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { Calibration, OpsView } from '@/types/safeguards'
-import { OpsCard } from './OpsCard'
+import { CalibrationPanel, OpsCard } from './OpsCard'
 
 const ops: OpsView = {
   healthy: false,
@@ -30,7 +30,7 @@ describe('OpsCard', () => {
   it('shows health problems, the self-check and fill calibration', async () => {
     vi.stubGlobal('fetch', vi.fn((url: string) =>
       Promise.resolve(new Response(JSON.stringify(url.endsWith('/calibration') ? cal : ops), { status: 200 }))))
-    render(<OpsCard />)
+    render(<><OpsCard /><CalibrationPanel /></>)
     expect(await screen.findByTestId('ops-health')).toHaveTextContent('Unhealthy')
     expect(screen.getByText('Disk space')).toBeInTheDocument()
     expect(screen.getByText(/REMOTE_KILL_TOPIC/)).toBeInTheDocument()

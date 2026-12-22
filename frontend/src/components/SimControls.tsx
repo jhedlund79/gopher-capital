@@ -17,15 +17,16 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { rememberManualToken, tokenOf, useApiToken } from '@/lib/token'
+import { rememberManualToken, tokenOf, useApiToken, type TokenState } from '@/lib/token'
 import { controlSimulation, type SimAction } from '@/services/api'
 import type { SimulationView } from '@/types/api'
 
 
 /** Start, pause, resume and emergency-stop the simulation. The API token is
  * provided by the local backend (see useApiToken). */
-export function SimControls({ view, onChange }: { view?: SimulationView; onChange?: () => void }) {
-  const [tokenState, setToken] = useApiToken()
+export function SimControls({ view, onChange, auth }: { view?: SimulationView; onChange?: () => void; auth?: TokenState }) {
+  const [own, setToken] = useApiToken()
+  const tokenState = auth ?? own // the page owns the token field when it passes one
   const token = tokenOf(tokenState)
   const [busy, setBusy] = useState<SimAction | null>(null)
   const [error, setError] = useState('')
@@ -55,11 +56,11 @@ export function SimControls({ view, onChange }: { view?: SimulationView; onChang
       <CardHeader>
         <CardTitle>Simulation controls</CardTitle>
         <CardDescription>
-          Changes here act on the running simulation. Emergency stop closes every position.
+          {active ? `The session is ${status}. ` : 'No session is running. '}Emergency stop closes every position.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <ApiTokenField state={tokenState} onChange={setToken} />
+        {!auth && <ApiTokenField state={tokenState} onChange={setToken} />}
         {error && (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>
@@ -78,7 +79,7 @@ export function SimControls({ view, onChange }: { view?: SimulationView; onChang
           </div>
         )}
       </CardContent>
-      <CardFooter className="flex flex-wrap gap-2">
+      <CardFooter className="mt-auto flex flex-wrap gap-2">
         {!active && (
           <Button disabled={!token || busy !== null} onClick={() => run('start')}>
             <Play /> {continuous ? 'Start continuous session' : 'Start 30-day simulation'}
@@ -97,7 +98,7 @@ export function SimControls({ view, onChange }: { view?: SimulationView; onChang
         {active && (
           <Dialog>
             <DialogTrigger asChild>
-              <Button variant="destructive" disabled={!token || busy !== null}>
+              <Button variant="destructive-outline" disabled={!token || busy !== null}>
                 <OctagonX /> Emergency stop
               </Button>
             </DialogTrigger>
@@ -123,8 +124,8 @@ export function SimControls({ view, onChange }: { view?: SimulationView; onChang
           </Dialog>
         )}
         {active && (
-          <Button variant="ghost" disabled={!token || busy !== null} onClick={() => run('stop')}>
-            <Power /> End session (book must be flat)
+          <Button variant="ghost" disabled={!token || busy !== null} onClick={() => run('stop')} title="Only once every position is closed">
+            <Power /> End session
           </Button>
         )}
       </CardFooter>
