@@ -83,6 +83,33 @@ func TestMonthlyReportIsSentOnceAndRetried(t *testing.T) {
 	}
 }
 
+func TestLiveMonths(t *testing.T) {
+	ctx := context.Background()
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "l.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	a := &App{db: db}
+	for _, e := range [][2]string{{"live_armed", "2026-11-10T15:00:00.000Z"}, {"live_disarmed", "2026-11-28T15:00:00.000Z"}, {"live_armed", "2027-01-01T04:30:00.000Z"}} {
+		if _, err := db.ExecContext(ctx, `INSERT INTO audit_events (category, action, occurred_at) VALUES ('live', ?, ?)`, e[0], e[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The last one was still December 31 in New York.
+	for month, want := range map[string]bool{"2026-10": false, "2026-11": true, "2026-12": true, "2027-02": true} {
+		if got, err := a.liveIn(ctx, month); err != nil || got != want {
+			t.Errorf("%s: %v %v", month, got, err)
+		}
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM audit_events WHERE occurred_at > '2027'`); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := a.liveIn(ctx, "2026-12"); err != nil || got {
+		t.Errorf("disarmed in November: %v %v", got, err)
+	}
+}
+
 func TestMonthlyReportWaitsForRunningPortfolio(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "m.db")

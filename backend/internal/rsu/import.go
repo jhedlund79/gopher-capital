@@ -589,7 +589,10 @@ func planVests(rows []parsedRow, vests []Vest, sales []Sale) []Change {
 			continue
 		}
 		old := vests[at[i]]
-		v.ID = old.ID
+		v.ID, v.Saved = old.ID, old.Saved
+		if old.Price > 0 && v.Price == 0 && old.Date != v.Date { // the plan, after the release moved it
+			v.Date = old.Date
+		}
 		if old.Price == 0 && moved(r, old) && old.Date != v.Date {
 			c.Reason = "planned for " + old.Date
 			old.Date = v.Date

@@ -21,9 +21,10 @@ func TestLongestIntradayUsesTheConfiguredSymbols(t *testing.T) {
 	}
 	defer db.Close()
 	evaluated, capital := 99, money.Cents(100_000)
+	var gate *backtest.AIGateStats
 	add := func(id, profile, hash string, sessions int, symbols ...string) {
 		x := backtest.Summary{ID: id, From: "2026-01-05", To: "2026-12-18", Symbols: symbols, Profile: profile, StrategyID: "momentum", ParamsHash: hash,
-			Metrics: backtest.Metrics{Sessions: sessions, StartingCapital: capital, NetPnL: -24_868}}
+			Metrics: backtest.Metrics{Sessions: sessions, StartingCapital: capital, NetPnL: -24_868, AIGate: gate}}
 		b, err := json.Marshal(x)
 		if err != nil {
 			t.Fatal(err)
@@ -48,6 +49,9 @@ func TestLongestIntradayUsesTheConfiguredSymbols(t *testing.T) {
 	add("old settings", "", "old", 249, "SPY", "QQQ")
 	add("current", "", "new", 242, "QQQ", "SPY")
 	evaluated = 40
+	gate = &backtest.AIGateStats{}
+	add("with AI", "", "new", 250, "SPY", "QQQ")
+	gate = nil
 	add("half without prices", "", "new", 260, "SPY", "QQQ")
 	evaluated, capital = 99, 10_000_000
 	add("other capital", "", "new", 260, "SPY", "QQQ")

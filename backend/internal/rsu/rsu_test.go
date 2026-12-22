@@ -249,6 +249,14 @@ func TestSplitNote(t *testing.T) {
 	if n := splitNote(split, "AXP", []Lot{after}, "2026-12-21") + splitNote(split, "AXP", []Lot{before}, "2026-05-31"); n != "" {
 		t.Errorf("needless warning: %q", n)
 	}
+	coming := Lot{Vest: Vest{Date: "2027-01-15", Saved: "2026-01-02"}, Upcoming: true}
+	if n := splitNote(split, "AXP", []Lot{coming}, "2026-12-21"); n == "" {
+		t.Error("no warning for a coming vest entered before the split")
+	}
+	coming.Saved = "2026-06-02"
+	if n := splitNote(split, "AXP", []Lot{coming}, "2026-12-21"); n != "" {
+		t.Errorf("entered after the split: %q", n)
+	}
 }
 
 func TestSalesMatchEachStoredSaleOnce(t *testing.T) {
@@ -346,6 +354,9 @@ func TestScheduledVestReleasedOnAnotherDay(t *testing.T) {
 	stored := *pl.Changes[0].Vest
 	if pl := planOf(t, head+"08/17/2026,7,G1,100,300,40\n", []Vest{stored}, nil); pl.Same != 1 {
 		t.Fatalf("again: %+v", pl)
+	}
+	if pl := planOf(t, "Vest Date,Quantity,Grant Number\n08/15/2026,100,G1\n", []Vest{stored}, nil); pl.Same != 1 {
+		t.Fatalf("the plan again: %+v", pl.Changes[0].Vest)
 	}
 	// An older download, from before the release, takes nothing back.
 	if pl := planOf(t, "Vest Date,Quantity,Grant Number,Shares Withheld\n08/17/2026,100,G1,0\n", []Vest{stored}, nil); pl.Same != 1 {

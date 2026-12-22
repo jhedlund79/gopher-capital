@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/rsu"
 )
@@ -51,7 +52,7 @@ func (s *RSUStore) SaveSettings(ctx context.Context, set rsu.Settings, q rsu.Quo
 
 // Vests returns all vests, oldest first.
 func (s *RSUStore) Vests(ctx context.Context) ([]rsu.Vest, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, vest_date, grant_name, shares_micro, withheld_micro, withheld_known, price_micro, source, import_key FROM rsu_vests ORDER BY vest_date, id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, vest_date, grant_name, shares_micro, withheld_micro, withheld_known, price_micro, source, import_key, updated_at FROM rsu_vests ORDER BY vest_date, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -59,9 +60,11 @@ func (s *RSUStore) Vests(ctx context.Context) ([]rsu.Vest, error) {
 	var out []rsu.Vest
 	for rows.Next() {
 		var v rsu.Vest
-		if err := rows.Scan(&v.ID, &v.Date, &v.Grant, &v.Shares, &v.Withheld, &v.WithheldKnown, &v.Price, &v.Source, &v.Key); err != nil {
+		var saved string
+		if err := rows.Scan(&v.ID, &v.Date, &v.Grant, &v.Shares, &v.Withheld, &v.WithheldKnown, &v.Price, &v.Source, &v.Key, &saved); err != nil {
 			return nil, err
 		}
+		v.Saved = market.ExchangeDate(mustTS(saved))
 		out = append(out, v)
 	}
 	return out, rows.Err()

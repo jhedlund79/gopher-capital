@@ -127,6 +127,21 @@ func (db *DB) RecordAudit(ctx context.Context, e AuditEvent) error {
 	return nil
 }
 
+// LiveArmedBetween reports whether the live broker was armed at any moment
+// from start up to end, going by the audit log.
+func (db *DB) LiveArmedBetween(ctx context.Context, start, end time.Time) (bool, error) {
+	const layout = "2006-01-02T15:04:05.000Z" // as written by the table's default
+	var armed bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM audit_events a
+		WHERE a.category = 'live' AND a.action = 'live_armed' AND a.occurred_at < ?
+		AND NOT EXISTS (SELECT 1 FROM audit_events d WHERE d.category = 'live' AND d.action = 'live_disarmed' AND d.id > a.id AND d.occurred_at < ?))`,
+		end.UTC().Format(layout), start.UTC().Format(layout)).Scan(&armed)
+	if err != nil {
+		return false, fmt.Errorf("live periods: %w", err)
+	}
+	return armed, nil
+}
+
 // LatestVersion returns the highest migration version embedded in the binary.
 func LatestVersion() int {
 	entries, _ := migrationsFS.ReadDir("migrations")

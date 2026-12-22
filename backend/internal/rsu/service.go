@@ -101,8 +101,8 @@ func (s *Service) View(ctx context.Context) (View, error) {
 	return v, err
 }
 
-// splitNote warns when the stock split after a vest that is still held: the
-// price is per new share, while the vests are what was entered. They are not
+// splitNote warns when the stock split after a vest that is still held, or
+// after a later vest was entered in old shares: the price is per new share, while the vests are what was entered. They are not
 // changed here, because a later download may already have the new numbers.
 func splitNote(splits []market.Split, symbol string, lots []Lot, today string) string {
 	var notes []string
@@ -110,8 +110,10 @@ func splitNote(splits []market.Split, symbol string, lots []Lot, today string) s
 		if x.Symbol != symbol || x.ExDate > today || x.Ratio() <= 0 {
 			continue
 		}
-		if slices.ContainsFunc(lots, func(l Lot) bool { return l.Date < x.ExDate && (l.Held > 0 || l.Upcoming) }) {
-			notes = append(notes, fmt.Sprintf("%s split on %s: every old share became %.4g. Values here are wrong for vests from before that date until you change them: multiply their shares and the shares withheld by %.4g and divide the price by it. Delete sales made before the split and record them again with %.4g times the shares and the same proceeds. Ignore this once you have.",
+		if slices.ContainsFunc(lots, func(l Lot) bool {
+			return (l.Date < x.ExDate || l.Saved != "" && l.Saved < x.ExDate) && (l.Held > 0 || l.Upcoming)
+		}) {
+			notes = append(notes, fmt.Sprintf("%s split on %s: every old share became %.4g. Values here are wrong for vests from before that date, or entered before it, until you change them: multiply their shares and the shares withheld by %.4g and divide the price by it. Delete sales made before the split and record them again with %.4g times the shares and the same proceeds. Ignore this once you have.",
 				symbol, x.ExDate, x.Ratio(), x.Ratio(), x.Ratio()))
 		}
 	}
@@ -278,9 +280,11 @@ func (s *Service) Tick(ctx context.Context) {
 	now := s.now()
 	key := set.Symbol + " " + market.ExchangeDate(now)
 	oldest := now.UTC().Truncate(24 * time.Hour)
-	if len(vests) > 0 { // oldest first
-		if d, err := checkDate(vests[0].Date); err == nil && d.Before(now) {
-			oldest = d
+	for _, v := range vests { // a coming vest counts from the day it was entered
+		for _, day := range []string{v.Date, v.Saved} {
+			if d, err := checkDate(day); err == nil && d.Before(oldest) {
+				oldest = d
+			}
 		}
 	}
 	key += " " + oldest.Format(time.DateOnly) // an older vest needs older splits

@@ -37,7 +37,7 @@ func (a *App) buildDaily(ctx context.Context) {
 // covers the most trading days (the newest of equals), or nil. Only runs on
 // exactly the configured symbols and with the strategies and parameters named
 // by id and hash count, with the configured capital (the limits are in dollars)
-// and with prices for the whole range: anything else says nothing about the
+// and with prices for the whole range, and without the AI review: anything else says nothing about the
 // strategy as it trades. An empty id takes those of the newest such run.
 func LongestIntraday(ctx context.Context, st *storage.BacktestStore, symbols []string, id, hash string, capital, monthly money.Cents) (*daily.Intraday, error) {
 	list, err := st.List(ctx, 500) // newest first
@@ -51,7 +51,7 @@ func LongestIntraday(ctx context.Context, st *storage.BacktestStore, symbols []s
 		if err := json.Unmarshal(raw, &x); err != nil {
 			return nil, err
 		}
-		if x.Profile != "" || x.Metrics.StartingCapital <= 0 || x.Metrics.StartingCapital != capital || !maps.Equal(symbolSet(x.Symbols), want) {
+		if x.Profile != "" || x.Metrics.AIGate != nil || x.Metrics.StartingCapital <= 0 || x.Metrics.StartingCapital != capital || !maps.Equal(symbolSet(x.Symbols), want) {
 			continue
 		}
 		if id == "" {

@@ -67,14 +67,11 @@ func (a *App) MonthlyReport(ctx context.Context, month, lastDay string) (m repor
 // liveIn reports whether real orders were possible in the month: the live
 // broker was armed during it, which needs dry run off.
 func (a *App) liveIn(ctx context.Context, month string) (bool, error) {
-	if a.live == nil {
-		return false, nil
-	}
-	st, err := a.live.State(ctx)
-	if err != nil || st.ArmedAt == nil || market.ExchangeDate(*st.ArmedAt)[:7] > month {
+	start, err := time.ParseInLocation("2006-01", month, market.Exchange)
+	if err != nil {
 		return false, err
 	}
-	return st.Armed || st.DisarmedAt != nil && market.ExchangeDate(*st.DisarmedAt)[:7] >= month, nil
+	return a.db.LiveArmedBetween(ctx, start, start.AddDate(0, 1, 0))
 }
 
 // SendMonthNow sends the current month so far, for a look before month end.
