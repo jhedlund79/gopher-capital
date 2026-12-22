@@ -107,8 +107,8 @@ func splitNote(splits []market.Split, symbol string, lots []Lot, today string) s
 			continue
 		}
 		if slices.ContainsFunc(lots, func(l Lot) bool { return l.Date < x.ExDate && (l.Held > 0 || l.Upcoming) }) {
-			return fmt.Sprintf("%s split on %s: every old share became %.4g. Values here are wrong for vests from before that date until you change them: multiply their shares by %.4g and divide the price by it. Ignore this once you have.",
-				symbol, x.ExDate, x.Ratio(), x.Ratio())
+			return fmt.Sprintf("%s split on %s: every old share became %.4g. Values here are wrong for vests from before that date until you change them: multiply their shares and the shares withheld by %.4g and divide the price by it. Delete sales made before the split and record them again with %.4g times the shares and the same proceeds. Ignore this once you have.",
+				symbol, x.ExDate, x.Ratio(), x.Ratio(), x.Ratio())
 		}
 	}
 	return ""

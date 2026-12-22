@@ -95,6 +95,17 @@ func TestMonthTradingCountsOnlyTheMonth(t *testing.T) {
 	if m.Benchmark == nil || signedPct(*m.Benchmark) != "+2.0%" {
 		t.Fatalf("benchmark %v", m.Benchmark)
 	}
+	// A second run in the same month is added, not shown instead.
+	d.sessions = append(d.sessions, simulation.Session{ID: "second", Feed: "iex", StartedAt: at(3, 16), Status: simulation.StatusRunning})
+	d.trades["second"] = []broker.Trade{{NetPnL: 1000, OpenedAt: at(3, 20), ClosedAt: at(3, 20)}}
+	d.snaps["second"] = []simulation.Snapshot{{TakenAt: at(3, 20), Equity: 101_000}}
+	d.bars = append(d.bars, bar(3, 17, 100), bar(3, 31, 110))
+	s.d = d
+	two, err := s.MonthTrading(context.Background(), "2026-03")
+	if err != nil || two.Runs != 2 || two.PnL != 1500 || two.Trades != 3 || two.From != "2026-03-03" || two.To != "2026-03-20" ||
+		signedPct(two.Return) != "+1.5%" || two.Benchmark == nil || signedPct(*two.Benchmark) != "+12.2%" || two.DataCost <= m.DataCost {
+		t.Fatalf("two runs: %+v %v", two, err)
+	}
 	if m, err := s.MonthTrading(context.Background(), "2025-12"); m != nil || err != nil {
 		t.Fatalf("a month before any run: %+v %v", m, err)
 	}

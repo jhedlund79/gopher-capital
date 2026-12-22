@@ -4,6 +4,7 @@ export interface RsuVest {
   grant: string
   shares: number
   withheld: number
+  withheld_known: boolean // false: 0 only because it is not known yet
   price: number // dollars; 0 = not known
   source: 'manual' | 'import'
 }

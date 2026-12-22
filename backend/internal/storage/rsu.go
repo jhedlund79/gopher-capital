@@ -51,7 +51,7 @@ func (s *RSUStore) SaveSettings(ctx context.Context, set rsu.Settings, q rsu.Quo
 
 // Vests returns all vests, oldest first.
 func (s *RSUStore) Vests(ctx context.Context) ([]rsu.Vest, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, vest_date, grant_name, shares_micro, withheld_micro, price_micro, source, import_key FROM rsu_vests ORDER BY vest_date, id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, vest_date, grant_name, shares_micro, withheld_micro, withheld_known, price_micro, source, import_key FROM rsu_vests ORDER BY vest_date, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +59,7 @@ func (s *RSUStore) Vests(ctx context.Context) ([]rsu.Vest, error) {
 	var out []rsu.Vest
 	for rows.Next() {
 		var v rsu.Vest
-		if err := rows.Scan(&v.ID, &v.Date, &v.Grant, &v.Shares, &v.Withheld, &v.Price, &v.Source, &v.Key); err != nil {
+		if err := rows.Scan(&v.ID, &v.Date, &v.Grant, &v.Shares, &v.Withheld, &v.WithheldKnown, &v.Price, &v.Source, &v.Key); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
@@ -95,11 +95,11 @@ func (s *RSUStore) SaveBatch(ctx context.Context, vests []rsu.Vest, sales []rsu.
 	at := ts(now)
 	for _, v := range vests {
 		if v.ID == 0 {
-			_, err = tx.ExecContext(ctx, `INSERT INTO rsu_vests (vest_date, grant_name, shares_micro, withheld_micro, price_micro, source, import_key, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-				v.Date, v.Grant, int64(v.Shares), int64(v.Withheld), int64(v.Price), v.Source, v.Key, at)
+			_, err = tx.ExecContext(ctx, `INSERT INTO rsu_vests (vest_date, grant_name, shares_micro, withheld_micro, withheld_known, price_micro, source, import_key, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				v.Date, v.Grant, int64(v.Shares), int64(v.Withheld), v.WithheldKnown, int64(v.Price), v.Source, v.Key, at)
 		} else {
-			_, err = tx.ExecContext(ctx, `UPDATE rsu_vests SET vest_date = ?, grant_name = ?, shares_micro = ?, withheld_micro = ?, price_micro = ?, source = ?, import_key = ?, updated_at = ? WHERE id = ?`,
-				v.Date, v.Grant, int64(v.Shares), int64(v.Withheld), int64(v.Price), v.Source, v.Key, at, v.ID)
+			_, err = tx.ExecContext(ctx, `UPDATE rsu_vests SET vest_date = ?, grant_name = ?, shares_micro = ?, withheld_micro = ?, withheld_known = ?, price_micro = ?, source = ?, import_key = ?, updated_at = ? WHERE id = ?`,
+				v.Date, v.Grant, int64(v.Shares), int64(v.Withheld), v.WithheldKnown, int64(v.Price), v.Source, v.Key, at, v.ID)
 		}
 		if err != nil {
 			return fmt.Errorf("save vest: %w", err)

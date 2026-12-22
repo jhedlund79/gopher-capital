@@ -68,6 +68,14 @@ func (a *App) SendMonthNow(ctx context.Context) (any, error) {
 		return nil, err
 	}
 	al := a.alerts.Send(ctx, "monthly_report", m.Title, m.Text)
+	if len(al.Channels) == 0 { // shown here minutes ago: asked again for the phone
+		al.Channels = []string{"dashboard"}
+		if ok, err := a.alerts.Push(ctx, "monthly_report", m.Title, m.Text); err != nil {
+			al.Failed = []string{"ntfy"}
+		} else if ok {
+			al.Channels = append(al.Channels, "ntfy")
+		}
+	}
 	return map[string]any{"report": m, "channels": al.Channels, "failed": al.Failed}, nil
 }
 
@@ -127,10 +135,11 @@ func (a *App) monthlyStep(ctx context.Context, now time.Time) (bool, error) {
 		return false, err
 	}
 	if a.monthlyRetry == month { // shown on this computer before; only the phone is missing
-		if err := a.alerts.Push(ctx, "monthly_report", m.Title, m.Text); err != nil {
+		phone, err := a.alerts.Push(ctx, "monthly_report", m.Title, m.Text)
+		if err != nil {
 			return false, fmt.Errorf("monthly report to the phone, trying again: %w", err)
 		}
-		return true, ins.MarkMonthlySent(ctx, month, true, now)
+		return true, ins.MarkMonthlySent(ctx, month, phone, now)
 	}
 	al := a.alerts.Send(ctx, "monthly_report", m.Title, m.Text)
 	if len(al.Failed) > 0 {

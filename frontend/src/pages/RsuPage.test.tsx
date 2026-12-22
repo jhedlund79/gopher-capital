@@ -9,13 +9,13 @@ import type { RsuPlan, RsuView } from '@/types/rsu'
 
 const view: RsuView = {
   settings: { symbol: 'AXP', other_savings_cents: 5_000_000 }, quote: { price: 310, date: '2026-12-18' }, today: '2026-12-21',
-  lots: [{ id: 3, date: '2026-02-02', grant: 'G1', shares: 20, withheld: 7, price: 320, source: 'manual', upcoming: false, sold: 0, held: 13, income_cents: 640_000, basis_cents: 416_000,
+  lots: [{ id: 3, date: '2026-02-02', grant: 'G1', shares: 20, withheld: 7, withheld_known: true, price: 320, source: 'manual', upcoming: false, sold: 0, held: 13, income_cents: 640_000, basis_cents: 416_000,
     value_cents: 403_000, gain_cents: -13_000, long_term_on: '2027-02-03', long_term: false, days_to_long_term: 44, needs_price: false, sales: [] }],
   totals: { held: 13, value_cents: 403_000, basis_cents: 416_000, long_term_held: 0, long_term_gain_cents: 0, short_term_held: 13, short_term_gain_cents: -13_000,
     missing_price: 0, upcoming_shares: 0, upcoming_value_cents: 0, share_of_savings: 0.0746 },
 }
 const plan: RsuPlan = { kind: 'vests', adds: 1, updates: 0, same: 0, skips: 1, applied: false, changes: [
-  { line: 2, action: 'add', vest: { id: 0, date: '2025-02-03', grant: 'G1', shares: 20, withheld: 7, price: 250.5, source: 'import' } },
+  { line: 2, action: 'add', vest: { id: 0, date: '2025-02-03', grant: 'G1', shares: 20, withheld: 7, withheld_known: true, price: 250.5, source: 'import' } },
   { line: 3, action: 'skip', reason: 'a different stock' },
 ] }
 
@@ -78,6 +78,9 @@ it('adds a vest by hand and keeps the form open when it is refused', async () =>
   expect(await d.findByRole('alert')).toHaveTextContent('Enter the vest date.')
   fireEvent.change(d.getByLabelText('Vest date'), { target: { value: '2026-08-03' } })
   fireEvent.change(d.getByLabelText('Shares vested'), { target: { value: '1,200' } })
+  fireEvent.change(d.getByLabelText('Market price at vest ($)'), { target: { value: '305,25' } })
+  fireEvent.click(d.getByRole('button', { name: 'Add vest' }))
+  expect(await d.findByText('Shares withheld and price must be numbers.')).toBeInTheDocument()
   fireEvent.change(d.getByLabelText('Market price at vest ($)'), { target: { value: '$305.25' } })
   fail = 'that vest is already entered'
   fireEvent.click(d.getByRole('button', { name: 'Add vest' }))
@@ -85,5 +88,5 @@ it('adds a vest by hand and keeps the form open when it is refused', async () =>
   fail = ''
   fireEvent.click(d.getByRole('button', { name: 'Add vest' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  expect(sent('/rsu/vests').at(-1)).toEqual({ date: '2026-08-03', grant: '', shares: 1200, withheld: 0, price: 305.25 })
+  expect(sent('/rsu/vests').at(-1)).toEqual({ date: '2026-08-03', grant: '', shares: 1200, withheld: null, price: 305.25 })
 })

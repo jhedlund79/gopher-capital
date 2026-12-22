@@ -24,10 +24,11 @@ import type { RsuLot, RsuPlan, RsuView } from '@/types/rsu'
 const NO_EVENTS: readonly LiveEventType[] = []
 const priceFmt = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 4 })
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`
-/** A typed number ("1,234.5" or "$12") or NaN; empty is the fallback. */
+/** A typed number ("1,234.5" or "$12") or NaN; empty is the fallback. "12,5" is refused, not read as 125. */
 const num = (s: string, empty = NaN) => {
-  const t = s.replace(/[$,\s]/g, '')
-  return t === '' ? empty : Number(t)
+  const t = s.replace(/[$\s]/g, '')
+  if (t.includes(',') && !/^-?\d{1,3}(,\d{3})+(\.\d*)?$/.test(t)) return NaN
+  return t === '' ? empty : Number(t.replaceAll(',', ''))
 }
 
 function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: ReactNode }) {
@@ -91,16 +92,16 @@ function VestDialog({ lot, token, onDone, onClose }: { lot: RsuLot | null; token
   const [date, setDate] = useState(lot?.date ?? '')
   const [grant, setGrant] = useState(lot?.grant ?? '')
   const [count, setCount] = useState(lot ? String(lot.shares) : '')
-  const [withheld, setWithheld] = useState(lot?.withheld ? String(lot.withheld) : '')
+  const [withheld, setWithheld] = useState(lot?.withheld_known ? String(lot.withheld) : '')
   const [price, setPrice] = useState(lot?.price ? String(lot.price) : '')
   return (
     <FormDialog title={lot ? 'Edit vest' : 'Add a vest'} description="Copy these from your release confirmation. For a vest still to come, the date and the number of shares are enough."
       submit={lot ? 'Save' : 'Add vest'} onClose={onClose}
       onSubmit={async () => {
-        const v = { date, grant, shares: num(count), withheld: num(withheld, 0), price: num(price, 0) }
+        const v = { date, grant, shares: num(count), withheld: withheld.trim() === '' ? null : num(withheld), price: num(price, 0) }
         need(date !== '', 'Enter the vest date.')
         need(v.shares > 0, 'Enter the number of shares.')
-        need(v.withheld >= 0 && v.price >= 0, 'Shares withheld and price must be numbers.')
+        need((v.withheld ?? 0) >= 0 && v.price >= 0, 'Shares withheld and price must be numbers.')
         await saveVest(lot?.id ?? null, v, token)
         onDone()
       }}>
@@ -108,7 +109,7 @@ function VestDialog({ lot, token, onDone, onClose }: { lot: RsuLot | null; token
         <Field id="v-date" label="Vest date"><Input id="v-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
         <Field id="v-grant" label="Grant (optional)"><Input id="v-grant" value={grant} maxLength={80} onChange={(e) => setGrant(e.target.value)} /></Field>
         <Field id="v-shares" label="Shares vested" hint="Before taxes were taken out"><Input id="v-shares" inputMode="decimal" value={count} onChange={(e) => setCount(e.target.value)} /></Field>
-        <Field id="v-withheld" label="Shares withheld for taxes"><Input id="v-withheld" inputMode="decimal" value={withheld} onChange={(e) => setWithheld(e.target.value)} placeholder="0" /></Field>
+        <Field id="v-withheld" label="Shares withheld for taxes" hint="Leave empty if not known yet"><Input id="v-withheld" inputMode="decimal" value={withheld} onChange={(e) => setWithheld(e.target.value)} /></Field>
         <Field id="v-price" label="Market price at vest ($)" hint="Your cost basis per share"><Input id="v-price" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
       </div>
     </FormDialog>

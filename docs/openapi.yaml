@@ -2329,7 +2329,7 @@ paths:
       summary: Add a vest
       operationId: addRsuVest
       security: [{ bearerToken: [] }]
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [date, shares], properties: { date: { type: string, format: date }, grant: { type: string }, shares: { type: number }, withheld: { type: number }, price: { type: number, description: Market price per share on the vest date in dollars; 0 when not known } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [date, shares], properties: { date: { type: string, format: date }, grant: { type: string }, shares: { type: number }, withheld: { type: number, nullable: true, description: null when not known yet }, price: { type: number, description: Market price per share on the vest date in dollars; 0 when not known } } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RsuView" } } } }
         "401": { description: Missing or invalid token }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/backtest"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
 )
 
@@ -19,29 +20,43 @@ func TestLongestIntradayUsesTheConfiguredSymbols(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	evaluated, capital := 99, money.Cents(100_000)
 	add := func(id, profile, hash string, sessions int, symbols ...string) {
 		x := backtest.Summary{ID: id, From: "2026-01-05", To: "2026-12-18", Symbols: symbols, Profile: profile, StrategyID: "momentum", ParamsHash: hash,
-			Metrics: backtest.Metrics{Sessions: sessions, StartingCapital: 100_000, NetPnL: -24_868}}
+			Metrics: backtest.Metrics{Sessions: sessions, StartingCapital: capital, NetPnL: -24_868}}
 		b, err := json.Marshal(x)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := db.Backtests().Save(ctx, storage.BacktestRecord{ID: id, CreatedAt: time.Now(), From: x.From, To: x.To, Symbols: symbols, Summary: b, Result: b}); err != nil {
+		r := backtest.Result{Request: backtest.Request{Symbols: symbols}, Diagnostics: map[string]backtest.SymbolDiag{}}
+		for _, s := range symbols {
+			r.Diagnostics[s] = backtest.SymbolDiag{Scans: 100, Evaluated: evaluated}
+		}
+		full, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Backtests().Save(ctx, storage.BacktestRecord{ID: id, CreatedAt: time.Now(), From: x.From, To: x.To, Symbols: symbols, Summary: b, Result: full}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	add("one-stock", "", "new", 251, "AXP")
 	add("preset", "aggressive", "new", 250, "SPY", "QQQ")
-	if got, err := LongestIntraday(ctx, db.Backtests(), []string{"SPY", "QQQ"}, "momentum", "new", 9_900); got != nil || err != nil {
+	if got, err := LongestIntraday(ctx, db.Backtests(), []string{"SPY", "QQQ"}, "momentum", "new", 100_000, 9_900); got != nil || err != nil {
 		t.Fatalf("nothing comparable yet: %+v %v", got, err)
 	}
 	add("old settings", "", "old", 249, "SPY", "QQQ")
 	add("current", "", "new", 242, "QQQ", "SPY")
+	evaluated = 40
+	add("half without prices", "", "new", 260, "SPY", "QQQ")
+	evaluated, capital = 99, 10_000_000
+	add("other capital", "", "new", 260, "SPY", "QQQ")
+	capital = 100_000
 	add("short", "", "new", 20, "SPY", "QQQ")
-	if got, err := LongestIntraday(ctx, db.Backtests(), []string{"SPY", "QQQ"}, "", "", 9_900); err != nil || got == nil || got.RunID != "current" {
+	if got, err := LongestIntraday(ctx, db.Backtests(), []string{"SPY", "QQQ"}, "", "", 100_000, 9_900); err != nil || got == nil || got.RunID != "current" {
 		t.Fatalf("settings of the newest run: %+v %v", got, err)
 	}
-	got, err := LongestIntraday(ctx, db.Backtests(), []string{"SPY", "QQQ"}, "momentum", "new", 9_900)
+	got, err := LongestIntraday(ctx, db.Backtests(), []string{"SPY", "QQQ"}, "momentum", "new", 100_000, 9_900)
 	if err != nil || got == nil || got.RunID != "current" || got.Return != -0.24868 || got.DataCost < 113_000 || got.DataCost > 114_000 {
 		t.Fatalf("%+v %v", got, err)
 	}

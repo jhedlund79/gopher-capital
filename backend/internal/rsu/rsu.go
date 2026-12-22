@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 )
@@ -66,9 +67,11 @@ type Vest struct {
 	Grant    string       `json:"grant"`
 	Shares   money.Shares `json:"shares"`   // before tax withholding
 	Withheld money.Shares `json:"withheld"` // kept back for taxes
-	Price    Price        `json:"price"`    // market price at vest; 0 = not known
-	Source   string       `json:"source"`   // manual | import
-	Key      string       `json:"-"`
+	// WithheldKnown tells 0 withheld from not known yet.
+	WithheldKnown bool   `json:"withheld_known"`
+	Price         Price  `json:"price"`  // market price at vest; 0 = not known
+	Source        string `json:"source"` // manual | import
+	Key           string `json:"-"`
 }
 
 // Sale is shares of one vest that were sold.
@@ -115,6 +118,7 @@ func checkDate(s string) (time.Time, error) {
 // Validate checks one vest.
 func (v *Vest) Validate() error {
 	v.Grant = strings.TrimSpace(v.Grant)
+	v.WithheldKnown = v.WithheldKnown || v.Withheld != 0
 	if _, err := checkDate(v.Date); err != nil {
 		return err
 	}
@@ -125,7 +129,7 @@ func (v *Vest) Validate() error {
 		return errors.New("shares withheld for taxes must be between 0 and the shares vested")
 	case v.Price < 0 || v.Price > maxPrice:
 		return errors.New("the price at vest must be 0 (unknown) or more")
-	case len(v.Grant) > maxGrant:
+	case utf8.RuneCountInString(v.Grant) > maxGrant:
 		return fmt.Errorf("the grant name can have at most %d characters", maxGrant)
 	}
 	return nil

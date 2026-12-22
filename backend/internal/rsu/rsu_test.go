@@ -24,6 +24,13 @@ func TestValueRoundsToNearestCent(t *testing.T) {
 	}
 }
 
+func TestGrantNameLengthIsInCharacters(t *testing.T) {
+	v := Vest{Date: "2026-01-15", Shares: sh(1), Grant: strings.Repeat("é", 80)}
+	if err := v.Validate(); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestLongTermStartsTheDayAfterOneYear(t *testing.T) {
 	for vest, want := range map[string]string{"2025-03-01": "2026-03-02", "2023-02-28": "2024-03-01", "2024-02-28": "2025-03-01", "2024-02-29": "2025-03-01", "2025-12-31": "2027-01-01"} {
 		d, _ := checkDate(vest)
@@ -180,7 +187,7 @@ func TestImportKeepsCorrectionsMadeByHand(t *testing.T) {
 	v := *first.Changes[0].Vest
 	v.ID, v.Source, v.Price = 1, "manual", PriceFromFloat(310.10)
 	pl := planOf(t, "Vest Date,Order Number,Quantity,Price,Shares Withheld\n01/15/2026,1,20,312.44,8\n", []Vest{v}, nil)
-	if got := pl.Changes[0]; got.Action != "same" || got.Vest.Price != v.Price || got.Reason == "" {
+	if got := pl.Changes[0]; got.Action != "update" || got.Vest.Price != v.Price || got.Vest.Withheld != sh(8) || got.Reason == "" {
 		t.Fatalf("%+v", got)
 	}
 	if got := planOf(t, "Vest Date,Order Number,Quantity,Price\n01/15/2026,1,20,312.44\n", []Vest{v}, nil).Changes[0]; got.Action != "same" || got.Reason == "" {
@@ -200,6 +207,11 @@ func TestImportAndTheWithheldCount(t *testing.T) {
 	}
 	if got := planOf(t, file+"20\n", []Vest{v}, nil).Changes[0].Vest; got.Withheld != 0 {
 		t.Fatalf("taxes paid in cash: %+v", got)
+	}
+	typed := Vest{ID: 2, Date: "2026-01-15", Shares: sh(20), Source: "manual"} // ahead of time
+	typed = *planOf(t, file+"0\n", []Vest{typed}, nil).Changes[0].Vest
+	if got := planOf(t, file+"12\n", []Vest{typed}, nil).Changes[0].Vest; got.Withheld != sh(8) {
+		t.Fatalf("typed before the release: %+v", got)
 	}
 	v.Source, v.Withheld = "manual", 0 // corrected by hand
 	if got := planOf(t, file+"12\n", []Vest{v}, nil).Changes[0]; got.Action != "same" || got.Reason == "" {
@@ -221,7 +233,7 @@ func TestNumbersWithCommas(t *testing.T) {
 	if _, err := parse([]byte("Vest Date;Quantity;Price\n2026-01-15;12;312,440\n"), "AXP"); err == nil || !strings.Contains(err.Error(), "comma") {
 		t.Errorf("semicolon file: %v", err)
 	}
-	p, err := parse([]byte("Vest Date\tGrant\tQuantity\tPrice\n01/15/2026\t\t20\t312\n"), "AXP")
+	p, err := parse([]byte("Tax year 2026, all grants\n\nVest Date\tGrant\tQuantity\tPrice\n01/15/2026\t\t20\t312\n"), "AXP")
 	if err != nil || p.rows[0].vest.Shares != sh(20) || p.rows[0].vest.Price != PriceFromFloat(312) {
 		t.Errorf("empty cell in a tab-separated file: %+v %v", p, err)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,10 +28,11 @@ type Monthly struct {
 	Text        string         `json:"text"` // what goes to the phone
 }
 
-// MonthTrading is the trading run within the month. The profit already has
+// MonthTrading is the trading within the month, usually one run. The profit already has
 // spread, slippage and fees in it; DataCost comes on top.
 type MonthTrading struct {
-	SessionID   string      `json:"session_id"`
+	SessionID   string      `json:"session_id"` // the newest run
+	Runs        int         `json:"runs"`       // in this month
 	From        string      `json:"from"`
 	To          string      `json:"to"`
 	StartEquity money.Cents `json:"start_equity_cents"`
@@ -89,7 +91,7 @@ func HoldingsMonth(name string, pts []ValuePoint, capital money.Cents, month str
 	return out
 }
 
-// MonthTrading works out the latest run with trading days in the month, or
+// MonthTrading adds up every run with trading days in the month, or returns
 // nil when there is none.
 func (s *Service) MonthTrading(ctx context.Context, month string) (*MonthTrading, error) {
 	start, end, err := monthBounds(month)
@@ -103,52 +105,80 @@ func (s *Service) MonthTrading(ctx context.Context, month string) (*MonthTrading
 	if err != nil {
 		return nil, err
 	}
-	var best *MonthTrading
-	var bestSession simulation.Session
+	ss = slices.Clone(ss)
+	slices.SortStableFunc(ss, func(a, b simulation.Session) int { return a.StartedAt.Compare(b.StartedAt) })
+	var out *MonthTrading
 	for _, x := range ss {
-		if !x.StartedAt.Before(end) || x.EndedAt != nil && x.EndedAt.Before(start) || best != nil && x.StartedAt.Before(bestSession.StartedAt) {
+		if !x.StartedAt.Before(end) || x.EndedAt != nil && x.EndedAt.Before(start) {
 			continue
 		}
-		sess, st, err := s.Performance(ctx, x.ID)
+		m, err := s.runMonth(ctx, x.ID, month, start, end)
 		if err != nil {
 			return nil, err
 		}
-		var m *MonthTrading
-		for _, d := range st.Days {
-			if !strings.HasPrefix(d.Date, month) {
-				continue
-			}
-			if m == nil {
-				m = &MonthTrading{SessionID: x.ID, From: d.Date, StartEquity: d.StartEquity}
-			}
-			m.To, m.EndEquity = d.Date, d.EndEquity
-			m.Trades, m.Wins = m.Trades+d.Trades, m.Wins+d.Wins
+		if m == nil {
+			continue
 		}
-		if m != nil {
-			best, bestSession = m, sess
+		if out != nil {
+			m.join(*out)
 		}
+		out = m
 	}
-	if best == nil {
-		return nil, nil
+	return out, nil
+}
+
+// join puts an earlier run in front of m. Returns follow each other.
+func (m *MonthTrading) join(first MonthTrading) {
+	m.Runs += first.Runs
+	m.From, m.StartEquity = first.From, first.StartEquity
+	m.PnL, m.Trades, m.Wins, m.DataCost = m.PnL+first.PnL, m.Trades+first.Trades, m.Wins+first.Wins, m.DataCost+first.DataCost
+	m.Return = (1+first.Return)*(1+m.Return) - 1
+	if m.Benchmark != nil && first.Benchmark != nil {
+		b := (1+*first.Benchmark)*(1+*m.Benchmark) - 1
+		m.Benchmark = &b
+	} else {
+		m.Benchmark = nil
 	}
-	best.PnL = best.EndEquity - best.StartEquity
-	if best.StartEquity > 0 {
-		best.Return = float64(best.PnL) / float64(best.StartEquity)
-	}
-	from, to := maxTime(start, bestSession.StartedAt), end
-	if bestSession.EndedAt != nil {
-		to = minTime(to, *bestSession.EndedAt)
-	}
-	best.DataCost = money.Cents(math.Round(float64(DataShare(s.dataCost, bestSession.StartingCapital)) * to.Sub(from).Hours() / 24 / daysPerMonth))
-	pnl, err := s.benchmarkPnL(ctx, bestSession.Feed, from, to, best.StartEquity)
+}
+
+// runMonth is one run's part of the month, or nil without trading days in it.
+func (s *Service) runMonth(ctx context.Context, id, month string, start, end time.Time) (*MonthTrading, error) {
+	sess, st, err := s.Performance(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	if pnl != nil && best.StartEquity > 0 {
-		r := float64(*pnl) / float64(best.StartEquity)
-		best.Benchmark = &r
+	var m *MonthTrading
+	for _, d := range st.Days {
+		if !strings.HasPrefix(d.Date, month) {
+			continue
+		}
+		if m == nil {
+			m = &MonthTrading{SessionID: id, Runs: 1, From: d.Date, StartEquity: d.StartEquity}
+		}
+		m.To, m.EndEquity = d.Date, d.EndEquity
+		m.Trades, m.Wins = m.Trades+d.Trades, m.Wins+d.Wins
 	}
-	return best, nil
+	if m == nil {
+		return nil, nil
+	}
+	m.PnL = m.EndEquity - m.StartEquity
+	if m.StartEquity > 0 {
+		m.Return = float64(m.PnL) / float64(m.StartEquity)
+	}
+	from, to := maxTime(start, sess.StartedAt), end
+	if sess.EndedAt != nil {
+		to = minTime(to, *sess.EndedAt)
+	}
+	m.DataCost = money.Cents(math.Round(float64(DataShare(s.dataCost, sess.StartingCapital)) * to.Sub(from).Hours() / 24 / daysPerMonth))
+	pnl, err := s.benchmarkPnL(ctx, sess.Feed, from, to, m.StartEquity)
+	if err != nil {
+		return nil, err
+	}
+	if pnl != nil && m.StartEquity > 0 {
+		r := float64(*pnl) / float64(m.StartEquity)
+		m.Benchmark = &r
+	}
+	return m, nil
 }
 
 // Compose fills in the title and the text. It returns false when there is
@@ -164,7 +194,11 @@ func (m *Monthly) Compose() bool {
 	}
 	var lines []string
 	if t := m.Trading; t != nil {
-		l := fmt.Sprintf("Trading run: %s (%s), %d trades, %d won.", signedCents(t.PnL), signedPct(t.Return), t.Trades, t.Wins)
+		name := "Trading run"
+		if t.Runs > 1 {
+			name = fmt.Sprintf("%d trading runs", t.Runs)
+		}
+		l := name + fmt.Sprintf(": %s (%s), %d trades, %d won.", signedCents(t.PnL), signedPct(t.Return), t.Trades, t.Wins)
 		if t.Benchmark != nil {
 			l += fmt.Sprintf(" SPY %s.", signedPct(*t.Benchmark))
 		}

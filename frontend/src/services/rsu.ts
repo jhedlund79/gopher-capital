@@ -1,7 +1,7 @@
 import { authed, request } from '@/services/request'
 import type { RsuPlan, RsuVest, RsuView } from '@/types/rsu'
 
-export type VestInput = Pick<RsuVest, 'date' | 'grant' | 'shares' | 'withheld' | 'price'>
+export type VestInput = Pick<RsuVest, 'date' | 'grant' | 'shares' | 'price'> & { withheld: number | null }
 
 export const getRsu = (signal?: AbortSignal) =>
   request<RsuView>('/rsu', { signal }).then((v) => {

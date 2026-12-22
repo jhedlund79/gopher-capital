@@ -59,13 +59,7 @@ func readCSV(data []byte) (table, error) {
 	if !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
 		return table{}, errors.New("this does not look like a CSV or Excel file")
 	}
-	first, _, _ := strings.Cut(text, "\n")
-	sep := ','
-	for _, c := range []rune{';', '\t'} {
-		if strings.Count(first, string(c)) > strings.Count(first, string(sep)) {
-			sep = c
-		}
-	}
+	sep := separator(text)
 	r := csv.NewReader(strings.NewReader(text))
 	r.Comma, r.FieldsPerRecord, r.LazyQuotes, r.TrimLeadingSpace = sep, -1, true, sep != '\t' // it would swallow empty cells
 	var t table
@@ -85,6 +79,31 @@ func readCSV(data []byte) (table, error) {
 		}
 		t.rows = append(t.rows, rec)
 	}
+}
+
+// separator finds the one that splits the title row, which can be below a
+// few lines of text, or else the most common one in the first line.
+func separator(text string) rune {
+	seps := []rune{',', '\t', ';'}
+	lines := strings.SplitN(text, "\n", 61)
+	for _, l := range lines[:min(len(lines), 60)] {
+		for _, c := range seps {
+			cells := strings.Split(l, string(c))
+			for i := range cells {
+				cells[i] = strings.Trim(cells[i], "\" \r")
+			}
+			if m := columns(cells); isSales(m) || isVests(m) {
+				return c
+			}
+		}
+	}
+	best := ','
+	for _, c := range seps {
+		if strings.Count(lines[0], string(c)) > strings.Count(lines[0], string(best)) {
+			best = c
+		}
+	}
+	return best
 }
 
 // decimalComma matches "12,5", which files separated by semicolons use.

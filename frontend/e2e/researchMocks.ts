@@ -50,7 +50,7 @@ export const dailyView = {
 }
 
 const lot = (id: number, date: string, shares: number, withheld: number, price: number, over: object = {}) => ({
-  id, date, grant: 'RSU 2024 award', shares, withheld, price, source: 'import', upcoming: false, sold: 0, held: shares - withheld,
+  id, date, grant: 'RSU 2024 award', shares, withheld, withheld_known: true, price, source: 'import', upcoming: false, sold: 0, held: shares - withheld,
   income_cents: shares * price * 100, basis_cents: (shares - withheld) * price * 100, value_cents: (shares - withheld) * 31_000,
   gain_cents: (shares - withheld) * (31_000 - price * 100), long_term_on: '2026-02-03', long_term: true, days_to_long_term: 0, needs_price: false, sales: [], ...over,
 })

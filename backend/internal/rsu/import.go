@@ -117,7 +117,6 @@ type parsedRow struct {
 	acquired string
 	order    string
 	grant    string
-	withheld bool   // the file says how many shares were withheld
 	note     string // shown when the line is added
 }
 
@@ -296,7 +295,7 @@ func parseRows(t table, header int, m map[field]int, symbol string) parsed {
 					out.skip(line, "the shares withheld cannot be read")
 					continue
 				}
-				v.Withheld, r.withheld = microShares(math.Abs(w)), true
+				v.Withheld, v.WithheldKnown = microShares(math.Abs(w)), true
 			} else if raw := get(fNet); raw != "" {
 				n, err := parseNumber(raw)
 				if err != nil {
@@ -304,7 +303,7 @@ func parseRows(t table, header int, m map[field]int, symbol string) parsed {
 					continue
 				}
 				if n > 0 { // 0 before the release: not known yet
-					v.Withheld, r.withheld = v.Shares-microShares(n), true
+					v.Withheld, v.WithheldKnown = v.Shares-microShares(n), true
 				}
 			}
 			if err := v.Validate(); err != nil {
@@ -531,8 +530,8 @@ func planVests(rows []parsedRow, vests []Vest, sales []Sale) []Change {
 		if v.Price == 0 {
 			v.Price = old.Price
 		}
-		if !r.withheld {
-			v.Withheld = old.Withheld
+		if !v.WithheldKnown {
+			v.Withheld, v.WithheldKnown = old.Withheld, old.WithheldKnown
 		}
 		if old.Grant != "" { // a name given here stays
 			v.Grant = old.Grant
@@ -543,8 +542,8 @@ func planVests(rows []parsedRow, vests []Vest, sales []Sale) []Change {
 			if old.Price != 0 {
 				v.Price = old.Price
 			}
-			if old.Withheld != 0 || old.Key != "" { // 0 on an imported vest was chosen; on a typed one it may be left out
-				v.Withheld = old.Withheld
+			if old.WithheldKnown {
+				v.Withheld, v.WithheldKnown = old.Withheld, true
 			}
 			if v.Date != file.Date || v.Shares != file.Shares || v.Price != file.Price || v.Withheld != file.Withheld {
 				c.Reason = "the file has other numbers than you entered. Yours are kept"

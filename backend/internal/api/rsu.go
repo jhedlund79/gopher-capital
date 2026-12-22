@@ -14,7 +14,7 @@ import (
 //
 //	GET    /api/v1/rsu             vests, sales, holding periods, share of savings
 //	PUT    /api/v1/rsu/settings    {"symbol": "AXP", "other_savings_cents": 5000000}
-//	POST   /api/v1/rsu/vests       add a vest
+//	POST   /api/v1/rsu/vests       add a vest (withheld null = not known yet)
 //	PUT    /api/v1/rsu/vests/{id}  change it
 //	DELETE /api/v1/rsu/vests/{id}  delete it and its sales
 //	POST   /api/v1/rsu/sales       {"vest_id": 1, "date": "...", "shares": 5, "proceeds_cents": 150000}
@@ -99,6 +99,7 @@ func (s *server) registerRSU(mux *http.ServeMux) {
 				return rsu.Vest{}, false
 			}
 		}
+		v.WithheldKnown = len(b.Withheld) > 0 && string(b.Withheld) != "null"
 		return v, true
 	}
 

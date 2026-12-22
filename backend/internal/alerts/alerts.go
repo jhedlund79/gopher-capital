@@ -96,7 +96,7 @@ func (n *Notifier) Send(ctx context.Context, kind, title, body string) Alert {
 	if highPriority[kind] {
 		a.Priority = "high"
 	}
-	wanted := len(cfg.Events) == 0 || slices.Contains(cfg.Events, kind)
+	wanted := wants(cfg, kind)
 	n.mu.Unlock()
 
 	if wanted && cfg.Desktop && n.desktop != nil {
@@ -128,15 +128,21 @@ func (n *Notifier) Send(ctx context.Context, kind, title, body string) Alert {
 }
 
 // Push sends an alert to the phone alone: a retry for one that Send lists as
-// failed, without showing it on this computer again.
-func (n *Notifier) Push(ctx context.Context, kind, title, body string) error {
+// failed, without showing it on this computer again. It returns false without
+// an error when phone alerts, or this kind, have been switched off since.
+func (n *Notifier) Push(ctx context.Context, kind, title, body string) (bool, error) {
 	n.mu.Lock()
 	cfg := n.cfg
 	n.mu.Unlock()
-	if cfg.NtfyTopic == "" || cfg.NtfyServer == "" {
-		return nil // switched off since
+	if cfg.NtfyTopic == "" || cfg.NtfyServer == "" || !wants(cfg, kind) {
+		return false, nil
 	}
-	return n.ntfy(ctx, cfg, Alert{Kind: kind, Title: clip(title, 120), Body: clip(body, 500), Priority: "default"})
+	err := n.ntfy(ctx, cfg, Alert{Kind: kind, Title: clip(title, 120), Body: clip(body, 500), Priority: "default"})
+	return err == nil, err
+}
+
+func wants(cfg settings.Alerts, kind string) bool {
+	return len(cfg.Events) == 0 || slices.Contains(cfg.Events, kind)
 }
 
 // Since returns alerts with id > after (oldest first).
