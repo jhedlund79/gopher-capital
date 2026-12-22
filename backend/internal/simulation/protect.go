@@ -151,7 +151,7 @@ func (e *Engine) raiseStop(ctx context.Context, p broker.Position, pv PositionVi
 }
 
 // similarGate refuses an entry whose recent moves match a stock already
-// held or being bought. Too little shared history also refuses: the rule
+// held or being bought by the strategy. Too little shared history also refuses: the rule
 // was asked for and cannot be checked.
 func (e *Engine) similarGate(ctx context.Context, symbol string, now time.Time) (risk.Gate, error) {
 	limit := e.cfg.Limits.MaxCorrelation
@@ -162,14 +162,16 @@ func (e *Engine) similarGate(ctx context.Context, symbol string, now time.Time) 
 		return g, err
 	}
 	for _, p := range ps {
-		held = append(held, p.Symbol)
+		if !e.isManual(ctx, p) {
+			held = append(held, p.Symbol)
+		}
 	}
 	os, err := e.b.Orders(ctx, broker.OrderFilter{OpenOnly: true})
 	if err != nil {
 		return g, err
 	}
 	for _, o := range os {
-		if o.Side == broker.Buy {
+		if o.Side == broker.Buy && !manualOrder(o) {
 			held = append(held, o.Symbol)
 		}
 	}

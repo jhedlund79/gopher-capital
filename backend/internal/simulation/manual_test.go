@@ -224,3 +224,52 @@ func TestManualOrdersPassTheLiveLock(t *testing.T) {
 		}
 	}
 }
+
+// Stocks bought by hand take no position slot, no trade of the day, no money
+// and no similar-stock place from the strategy.
+func TestManualBuysDoNotLimitTheStrategy(t *testing.T) {
+	ctx := context.Background()
+	entries := func(manual bool) (qty []money.Shares) {
+		ev := newEnv(t, "", func(c *simulation.Config) {
+			byHand(c)
+			c.Limits.LimitSimilar = manual // no shared price history: it would refuse
+			c.Limits.RiskPerTradeMax = 5000
+			c.Limits.MaxTradesPerDay = 2
+			c.Limits.MaxOpenPositions = 1
+		})
+		mustStart(t, ev)
+		if manual {
+			for i, sym := range []string{"KO", "ARKK", "VTI"} {
+				ev.m.quote(sym, 49.99, 50)
+				if out := ev.e.ManualBuy(ctx, fmt.Sprintf("request-%d", i), sym, 16000); out.Status != "order_submitted" {
+					t.Fatalf("%s: %+v", sym, out)
+				}
+			}
+			// $1,000 less $480 leaves $20 above the $500 the strategy may invest.
+			ev.m.quote("PEP", 49.99, 50)
+			if out := ev.e.ManualBuy(ctx, "request-9", "PEP", 3000); out.Status != "rejected_risk" || !strings.Contains(out.Reason, "strategy_money") {
+				t.Fatalf("spent the strategy's money: %+v", out)
+			}
+		}
+		for i, sym := range []string{"AAPL", "MSFT"} {
+			ev.m.quote(sym, 99.98, 100)
+			out := ev.e.HandleSignal(ctx, signal("momentum|"+sym, sym, strategy.ActionEnterLong, ev.m.Now(), 99, 103), true, "")
+			if out.Status != "order_submitted" {
+				t.Fatalf("by hand %v, entry %d: %+v", manual, i+1, out)
+			}
+			qty = append(qty, out.Order.Qty)
+			if v, err := ev.e.Status(ctx); err != nil || v.TradesToday != i+1 {
+				t.Fatalf("trades today %d, want %d (%v)", v.TradesToday, i+1, err)
+			}
+			ev.m.quote("GOOG", 99.98, 100)
+			if out := ev.e.HandleSignal(ctx, signal("momentum|x"+sym, "GOOG", strategy.ActionEnterLong, ev.m.Now(), 99, 103), true, ""); !strings.HasPrefix(out.Reason, "max_open_positions") {
+				t.Fatalf("the strategy's own limit is gone: %+v", out)
+			}
+			ev.e.HandleSignal(ctx, signal("momentum|"+sym, sym, strategy.ActionExitLong, ev.m.Now(), 0, 0), true, "")
+		}
+		return qty
+	}
+	if with, without := entries(true), entries(false); fmt.Sprint(with) != fmt.Sprint(without) {
+		t.Fatalf("sizes with stocks bought by hand %v, without %v", with, without)
+	}
+}

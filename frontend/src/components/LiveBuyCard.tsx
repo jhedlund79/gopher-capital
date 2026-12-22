@@ -24,7 +24,7 @@ import type { LiveOrder } from '@/types/live'
 const loadLive = (s: AbortSignal) => getLive(s)
 const link = 'font-medium underline underline-offset-4'
 
-function BuyDialog({ dry, token, onDone, onClose }: { dry: boolean; token: string; onDone: (o: LiveOrder) => void; onClose: () => void }) {
+function BuyDialog({ dry, cap, token, onDone, onClose }: { dry: boolean; cap: number; token: string; onDone: (o: LiveOrder) => void; onClose: () => void }) {
   const [run] = useState(once)
   const [symbol, setSymbol] = useState('')
   const [amount, setAmount] = useState('')
@@ -45,7 +45,7 @@ function BuyDialog({ dry, token, onDone, onClose }: { dry: boolean; token: strin
       </div>
       <div className="text-muted-foreground space-y-2 text-sm">
         <p>No stop order protects it, and the daily loss limit does not sell it. It stays overnight until you sell it here. Only an emergency stop, or the weekly or drop-from-peak loss limit, sells it for you.</p>
-        <p>While you hold it, it uses one of the strategy&apos;s position slots and part of its money, and the purchase counts as one of today&apos;s trades.</p>
+        <p>It uses none of the strategy&apos;s position slots or trades a day, and the money the strategy may still invest stays free. They do share the {usd(cap)} real-money cap and your cash at Alpaca, a loss on it counts towards your loss limits, and the strategy does not trade a stock you hold here.</p>
       </div>
     </FormDialog>
   )
@@ -76,7 +76,7 @@ export function LiveBuyCard({ holdings, marketOpen }: { holdings: PositionView[]
           {s === 'off' && <>Locked. It works once you switch the app to your live account (<a className={link} href="#/settings">Settings</a>). To buy with virtual money now, use <a className={link} href="#/portfolios">Paper portfolios</a>.</>}
           {s === 'dry_run' && 'Dry run: orders are checked and logged, but not sent.'}
           {s === 'disarmed' && <>Live trading is not armed. Arm it in <a className={link} href="#/settings">Settings</a> first.</>}
-          {s === 'armed' && `Orders are real. At most ${usd(v.max_capital_cents)} can be invested in total; your limits for one stock, open positions and trades a day apply too.`}
+          {s === 'armed' && `Orders are real. At most ${usd(v.max_capital_cents)} can be invested in total, together with the strategy; your limit for one stock applies too.`}
         </CardDescription>
         <CardAction>
           {s === 'off' ? <Badge variant="outline" className="font-mono text-[11px] tracking-wider">LOCKED</Badge> : (
@@ -113,7 +113,7 @@ export function LiveBuyCard({ holdings, marketOpen }: { holdings: PositionView[]
           <ApiTokenField state={token} onChange={setToken} />
         </CardContent>
       )}
-      {open === 'buy' && <BuyDialog dry={s === 'dry_run'} token={t} onDone={done} onClose={() => setOpen(null)} />}
+      {open === 'buy' && <BuyDialog dry={s === 'dry_run'} cap={v.max_capital_cents} token={t} onDone={done} onClose={() => setOpen(null)} />}
       {open && open !== 'buy' && (
         <FormDialog title={`Sell all ${open.sell}?`} description="This sends a real sale of everything you hold in it, at the current market price." submit={`Sell ${open.sell}`} onClose={() => setOpen(null)}
           onSubmit={async () => done(await sellLive(open.sell, t))} />

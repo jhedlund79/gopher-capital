@@ -2199,7 +2199,7 @@ paths:
         "200": { description: Disarmed, content: { application/json: { schema: { $ref: "#/components/schemas/LiveState" } } } }
   /live/buy:
     post:
-      summary: The owner buys a dollar amount of a stock at market in the live account (D-072). Needs live trading armed and passes every safeguard, account limit and the capital cap; in dry run it is logged and not sent
+      summary: The owner buys a dollar amount of a stock at market in the live account (D-072). Needs live trading armed and passes every safeguard, the limit for one stock and the capital cap, and leaves the strategy's cash free; in dry run it is logged and not sent
       operationId: buyLive
       security: [{ bearerToken: [] }]
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [request_id, symbol, amount_cents], properties: { request_id: { type: string, pattern: "^[A-Za-z0-9-]{8,64}$", description: The same id never buys twice }, symbol: { type: string }, amount_cents: { type: integer, minimum: 100 } } } } } }

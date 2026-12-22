@@ -713,14 +713,19 @@ func (e *Engine) riskState(ctx context.Context, symbol string) (risk.State, []Op
 	}
 	st := risk.State{Now: now, SessionRunning: e.session.Status == StatusRunning && now.Before(e.session.EndsAt),
 		Halted: day.Halted, HaltReason: day.HaltReason, MarketOpen: open, Cash: v.Cash,
-		OpenPositions: len(v.Positions), TradesToday: trades, DayPnL: v.Equity - day.StartEquity}
+		TradesToday: trades, DayPnL: v.Equity - day.StartEquity}
 	var buys []OpenBuy
+	// Stocks bought by hand use none of the strategy's slots or money, but one
+	// symbol is only ever held once, and their open orders do reserve cash.
 	taken := map[string]bool{} // symbols held or being bought
 	for _, p := range v.Positions {
 		taken[p.Symbol] = true
-		st.Exposure += money.Max(p.MarketValue, p.CostBasis)
 		if p.Symbol == symbol {
 			st.HasPosition = true
+		}
+		if !p.Manual {
+			st.OpenPositions++
+			st.Exposure += money.Max(p.MarketValue, p.CostBasis)
 		}
 	}
 	for _, o := range orders {
@@ -728,7 +733,8 @@ func (e *Engine) riskState(ctx context.Context, symbol string) (risk.State, []Op
 			st.HasOpenOrder = true
 		}
 		if o.Side == broker.Buy {
-			if !taken[o.Symbol] { // a pending buy will be a position
+			manual := manualOrder(o)
+			if !manual && !taken[o.Symbol] { // a pending buy will be a position
 				taken[o.Symbol] = true
 				st.OpenPositions++
 			}
@@ -740,7 +746,9 @@ func (e *Engine) riskState(ctx context.Context, symbol string) (risk.State, []Op
 			}
 			cost := money.ValueUp(px, o.Remaining())
 			st.ReservedCash += cost
-			st.Exposure += cost
+			if !manual {
+				st.Exposure += cost
+			}
 			buys = append(buys, OpenBuy{Symbol: o.Symbol, Cost: cost, SubmittedAt: o.CreatedAt})
 		}
 	}

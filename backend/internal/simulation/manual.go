@@ -139,6 +139,9 @@ func (e *Engine) ManualSell(ctx context.Context, symbol string) SignalOutcome {
 	return orderOutcome(*o, "sale sent")
 }
 
+// manualOrder tells whether an order is a purchase by hand.
+func manualOrder(o broker.Order) bool { return strings.HasPrefix(o.SignalUID, ManualPrefix) }
+
 // isManual tells whether a position was bought by hand.
 func (e *Engine) isManual(ctx context.Context, p broker.Position) bool {
 	if m, ok := e.manual[p.EntryOrderID]; ok {
@@ -155,7 +158,7 @@ func (e *Engine) isManual(ctx context.Context, p broker.Position) bool {
 	if e.manual == nil {
 		e.manual = map[string]bool{}
 	}
-	m := strings.HasPrefix(o.SignalUID, ManualPrefix)
+	m := manualOrder(o)
 	e.manual[p.EntryOrderID] = m
 	return m
 }

@@ -298,7 +298,8 @@ func (s *SimStore) AccountForSession(ctx context.Context, sessionID string) (bro
 	return accountFromRow(r), nil
 }
 
-// CountEntriesSince counts entry orders that are working or have filled.
+// CountEntriesSince counts the strategy's entry orders that are working or
+// have filled. Purchases by hand (simulation.ManualPrefix) do not count.
 func (s *SimStore) CountEntriesSince(ctx context.Context, accountID string, since time.Time) (int, error) {
 	n, err := s.q.CountEntriesSince(ctx, sqlcdb.CountEntriesSinceParams{AccountID: accountID, Since: ts(since)})
 	return int(n), err
