@@ -111,7 +111,10 @@ func separator(text string) rune {
 // decimalComma matches "12,5", which files separated by semicolons use.
 var decimalComma = regexp.MustCompile(`^\s*[$€]?\s*-?[0-9.]*[0-9],[0-9]+\s*$`)
 
-// decodeText removes a byte-order mark and converts UTF-16.
+// windows1252 are the characters 0x80 to 0x9F; the others are as in Unicode.
+var windows1252 = []rune("€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ")
+
+// decodeText removes a byte-order mark and converts UTF-16 and Windows-1252.
 func decodeText(b []byte) string {
 	if len(b) >= 2 && (b[0] == 0xFF && b[1] == 0xFE || b[0] == 0xFE && b[1] == 0xFF) {
 		le := b[0] == 0xFF
@@ -124,6 +127,17 @@ func decodeText(b []byte) string {
 			}
 		}
 		return string(utf16.Decode(u))
+	}
+	if !utf8.Valid(b) && !bytes.Contains(b, []byte{0}) { // plain CSV from Excel
+		var s strings.Builder
+		for _, c := range b {
+			if c >= 0x80 && c < 0xA0 {
+				s.WriteRune(windows1252[c-0x80])
+			} else {
+				s.WriteRune(rune(c))
+			}
+		}
+		return s.String()
 	}
 	return strings.TrimPrefix(string(b), "\uFEFF")
 }

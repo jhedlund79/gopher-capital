@@ -116,19 +116,50 @@ func (s *RSUStore) SaveBatch(ctx context.Context, vests []rsu.Vest, sales []rsu.
 
 // DeleteVest removes a vest and, by cascade, its sales.
 func (s *RSUStore) DeleteVest(ctx context.Context, id int64) (bool, error) {
-	return s.delete(ctx, `DELETE FROM rsu_vests WHERE id = ?`, id)
-}
-
-// DeleteSale removes a sale.
-func (s *RSUStore) DeleteSale(ctx context.Context, id int64) (bool, error) {
-	return s.delete(ctx, `DELETE FROM rsu_sales WHERE id = ?`, id)
-}
-
-func (s *RSUStore) delete(ctx context.Context, q string, id int64) (bool, error) {
-	r, err := s.db.ExecContext(ctx, q, id)
+	r, err := s.db.ExecContext(ctx, `DELETE FROM rsu_vests WHERE id = ?`, id)
 	if err != nil {
 		return false, err
 	}
 	n, err := r.RowsAffected()
 	return n > 0, err
+}
+
+// DeleteSale removes a sale and remembers an imported one as deleted.
+func (s *RSUStore) DeleteSale(ctx context.Context, id int64) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO rsu_deleted_sales (import_key, vest_id)
+		SELECT import_key, vest_id FROM rsu_sales WHERE id = ? AND import_key <> ''`, id); err != nil {
+		return false, err
+	}
+	r, err := tx.ExecContext(ctx, `DELETE FROM rsu_sales WHERE id = ?`, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := r.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, tx.Commit()
+}
+
+// DeletedSales returns the import keys of deleted sales.
+func (s *RSUStore) DeletedSales(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT import_key FROM rsu_deleted_sales`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		out[k] = true
+	}
+	return out, rows.Err()
 }

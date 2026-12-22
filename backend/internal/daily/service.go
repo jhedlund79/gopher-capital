@@ -325,7 +325,11 @@ func (s *Service) updatePaper(ctx context.Context) error {
 	}
 	// The days come from the benchmark, so its own missing close shows only
 	// against the calendar. Deciding on the day before would come too late.
-	if d := s.lastTradingDay(ctx); d > panel.Dates[len(panel.Dates)-1] {
+	d, err := s.lastTradingDay(ctx)
+	if err != nil {
+		return err
+	}
+	if d > panel.Dates[len(panel.Dates)-1] {
 		return fmt.Errorf("the %s closing prices are not in yet; trying again later", d)
 	}
 	// Each day is processed once, so the newest one waits until every fund
@@ -399,15 +403,15 @@ func missingClose(p *Panel, symbols []string) string {
 	return ""
 }
 
-// lastTradingDay is the newest trading day that is over, or "" when unknown.
-func (s *Service) lastTradingDay(ctx context.Context) string {
+// lastTradingDay is the newest trading day that is over, or "" without a
+// calendar.
+func (s *Service) lastTradingDay(ctx context.Context) (string, error) {
 	if s.o.Calendar == nil {
-		return ""
+		return "", nil
 	}
 	cal, err := s.o.Calendar(ctx)
 	if err != nil {
-		s.o.Logger.Warn("trading calendar", "err", err)
-		return ""
+		return "", fmt.Errorf("trading calendar: %w", err)
 	}
-	return longterm.LastSessionBefore(cal, closingDay(s.o.Now()))
+	return longterm.LastSessionBefore(cal, closingDay(s.o.Now())), nil
 }

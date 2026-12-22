@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,7 +26,9 @@ type Store interface {
 	Sales(ctx context.Context) ([]Sale, error)
 	SaveBatch(ctx context.Context, vests []Vest, sales []Sale, now time.Time) error // ID 0 = new
 	DeleteVest(ctx context.Context, id int64) (bool, error)                         // and its sales
+	// DeleteSale also remembers the import key, for DeletedSales.
 	DeleteSale(ctx context.Context, id int64) (bool, error)
+	DeletedSales(ctx context.Context) (map[string]bool, error)
 }
 
 // DefaultSymbol is the stock tracked until the settings say otherwise.
@@ -58,7 +61,7 @@ type Service struct {
 
 	mu       sync.Mutex // one change at a time: checks read before they write
 	quoteErr string
-	splits   []market.Split // of the stock, from the last year
+	splits   []market.Split // of the stock, since the oldest vest
 	checked  string         // symbol and New York date of the last price check
 }
 
@@ -102,16 +105,17 @@ func (s *Service) View(ctx context.Context) (View, error) {
 // price is per new share, while the vests are what was entered. They are not
 // changed here, because a later download may already have the new numbers.
 func splitNote(splits []market.Split, symbol string, lots []Lot, today string) string {
+	var notes []string
 	for _, x := range splits {
 		if x.Symbol != symbol || x.ExDate > today || x.Ratio() <= 0 {
 			continue
 		}
 		if slices.ContainsFunc(lots, func(l Lot) bool { return l.Date < x.ExDate && (l.Held > 0 || l.Upcoming) }) {
-			return fmt.Sprintf("%s split on %s: every old share became %.4g. Values here are wrong for vests from before that date until you change them: multiply their shares and the shares withheld by %.4g and divide the price by it. Delete sales made before the split and record them again with %.4g times the shares and the same proceeds. Ignore this once you have.",
-				symbol, x.ExDate, x.Ratio(), x.Ratio(), x.Ratio())
+			notes = append(notes, fmt.Sprintf("%s split on %s: every old share became %.4g. Values here are wrong for vests from before that date until you change them: multiply their shares and the shares withheld by %.4g and divide the price by it. Delete sales made before the split and record them again with %.4g times the shares and the same proceeds. Ignore this once you have.",
+				symbol, x.ExDate, x.Ratio(), x.Ratio(), x.Ratio()))
 		}
 	}
-	return ""
+	return strings.Join(notes, " ")
 }
 
 func (s *Service) load(ctx context.Context) ([]Vest, []Sale, error) {
@@ -235,6 +239,10 @@ func (s *Service) Import(ctx context.Context, data []byte, apply bool) (Plan, er
 	if err != nil {
 		return Plan{}, err
 	}
+	if p.deleted, err = s.store.DeletedSales(ctx); err != nil {
+		return Plan{}, err
+	}
+	p.unreleased(market.ExchangeDate(s.now()))
 	out := plan(p, vests, sales)
 	if !apply {
 		return out, nil
@@ -269,6 +277,12 @@ func (s *Service) Tick(ctx context.Context) {
 	vests, verr := s.store.Vests(ctx)
 	now := s.now()
 	key := set.Symbol + " " + market.ExchangeDate(now)
+	oldest := now
+	if len(vests) > 0 { // oldest first
+		if d, err := checkDate(vests[0].Date); err == nil && d.Before(now) {
+			oldest = d
+		}
+	}
 	due := err == nil && verr == nil && len(vests) > 0 && s.checked != key
 	s.mu.Unlock()
 	if !due {
@@ -278,7 +292,7 @@ func (s *Service) Tick(ctx context.Context) {
 	var splits []market.Split
 	var splitErr error
 	if err == nil && s.Splits != nil {
-		splits, splitErr = s.Splits(ctx, []string{set.Symbol}, now.AddDate(-1, 0, 0), now)
+		splits, splitErr = s.Splits(ctx, []string{set.Symbol}, oldest, now)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

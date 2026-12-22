@@ -18,6 +18,38 @@ func (c closes) AdjustedDaily(_ context.Context, syms []string, _, to time.Time)
 	return map[string][]market.Bar{syms[0]: {{Symbol: syms[0], Timeframe: "1Day", Start: to.AddDate(0, 0, -1), Close: c.price}}}, market.FeedSIP, "", nil
 }
 
+func TestDeletedImportedSaleStaysDeleted(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := rsu.New(db.RSU(), nil, func() time.Time { return time.Date(2026, 12, 21, 17, 0, 0, 0, time.UTC) }, nil)
+	sales := []byte("Date Acquired,Date Sold,Quantity,Total Proceeds\n2026-01-15,2026-06-01,10,3000\n")
+	for _, f := range [][]byte{[]byte("Vest Date,Quantity,Price,Shares Withheld\n2026-01-15,100,300,40\n"), sales} {
+		if p, err := s.Import(ctx, f, true); err != nil || p.Adds != 1 {
+			t.Fatalf("%+v %v", p, err)
+		}
+	}
+	v, err := s.View(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteSale(ctx, v.Lots[0].Sales[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := s.Import(ctx, sales, true); err != nil || p.Adds != 0 || p.Skips != 1 {
+		t.Fatalf("came back: %+v %v", p, err)
+	}
+	if err := s.DeleteVest(ctx, v.Lots[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := db.RSU().DeletedSales(ctx); err != nil || len(d) != 0 {
+		t.Fatalf("%v %v", d, err)
+	}
+}
+
 func TestRSUTrackerRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	db, err := Open(ctx, filepath.Join(t.TempDir(), "t.db"))

@@ -252,7 +252,7 @@ func TestSplitNote(t *testing.T) {
 }
 
 func TestSalesMatchEachStoredSaleOnce(t *testing.T) {
-	vests := []Vest{{ID: 1, Date: "2026-01-15", Shares: sh(50), Grant: "G1"}, {ID: 2, Date: "2026-01-15", Shares: sh(50), Grant: "G2"}}
+	vests := []Vest{{ID: 1, Date: "2026-01-15", Shares: sh(50), Grant: "G1", WithheldKnown: true}, {ID: 2, Date: "2026-01-15", Shares: sh(50), Grant: "G2", WithheldKnown: true}}
 	const head = "Date Acquired,Date Sold,Quantity,Total Proceeds,Grant Number\n"
 	manual := []Sale{{ID: 5, VestID: 2, Date: "2026-03-02", Shares: sh(10), Proceeds: 310_000, Source: "manual"}}
 	// The second line is the one typed in, on the other vest; the first is new.
@@ -281,7 +281,7 @@ func TestOneOrderForSeveralLots(t *testing.T) {
 
 func TestSaleForTaxesInParts(t *testing.T) {
 	const head = "Date Acquired,Date Sold,Quantity,Total Proceeds\n"
-	vests := []Vest{{ID: 1, Date: "2026-01-15", Shares: sh(100), Withheld: sh(35)}}
+	vests := []Vest{{ID: 1, Date: "2026-01-15", Shares: sh(100), Withheld: sh(35), WithheldKnown: true}}
 	pl := planOf(t, head+"01/15/2026,01/16/2026,20,6000\n01/15/2026,01/16/2026,15,4500\n01/15/2026,03/16/2026,5,1500\n", vests, nil)
 	if pl.Skips != 2 || pl.Adds != 1 || pl.Changes[2].Action != "add" || pl.Changes[2].Reason != "" {
 		t.Fatalf("%+v", pl)
@@ -291,8 +291,65 @@ func TestSaleForTaxesInParts(t *testing.T) {
 	}
 }
 
+func TestSalesWaitForTheWithheldCountAndStayDeleted(t *testing.T) {
+	const file = "Date Acquired,Date Sold,Quantity,Total Proceeds\n01/15/2026,01/16/2026,35,10500\n"
+	v := Vest{ID: 1, Date: "2026-01-15", Shares: sh(100)}
+	if pl := planOf(t, file, []Vest{v}, nil); pl.Skips != 1 || !strings.Contains(pl.Changes[0].Reason, "withheld") {
+		t.Fatalf("%+v", pl)
+	}
+	v.WithheldKnown = true
+	p, err := parse([]byte(file), "AXP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pl := plan(p, []Vest{v}, nil); pl.Adds != 1 {
+		t.Fatalf("%+v", pl)
+	}
+	p.deleted = map[string]bool{p.rows[0].sale.Key: true}
+	if pl := plan(p, []Vest{v}, nil); pl.Skips != 1 || !strings.Contains(pl.Changes[0].Reason, "deleted") {
+		t.Fatalf("%+v", pl)
+	}
+}
+
+func TestCorrectedSharesMatchANewerFile(t *testing.T) {
+	for _, head := range []string{"Vest Date,Quantity,Grant Number\n01/15/2026,%s,G1\n", "Vest Date,Quantity,Order Number\n01/15/2026,%s,7\n"} {
+		v := *planOf(t, strings.Replace(head, "%s", "20", 1), nil, nil).Changes[0].Vest
+		v.ID, v.Source, v.Shares = 1, "manual", sh(25)
+		if pl := planOf(t, strings.Replace(head, "%s", "25", 1), []Vest{v}, nil); pl.Adds != 0 {
+			t.Fatalf("%+v", pl)
+		}
+	}
+}
+
+func TestOverviewSheetNextToDetails(t *testing.T) {
+	over := table{name: "sheet 1", rows: [][]string{{"Vest Date", "Quantity"}, {"01/15/2026", "20"}, {"01/15/2026", "20"}}}
+	det := table{name: "sheet 2", rows: [][]string{{"Vest Date", "Quantity", "Grant Number"}, {"01/15/2026", "20", "G1"}, {"01/15/2026", "20", "G2"}}}
+	for _, tabs := range [][]table{{over, det}, {det, over}} {
+		p, err := parseTables(tabs, "AXP")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pl := plan(p, nil, nil); pl.Adds != 2 || pl.Skips != 2 || p.rows[0].grant != "G1" || p.rows[1].grant != "G2" {
+			t.Fatalf("%+v", pl)
+		}
+	}
+}
+
+func TestSmallImportTraps(t *testing.T) {
+	if pl := planOf(t, "Vest Date,Transaction Type,Quantity\n01/15/2026,Release,100\n01/15/2026,Sell,35\n", nil, nil); pl.Adds != 1 {
+		t.Errorf("a sale became a vest: %+v", pl)
+	}
+	p, err := parse([]byte("Vest Date,Quantity,Shares Withheld,Plan\n01/15/2027,20,0,Award\xAE \x96 A\n"), "AXP")
+	if err != nil || p.rows[0].grant != "Award® – A" {
+		t.Fatalf("Windows text: %+v %v", p, err)
+	}
+	if p.unreleased("2026-12-21"); p.rows[0].vest.WithheldKnown {
+		t.Error("0 withheld before the vest is not known yet")
+	}
+}
+
 func TestSharesSoldForTaxesAreNotSubtractedTwice(t *testing.T) {
-	vests := []Vest{{ID: 1, Date: "2026-01-15", Shares: sh(100), Withheld: sh(34.6)}}
+	vests := []Vest{{ID: 1, Date: "2026-01-15", Shares: sh(100), Withheld: sh(34.6), WithheldKnown: true}}
 	pl := planOf(t, "Date Acquired,Date Sold,Quantity,Total Proceeds\n01/15/2026,01/16/2026,35,10500\n01/15/2026,06/16/2026,35,10500\n", vests, nil)
 	if pl.Adds != 1 || pl.Skips != 1 || pl.Changes[0].Action != "skip" || !strings.Contains(pl.Changes[0].Reason, "taxes") {
 		t.Fatalf("%+v", pl)

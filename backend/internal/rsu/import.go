@@ -105,6 +105,7 @@ func isVests(m map[field]int) bool { return has(m, fVestDate, fShares) && !has(m
 type parsed struct {
 	sheet   string // while reading one
 	sales   bool
+	deleted map[string]bool // keys of imported sales the user deleted
 	rows    []parsedRow
 	skipped []Skipped
 }
@@ -178,25 +179,48 @@ func parseTables(tabs []table, symbol string) (parsed, error) {
 // sheet, such as an overview next to the details, counts once.
 func merge(all []parsed) (parsed, error) {
 	out := parsed{sales: all[0].sales}
-	seen := map[string]string{}
+	seen := map[string]bool{}
 	for _, p := range all {
 		p.key()
+		before := len(out.rows) // the lines of earlier sheets
+		used := map[int]bool{}
 		for _, r := range p.rows {
 			base := r.vest.Key // the sale has the same one
-			k := base
-			if first, dup := seen[k]; dup {
-				if r.order != "" || r.grant != "" {
-					p.skip(r.line, "also on "+first)
+			twin := -1         // an earlier line that is or may be the same
+			for k, x := range out.rows[:before] {
+				if used[k] || !r.sameNumbers(x) {
 					continue
 				}
-				r.note = "the same line is on " + first + ". Check that it is another grant"
-				for n := 2; dup; n++ {
-					k = base + "|sheet" + strconv.Itoa(n)
-					_, dup = seen[k]
+				if x.vest.Key == base || twin < 0 {
+					twin = k
 				}
-				r.vest.Key, r.sale.Key = k, k
+				if x.vest.Key == base {
+					break
+				}
 			}
-			seen[k] = r.sheet
+			if twin >= 0 {
+				used[twin] = true
+				x := out.rows[twin]
+				switch {
+				case x.vest.Key == base && r.named(), x.named() && !r.named():
+					p.skip(r.line, "also on "+x.sheet)
+					continue
+				case r.named() && !x.named(): // the details replace the overview
+					out.rows[twin] = r
+					out.skipped = append(out.skipped, Skipped{Sheet: x.sheet, Line: x.line, Reason: "also on " + r.sheet})
+					delete(seen, x.vest.Key)
+					seen[base] = true
+					continue
+				default:
+					r.note = "a line with the same date and shares is on " + x.sheet + ". Check that it is another grant"
+				}
+			}
+			k := base
+			for n := 2; seen[k]; n++ {
+				k = base + "|sheet" + strconv.Itoa(n)
+			}
+			r.vest.Key, r.sale.Key = k, k
+			seen[k] = true
 			out.rows = append(out.rows, r)
 		}
 		out.skipped = append(out.skipped, p.skipped...)
@@ -205,6 +229,23 @@ func merge(all []parsed) (parsed, error) {
 		return out, errors.New("the table in this file is empty")
 	}
 	return out, nil
+}
+
+// named reports whether the line says which order or grant it belongs to.
+func (r parsedRow) named() bool { return r.order != "" || r.grant != "" }
+
+func (r parsedRow) sameNumbers(x parsedRow) bool {
+	return sameLot(r.vest, x.vest) && r.acquired == x.acquired && r.sale.Date == x.sale.Date && r.sale.Shares == x.sale.Shares && r.sale.Proceeds == x.sale.Proceeds
+}
+
+// unreleased marks 0 shares withheld as not known yet for vests that have
+// not happened.
+func (p *parsed) unreleased(today string) {
+	for i := range p.rows {
+		if v := &p.rows[i].vest; v.Date >= today && v.Withheld == 0 {
+			v.WithheldKnown = false
+		}
+	}
 }
 
 func parseRows(t table, header int, m map[field]int, symbol string) parsed {
@@ -243,7 +284,7 @@ func parseRows(t table, header int, m map[field]int, symbol string) parsed {
 			out.skip(line, "status: "+clip(get(fStatus), 30))
 			continue
 		}
-		if ty := normalize(get(fType)); !out.sales && (strings.Contains(ty, "sale") || strings.Contains(ty, "dividend") || strings.Contains(ty, "withdraw")) {
+		if ty := normalize(get(fType)); !out.sales && (strings.Contains(ty, "sale") || strings.Contains(ty, "sell") || strings.Contains(ty, "sold") || strings.Contains(ty, "dividend") || strings.Contains(ty, "withdraw")) {
 			out.skip(line, "not a vest: "+clip(get(fType), 30))
 			continue
 		}
@@ -430,7 +471,7 @@ func plan(p parsed, vests []Vest, sales []Sale) Plan {
 	out := Plan{Kind: "vests", Changes: []Change{}}
 	if p.sales {
 		out.Kind = "sales"
-		out.Changes = append(out.Changes, planSales(p.rows, vests, sales)...)
+		out.Changes = append(out.Changes, planSales(p.rows, vests, sales, p.deleted)...)
 	} else {
 		out.Changes = append(out.Changes, planVests(p.rows, vests, sales)...)
 	}
@@ -494,10 +535,14 @@ func sameVest(r parsedRow, x Vest) bool {
 	}
 	parts := strings.Split(x.Key, "|") // as made by key: v, date, then #order or shares and grant
 	hasOrder := len(parts) > 2 && strings.HasPrefix(parts[2], "#")
-	if hasOrder != (r.order != "") {
+	switch {
+	case hasOrder != (r.order != ""):
 		return true
+	case hasOrder: // the numbers can differ from the key after a correction by hand
+		return parts[2] == "#"+clip(r.order, 40)
+	default:
+		return r.grant == "" || len(parts) > 3 && (parts[3] == "" || parts[3] == r.grant)
 	}
-	return !hasOrder && (r.grant == "" || len(parts) > 3 && parts[3] == "")
 }
 
 func planVests(rows []parsedRow, vests []Vest, sales []Sale) []Change {
@@ -634,7 +679,7 @@ func soldForTaxes(rows []parsedRow, at []int, vests []Vest) map[int]bool {
 	return out
 }
 
-func planSales(rows []parsedRow, vests []Vest, sales []Sale) []Change {
+func planSales(rows []parsedRow, vests []Vest, sales []Sale, deleted map[string]bool) []Change {
 	lot := map[int64]Vest{}
 	for _, v := range vests {
 		lot[v.ID] = v
@@ -659,6 +704,11 @@ func planSales(rows []parsedRow, vests []Vest, sales []Sale) []Change {
 			out = append(out, c)
 			continue
 		}
+		if deleted[s.Key] {
+			c.Reason = "you deleted this sale before. To bring it back, record it by hand"
+			out = append(out, c)
+			continue
+		}
 		var of []Vest // the same grant first
 		for _, same := range []bool{true, false} {
 			for _, v := range vests {
@@ -670,6 +720,11 @@ func planSales(rows []parsedRow, vests []Vest, sales []Sale) []Change {
 		c.Reason = "no vest on " + r.acquired + " with that many shares left. Import or enter the vests first"
 		if taxes[i] {
 			c.Reason = "looks like the shares sold for taxes, which are already left out of this vest. If it was your own sale, record it by hand"
+			out = append(out, c)
+			continue
+		}
+		if len(of) > 0 && soonAfter(r.acquired, s.Date) && slices.ContainsFunc(of, func(v Vest) bool { return !v.WithheldKnown }) {
+			c.Reason = "sold soon after the vest, perhaps for taxes. Enter the shares withheld for the vest first (0 if none), then import again"
 			out = append(out, c)
 			continue
 		}
