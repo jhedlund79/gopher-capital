@@ -90,7 +90,7 @@ it('buys now while the market is open', async () => {
   type('Ticker', 'arkk')
   type('Amount ($)', '100')
   fireEvent.click(within(dialog).getByRole('button', { name: 'Buy now' }))
-  await waitFor(() => expect(sent('/portfolios/3/orders')).toEqual({ symbol: 'ARKK', side: 'buy', amount_cents: 10_000, all: false, now: true }))
+  await waitFor(() => expect(sent('/portfolios/3/orders')).toEqual({ symbol: 'ARKK', side: 'buy', amount_cents: 10_000, all: false, now: true, request_id: expect.any(String) }))
 })
 
 it('keeps the buy form open when the ticker is unknown', async () => {

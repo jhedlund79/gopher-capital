@@ -17,16 +17,15 @@ import { num, usd } from '@/lib/format'
 import { rememberManualToken, tokenOf, useApiToken } from '@/lib/token'
 import { need } from '@/lib/utils'
 import { buyLive, getLive, sellLive } from '@/services/live'
-import { HttpError } from '@/services/request'
+import { once } from '@/services/request'
 import type { PositionView } from '@/types/api'
 import type { LiveOrder } from '@/types/live'
 
 const loadLive = (s: AbortSignal) => getLive(s)
-const newId = () => crypto.randomUUID()
 const link = 'font-medium underline underline-offset-4'
 
 function BuyDialog({ dry, token, onDone, onClose }: { dry: boolean; token: string; onDone: (o: LiveOrder) => void; onClose: () => void }) {
-  const [id, setId] = useState(newId)
+  const [run] = useState(once)
   const [symbol, setSymbol] = useState('')
   const [amount, setAmount] = useState('')
   const sym = symbol.trim().toUpperCase()
@@ -38,22 +37,16 @@ function BuyDialog({ dry, token, onDone, onClose }: { dry: boolean; token: strin
       onSubmit={async () => {
         need(sym !== '', 'Enter a ticker.')
         need(cents >= 100, 'Enter an amount of $1 or more.')
-        try {
-          onDone(await buyLive({ request_id: id, symbol: sym, amount_cents: cents }, token))
-        } catch (e) {
-          // Refused: the next try is a new order. No answer: keep the id, so
-          // that trying again can never buy twice.
-          if (e instanceof HttpError && e.status < 500) setId(newId())
-          throw e
-        }
+        onDone(await run((id) => buyLive({ request_id: id, symbol: sym, amount_cents: cents }, token)))
       }}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field id="l-symbol" label="Ticker"><Input id="l-symbol" className="font-mono uppercase" autoComplete="off" maxLength={10} value={symbol} onChange={(e) => setSymbol(e.target.value)} /></Field>
         <Field id="l-amount" label="Amount ($)"><Input id="l-amount" inputMode="decimal" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
       </div>
-      <p className="text-muted-foreground text-sm">
-        The app will not sell it for you: there is no stop, and it stays overnight. You sell it here. An emergency stop or an account loss limit sells it too.
-      </p>
+      <div className="text-muted-foreground space-y-2 text-sm">
+        <p>No stop order protects it, and the daily loss limit does not sell it. It stays overnight until you sell it here. Only an emergency stop, or the weekly or drop-from-peak loss limit, sells it for you.</p>
+        <p>While you hold it, it uses one of the strategy&apos;s position slots and part of its money, and the purchase counts as one of today&apos;s trades.</p>
+      </div>
     </FormDialog>
   )
 }

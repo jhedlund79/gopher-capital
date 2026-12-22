@@ -101,6 +101,9 @@ type Trade struct {
 	Fee    money.Cents `json:"fee_cents"`
 	PnL    money.Cents `json:"pnl_cents"` // for a sale, after costs
 	Reason string      `json:"reason"`    // start | order | rebalance | cancelled
+	// Request is the page's id of a purchase made right away; the same one
+	// again buys nothing.
+	Request string `json:"request,omitempty"`
 }
 
 // Point is the value after one day's close.

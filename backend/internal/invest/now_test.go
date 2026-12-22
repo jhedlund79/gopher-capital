@@ -40,17 +40,19 @@ func TestBuyNow(t *testing.T) {
 	}
 	// A second purchase the same day, by hand.
 	f.quotes["AAA"] = 50
-	if err := s.BuyNow(ctx, p.ID, "aaa", 100_000); err != nil {
-		t.Fatal(err)
+	for range 2 { // the second is a repeat and buys nothing
+		if err := s.BuyNow(ctx, p.ID, "aaa", 100_000, "r1"); err != nil {
+			t.Fatal(err)
+		}
 	}
-	has(t, s.BuyNow(ctx, p.ID, "AAA", 500_000), "only $4000.00 is free")
-	has(t, s.BuyNow(ctx, p.ID, "BBB", 1_000), "no reliable current price for BBB")
-	has(t, s.BuyNow(ctx, p.ID, "ZZZ", 1_000), "no recent prices for ZZZ")
+	has(t, s.BuyNow(ctx, p.ID, "AAA", 500_000, ""), "only $4000.00 is free")
+	has(t, s.BuyNow(ctx, p.ID, "BBB", 1_000, ""), "no reliable current price for BBB")
+	has(t, s.BuyNow(ctx, p.ID, "ZZZ", 1_000, ""), "no recent prices for ZZZ")
 	f.quotes["AAA"] = 25
-	has(t, s.BuyNow(ctx, p.ID, "AAA", 1_000), "split")
+	has(t, s.BuyNow(ctx, p.ID, "AAA", 1_000, ""), "split")
 
 	f.at("2026-02-02", 18)
-	has(t, s.BuyNow(ctx, p.ID, "AAA", 1_000), "market is closed")
+	has(t, s.BuyNow(ctx, p.ID, "AAA", 1_000, ""), "market is closed")
 	s = open(t, f)
 	s.Tick(ctx)
 	p = s.View().Portfolios[0]
@@ -65,7 +67,7 @@ func TestBuyNow(t *testing.T) {
 	// The next day the money held is added to at the current price.
 	f.at("2026-02-03", 11)
 	f.quotes["AAA"] = 66
-	if err := s.BuyNow(ctx, p.ID, "AAA", 100_000); err != nil {
+	if err := s.BuyNow(ctx, p.ID, "AAA", 100_000, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.at("2026-02-03", 18)
@@ -114,7 +116,7 @@ func TestBuyNowCatchesUp(t *testing.T) {
 	}
 	f.at("2026-02-04", 11)
 	f.quotes = map[string]float64{"SPY": 500, "AAA": 55}
-	if err := s.BuyNow(ctx, p.ID, "AAA", 10_000); err != nil {
+	if err := s.BuyNow(ctx, p.ID, "AAA", 10_000, ""); err != nil {
 		t.Fatal(err)
 	}
 	if p = s.View().Portfolios[0]; p.LastDate != "2026-02-03" || p.position("AAA").Value != 54_945+9_990 {

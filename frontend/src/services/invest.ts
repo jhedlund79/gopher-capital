@@ -12,7 +12,7 @@ export const createPortfolio = (p: { name: string; capital_cents: number; holdin
 
 export const deletePortfolio = (id: number, token: string) => request<PortfoliosView>(`/portfolios/${id}`, authed('DELETE', token))
 
-export const placeOrder = (id: number, o: { symbol: string; side: 'buy' | 'sell'; amount_cents: number; all: boolean; now?: boolean }, token: string) =>
+export const placeOrder = (id: number, o: { symbol: string; side: 'buy' | 'sell'; amount_cents: number; all: boolean; now?: boolean; request_id?: string }, token: string) =>
   request<PortfoliosView>(`/portfolios/${id}/orders`, authed('POST', token, o))
 
 /** Makes the waiting purchases at current prices instead of at the next close. */

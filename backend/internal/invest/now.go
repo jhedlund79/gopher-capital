@@ -194,14 +194,18 @@ func (s *Service) changeNow(ctx context.Context, id int64, x *spot, edit func(p 
 	})
 }
 
-// BuyNow buys at the current price. Only while the market is open.
-func (s *Service) BuyNow(ctx context.Context, id int64, symbol string, amount money.Cents) error {
+// BuyNow buys at the current price. Only while the market is open. The same
+// request (optional) again buys nothing, so a lost answer is safe to retry.
+func (s *Service) BuyNow(ctx context.Context, id int64, symbol string, amount money.Cents, request string) error {
 	sym, err := cleanSymbol(symbol)
 	if err != nil {
 		return err
 	}
 	if amount < minOrder {
 		return input("the smallest order is $1")
+	}
+	if len(request) > 64 {
+		return input("the request id is too long")
 	}
 	x, err := s.spot(ctx, []string{sym})
 	if err != nil {
@@ -211,6 +215,9 @@ func (s *Service) BuyNow(ctx context.Context, id int64, symbol string, amount mo
 		return err
 	}
 	return s.changeNow(ctx, id, x, func(p *Portfolio) error {
+		if request != "" && slices.ContainsFunc(p.Trades, func(t Trade) bool { return t.Request == request }) {
+			return nil
+		}
 		free := p.Cash // a waiting sale has not brought its money in yet
 		for _, o := range p.Orders {
 			if o.Side == "buy" {
@@ -224,6 +231,7 @@ func (s *Service) BuyNow(ctx context.Context, id int64, symbol string, amount mo
 			return input(fmt.Sprintf("at most %d stocks", maxHoldings))
 		}
 		p.buyNow(x, sym, amount, "order")
+		p.Trades[len(p.Trades)-1].Request = request
 		p.stats()
 		return nil
 	})

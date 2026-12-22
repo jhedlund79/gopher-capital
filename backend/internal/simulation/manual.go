@@ -146,7 +146,8 @@ func (e *Engine) isManual(ctx context.Context, p broker.Position) bool {
 	}
 	var o broker.Order
 	if err := e.store.InTx(ctx, func(tx sim.Tx) (err error) { o, err = tx.Order(ctx, p.EntryOrderID); return }); err != nil {
-		if !errors.Is(err, broker.ErrNotFound) {
+		if !errors.Is(err, broker.ErrNotFound) && e.manualErr != p.EntryOrderID { // once, not on every refresh
+			e.manualErr = p.EntryOrderID
 			e.log.Error("load entry order", "order", p.EntryOrderID, "err", err)
 		}
 		return p.Stop <= 0 // a strategy's position always has a stop

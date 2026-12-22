@@ -126,7 +126,8 @@ type Engine struct {
 	// while running: prices from before it do not move a stop.
 	risingSince time.Time
 	// manual remembers which entry orders were made by hand.
-	manual map[string]bool
+	manual    map[string]bool
+	manualErr string // the last one that could not be read
 }
 
 // ErrNoSession means there is no active session.

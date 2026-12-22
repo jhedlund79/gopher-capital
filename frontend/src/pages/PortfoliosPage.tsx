@@ -20,6 +20,7 @@ import { longDay, num, sessionDay, signedPct, usd } from '@/lib/format'
 import { rememberManualToken, tokenOf, useApiToken } from '@/lib/token'
 import { need } from '@/lib/utils'
 import { buyWaitingNow, cancelOrder, createPortfolio, deletePortfolio, getPortfolios, placeOrder, simulateMix } from '@/services/invest'
+import { once } from '@/services/request'
 import type { LiveEventType } from '@/types/api'
 import type { MixPart, MixSimulation, PaperPoint, PaperPortfolio, PortfoliosView, Rebalance } from '@/types/invest'
 
@@ -276,6 +277,7 @@ function OrderDialog({ p, side, symbol, benchmark, marketOpen, token, onDone, on
   const [all, setAll] = useState(false)
   const [atClose, setAtClose] = useState(false)
   const now = side === 'buy' && marketOpen && !atClose
+  const [run] = useState(once)
   const held = p.positions.find((x) => x.symbol === symbol)?.value_cents ?? 0
   return (
     <FormDialog title={side === 'buy' ? (symbol ? `Buy more ${symbol}` : 'Buy a stock') : `Sell ${symbol}`} submit={now ? 'Buy now' : side === 'buy' ? 'Place buy' : 'Place sell'} onClose={onClose}
@@ -284,7 +286,7 @@ function OrderDialog({ p, side, symbol, benchmark, marketOpen, token, onDone, on
         const cents = all ? 0 : Math.round(num(amount) * 100)
         need(sym.trim() !== '', 'Enter a ticker.')
         need(all || cents >= 100, 'Enter an amount of $1 or more.')
-        onDone(await placeOrder(p.id, { symbol: sym.trim().toUpperCase(), side, amount_cents: cents, all, now: now || undefined }, token))
+        onDone(await run((id) => placeOrder(p.id, { symbol: sym.trim().toUpperCase(), side, amount_cents: cents, all, ...(now && { now, request_id: id }) }, token)))
       }}>
       <div className="grid gap-4 sm:grid-cols-2">
         {side === 'buy' && <Field id="o-symbol" label="Ticker" hint={`Any US stock or fund, such as ${benchmark}`}><Input id="o-symbol" className="font-mono uppercase" maxLength={10} value={sym} disabled={symbol !== ''} onChange={(e) => setSym(e.target.value)} /></Field>}

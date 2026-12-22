@@ -115,6 +115,8 @@ func (s *server) registerInvest(mux *http.ServeMux) {
 			Amount money.Cents `json:"amount_cents"`
 			All    bool        `json:"all"`
 			Now    bool        `json:"now"` // buy at the current price
+			// Request makes a purchase right away safe to repeat.
+			Request string `json:"request_id"`
 		}
 		if !decode(w, r, &b) {
 			return
@@ -126,7 +128,7 @@ func (s *server) registerInvest(mux *http.ServeMux) {
 		ctx, cancel := limit(r)
 		defer cancel()
 		if b.Now {
-			done(w, r, "bought_now", v.BuyNow(ctx, n, b.Symbol, b.Amount))
+			done(w, r, "bought_now", v.BuyNow(ctx, n, b.Symbol, b.Amount, b.Request))
 			return
 		}
 		done(w, r, "order_placed", v.Place(ctx, n, invest.Order{Symbol: b.Symbol, Side: b.Side, Amount: b.Amount, All: b.All}))

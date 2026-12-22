@@ -192,7 +192,9 @@ func TestManualOrdersPassTheLiveLock(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ev.e.SetGuard(func(ctx context.Context, r simulation.GuardRequest) []risk.Check { return m.GuardChecks(ctx, r.EstCost) })
+		ev.e.SetGuard(func(ctx context.Context, r simulation.GuardRequest) []risk.Check {
+			return m.GuardChecks(ctx, r.EstCost)
+		})
 		mustStart(t, ev)
 		ev.m.quote("KO", 69.99, 70)
 		out := ev.e.ManualBuy(ctx, "request-1", "KO", 5000)

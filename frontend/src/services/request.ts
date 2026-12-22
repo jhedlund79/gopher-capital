@@ -9,6 +9,20 @@ export class HttpError extends Error {
   }
 }
 
+/** Runs one purchase under an id the server never carries out twice. A refusal
+ * (4xx) starts a new id; without an answer it stays, so a retry is safe. */
+export function once(): <T>(send: (id: string) => Promise<T>) => Promise<T> {
+  let id = crypto.randomUUID()
+  return async (send) => {
+    try {
+      return await send(id)
+    } catch (e) {
+      if (e instanceof HttpError && e.status < 500) id = crypto.randomUUID()
+      throw e
+    }
+  }
+}
+
 /** JSON request; errors carry the server's message. */
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, init)

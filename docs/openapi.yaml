@@ -2390,7 +2390,7 @@ paths:
       security: [{ bearerToken: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [symbol, side], properties: { symbol: { type: string }, side: { type: string, enum: [buy, sell] }, amount_cents: { type: integer, minimum: 100 }, all: { type: boolean, description: Sell everything }, now: { type: boolean, description: Buy at the current price (market open only) } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [symbol, side], properties: { symbol: { type: string }, side: { type: string, enum: [buy, sell] }, amount_cents: { type: integer, minimum: 100 }, all: { type: boolean, description: Sell everything }, now: { type: boolean, description: Buy at the current price (market open only) }, request_id: { type: string, maxLength: 64, description: With now - the same id never buys twice } } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortfoliosView" } } } }
         "400": { description: Invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
