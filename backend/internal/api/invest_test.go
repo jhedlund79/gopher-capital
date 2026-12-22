@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -62,14 +63,14 @@ func TestPortfolioEndpoints(t *testing.T) {
 	body := `{"name":"Mine","capital_cents":100000,"holdings":[{"symbol":"aaa","weight_bps":5000}],"rebalance":"yearly"}`
 	do("POST", "", body, http.StatusUnauthorized)
 	do("POST", "", strings.Replace(body, "aaa", "zzz", 1), http.StatusBadRequest)
-	do("POST", "", body, 200)
+	id := fmt.Sprintf("/%d", do("POST", "", body, 200).Portfolios[0].ID)
 	do("POST", "", body, http.StatusBadRequest) // the name is taken
-	do("POST", "/1/orders", `{"symbol":"AAA","side":"buy","amount_cents":60000}`, http.StatusBadRequest)
-	if v := do("POST", "/1/orders", `{"symbol":"AAA","side":"buy","amount_cents":50000}`, 200); len(v.Portfolios[0].Orders) != 2 {
+	do("POST", id+"/orders", `{"symbol":"AAA","side":"buy","amount_cents":60000}`, http.StatusBadRequest)
+	if v := do("POST", id+"/orders", `{"symbol":"AAA","side":"buy","amount_cents":50000}`, 200); len(v.Portfolios[0].Orders) != 2 {
 		t.Fatalf("orders %+v", v.Portfolios[0].Orders)
 	}
-	do("DELETE", "/1/orders/2", "", 200)
-	do("DELETE", "/1/orders/2", "", http.StatusNotFound)
+	do("DELETE", id+"/orders/2", "", 200)
+	do("DELETE", id+"/orders/2", "", http.StatusNotFound)
 	do("POST", "/simulate", `{"holdings":[{"symbol":"AAA","weight_bps":10000}],"years":1}`, 200)
 	do("POST", "/simulate", `{"holdings":[],"years":1}`, http.StatusBadRequest)
 
@@ -78,7 +79,7 @@ func TestPortfolioEndpoints(t *testing.T) {
 	if err != nil || len(again.View().Portfolios) != 1 || again.View().Portfolios[0].Orders[0].Symbol != "AAA" {
 		t.Fatalf("reloaded %+v %v", again.View(), err)
 	}
-	do("DELETE", "/1", "", 200)
+	do("DELETE", id, "", 200)
 	do("DELETE", "/x", "", http.StatusBadRequest)
 	if v := do("GET", "", "", 200); len(v.Portfolios) != 0 {
 		t.Fatal("not deleted")

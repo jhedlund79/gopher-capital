@@ -43,7 +43,7 @@ type Portfolio struct {
 	Positions  []Position  `json:"positions"`
 	Orders     []Order     `json:"orders"` // waiting for the next close
 	NextOrder  int64       `json:"next_order"`
-	Targets    []Target    `json:"targets"`   // the mix it started with
+	Targets    []Target    `json:"targets"`   // the mix it returns to
 	Rebalance  string      `json:"rebalance"` // none | quarterly | yearly, back to Targets
 	Rebalanced string      `json:"rebalanced,omitempty"`
 	BenchCost  money.Cents `json:"benchmark_cost_cents"`
@@ -320,9 +320,7 @@ func (p *Portfolio) trade(px *panel, i int, closed time.Time) error {
 			switch {
 			case side == "sell" && x == nil:
 				p.cancel(date, o)
-			case side == "sell" && x.Stale: // gone from the market: its last value is all there is
-				p.sell(date, x, x.Value, x.Price, reason)
-			case math.IsNaN(price):
+			case math.IsNaN(price) && !(side == "sell" && x.Stale):
 				if closed.Sub(o.PlacedAt) > 10*24*time.Hour {
 					p.cancel(date, o)
 				} else { // did not trade today
@@ -333,7 +331,9 @@ func (p *Portfolio) trade(px *panel, i int, closed time.Time) error {
 				if o.All || amt > x.Value-minOrder {
 					amt = x.Value
 				}
-				p.sell(date, x, amt, price, reason)
+				p.sell(date, x, amt, x.Price, reason) // gone from the market: at its last value
+			case o.Amount > p.Cash && slices.ContainsFunc(rest, func(w Order) bool { return w.Side == "sell" && w.ID < o.ID }):
+				rest = append(rest, o) // the sale that pays for it is still waiting
 			case money.Min(o.Amount, p.Cash) < minOrder:
 				p.cancel(date, o)
 			default:
@@ -389,8 +389,13 @@ func (p *Portfolio) sell(date string, x *Position, amt money.Cents, price float6
 		p.Positions = slices.DeleteFunc(p.Positions, func(y Position) bool { return y.Symbol == sym })
 		return
 	}
-	x.Value, x.Paid = x.Value-amt, x.Paid-paid
-	x.Basis, x.Worth = date, x.Value
+	left := x.Value - amt
+	if x.Stale { // no close today to start from again
+		x.Worth = money.Cents(math.Round(float64(x.Worth) * float64(left) / float64(x.Value)))
+	} else {
+		x.Basis, x.Worth = date, left
+	}
+	x.Value, x.Paid = left, x.Paid-paid
 }
 
 // period numbers the calendar quarters or years; always 0 without rebalancing.

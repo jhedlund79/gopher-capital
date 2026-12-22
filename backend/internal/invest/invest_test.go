@@ -238,9 +238,23 @@ func TestLateAndMissingPrices(t *testing.T) {
 	if err := s.Place(ctx, p.ID, Order{Symbol: "AAA", Side: "sell", All: true}); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.Cancel(ctx, p.ID, s.View().Portfolios[0].Orders[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Place(ctx, p.ID, Order{Symbol: "AAA", Side: "sell", Amount: 9_950}); err != nil {
+		t.Fatal(err)
+	}
 	f.at("2026-02-16", 18)
 	s.Tick(ctx)
-	if p := s.View().Portfolios[0]; len(p.Positions) != 0 || p.Cash != 50_000+49_950-50 {
+	if p = s.View().Portfolios[0]; len(p.Positions) != 1 || p.Positions[0].Value != 40_000 || p.Cash != 50_000+9_950-10 {
+		t.Fatalf("part not sold: %+v", p)
+	}
+	if err := s.Place(ctx, p.ID, Order{Symbol: "AAA", Side: "sell", All: true}); err != nil {
+		t.Fatal(err)
+	}
+	f.at("2026-02-17", 18)
+	s.Tick(ctx)
+	if p = s.View().Portfolios[0]; len(p.Positions) != 0 || p.Cash != 50_000+9_950-10+40_000-40 {
 		t.Fatalf("not sold: %+v", p)
 	}
 }
@@ -304,5 +318,79 @@ func TestSimulate(t *testing.T) {
 	}
 	if _, err := simulate(map[string][]market.Bar{"SPY": all["SPY"], "NEW": all["AAA"][480:]}, []Target{{"NEW", 10_000}}, "none"); err == nil {
 		t.Error("20 days are not a look back")
+	}
+}
+
+func TestPurchasePaidByASale(t *testing.T) {
+	ctx := context.Background()
+	halt := func(k int) float64 { // no price on 2026-02-03 and 02-04 (days 21 and 22)
+		if k == 21 || k == 22 {
+			return math.NaN()
+		}
+		return 50
+	}
+	s, f := setup(t, map[string][]market.Bar{"SPY": bars("SPY", 80, flat(500)), "AAA": bars("AAA", 80, halt), "BBB": bars("BBB", 80, flat(20))})
+	p, err := s.Create(ctx, "Switch", 1_000_000, []Target{{"AAA", 10_000}}, "none")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.at("2026-02-02", 18)
+	s.Tick(ctx)
+	place := func(o Order) error { return s.Place(ctx, p.ID, o) }
+	for _, o := range []Order{{Symbol: "AAA", Side: "sell", Amount: 900_000}, {Symbol: "AAA", Side: "sell", All: true}} {
+		if err := place(o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := place(Order{Symbol: "BBB", Side: "buy", Amount: 1_500_000}); err == nil {
+		t.Fatal("the same shares paid twice")
+	}
+	if err := place(Order{Symbol: "BBB", Side: "buy", Amount: 990_000}); err != nil {
+		t.Fatal(err)
+	}
+	orders := s.View().Portfolios[0].Orders
+	if err := s.Cancel(ctx, p.ID, orders[1].ID); err == nil {
+		t.Fatal("cancelled the sale that pays for a purchase")
+	}
+	f.at("2026-02-05", 11)
+	s.Tick(ctx) // trading hours: nothing yet
+	f.at("2026-02-05", 6)
+	s.Tick(ctx)
+	if q := s.View().Portfolios[0]; q.LastDate != "2026-02-04" || len(q.Orders) != 3 {
+		t.Fatalf("did not wait for the sale: %+v", q)
+	}
+	f.at("2026-02-05", 18)
+	s.Tick(ctx)
+	if q := s.View().Portfolios[0]; len(q.Orders) != 0 || q.position("BBB") == nil || q.position("AAA") != nil {
+		t.Fatalf("after the halt: %+v", q)
+	}
+}
+
+func TestCancel(t *testing.T) {
+	ctx := context.Background()
+	s, f := setup(t, map[string][]market.Bar{"SPY": bars("SPY", 80, flat(500)), "AAA": bars("AAA", 80, flat(50)), "BBB": bars("BBB", 80, flat(20))})
+	p, err := s.Create(ctx, "Mix", 1_000_000, []Target{{"AAA", 5000}, {"BBB", 5000}}, "quarterly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Cancel(ctx, p.ID, p.Orders[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	if q := s.View().Portfolios[0]; len(q.Targets) != 1 || q.Rebalance != "quarterly" {
+		t.Fatalf("the next return to the mix would buy it: %+v", q.Targets)
+	}
+	f.at("2026-02-02", 16) // the close
+	if err := s.Cancel(ctx, p.ID, p.Orders[0].ID); err == nil {
+		t.Fatal("cancelled with the price known")
+	}
+	f.at("2026-02-03", 11)
+	if err := s.Cancel(ctx, p.ID, p.Orders[0].ID); err == nil {
+		t.Fatal("cancelled a day late")
+	}
+	if err := s.Delete(ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if q, err := s.Create(ctx, "Next", 1_000_000, nil, "none"); err != nil || q.ID == p.ID {
+		t.Fatalf("reused the ID: %v", err)
 	}
 }

@@ -1,6 +1,7 @@
 package invest
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -112,7 +113,7 @@ func New(ctx context.Context, o Options) (*Service, error) {
 		p.ID = id
 		s.all = append(s.all, &p)
 	}
-	slices.SortFunc(s.all, func(a, b *Portfolio) int { return int(a.ID - b.ID) })
+	slices.SortFunc(s.all, func(a, b *Portfolio) int { return cmp.Compare(a.ID, b.ID) })
 	return s, nil
 }
 
@@ -249,9 +250,11 @@ func (s *Service) Create(ctx context.Context, name string, capital money.Cents, 
 		if strings.EqualFold(x.Name, name) {
 			return nil, input("there is already a portfolio called " + x.Name)
 		}
-		p.ID = max(p.ID, x.ID)
+		p.ID = max(p.ID, x.ID+1)
 	}
-	p.ID++
+	// Never the ID of a deleted one: a page still showing that would act on
+	// the new portfolio.
+	p.ID = max(p.ID, s.o.Now().UnixMilli())
 	if err := s.save(ctx, p); err != nil {
 		return nil, err
 	}
@@ -299,25 +302,38 @@ func (s *Service) change(ctx context.Context, id int64, edit func(p *Portfolio) 
 	return nil
 }
 
-// free is the money a new purchase can count on: the cash, what waiting sales
-// bring in and less what waiting purchases take.
-func (p *Portfolio) free() money.Cents {
-	free := p.Cash
+// selling is what the waiting sales of a stock bring in, before costs.
+func (p *Portfolio) selling(sym string) money.Cents {
+	x := p.position(sym)
+	if x == nil {
+		return 0
+	}
+	sum := money.Cents(0)
 	for _, o := range p.Orders {
-		switch {
-		case o.Side == "buy":
-			free -= o.Amount
-		default:
-			if x := p.position(o.Symbol); x != nil {
-				amt := o.Amount
-				if o.All {
-					amt = x.Value
-				}
-				free += amt - money.MulBpsUp(amt, CostBps)
+		if o.Symbol == sym && o.Side == "sell" {
+			if o.All {
+				return x.Value
 			}
+			sum += o.Amount
 		}
 	}
-	return max(free, 0)
+	return min(sum, x.Value)
+}
+
+// free is the money a new purchase can count on: the cash, what waiting sales
+// bring in and less what waiting purchases take. Below 0 when prices moved.
+func (p *Portfolio) free() money.Cents {
+	free := p.Cash
+	for _, x := range p.Positions {
+		amt := p.selling(x.Symbol)
+		free += amt - money.MulBpsUp(amt, CostBps)
+	}
+	for _, o := range p.Orders {
+		if o.Side == "buy" {
+			free -= o.Amount
+		}
+	}
+	return free
 }
 
 // Place adds an order, carried out at the next close. Trading by hand ends
@@ -354,19 +370,11 @@ func (s *Service) Place(ctx context.Context, id int64, o Order) error {
 			if x == nil {
 				return input("this portfolio holds no " + sym)
 			}
-			left := x.Value
-			for _, w := range p.Orders {
-				if w.Symbol == sym && w.Side == "sell" {
-					if left -= w.Amount; w.All {
-						left = 0
-					}
-				}
-			}
-			if left <= 0 || o.Amount > left {
-				return input(fmt.Sprintf("only %s of %s is left to sell", max(left, 0), sym))
+			if left := x.Value - p.selling(sym); left <= 0 || o.Amount > left {
+				return input(fmt.Sprintf("only %s of %s is left to sell", left, sym))
 			}
 		} else {
-			if free := p.free(); o.Amount > free {
+			if free := max(p.free(), 0); o.Amount > free {
 				return input(fmt.Sprintf("only %s is free to invest", free))
 			}
 			if p.position(sym) == nil && len(p.Positions) >= maxHoldings {
@@ -379,16 +387,43 @@ func (s *Service) Place(ctx context.Context, id int64, o Order) error {
 	})
 }
 
-// Cancel removes a waiting order.
+// Cancel removes a waiting order, until the close that carries it out.
 func (s *Service) Cancel(ctx context.Context, id, order int64) error {
+	now := s.o.Now()
+	cal := s.calendar(ctx, now.AddDate(0, 0, -30), now)
 	return s.change(ctx, id, func(p *Portfolio) error {
-		n := len(p.Orders)
-		p.Orders = slices.DeleteFunc(p.Orders, func(o Order) bool { return o.ID == order })
-		if len(p.Orders) == n {
+		i := slices.IndexFunc(p.Orders, func(o Order) bool { return o.ID == order })
+		if i < 0 {
 			return ErrNotFound
+		}
+		o := p.Orders[i]
+		if closedSince(cal, o.PlacedAt, p.LastDate, now) {
+			return input("the market has closed since this order was placed, so it is carried out at that closing price")
+		}
+		p.Orders = slices.Delete(p.Orders, i, i+1)
+		if o.Side == "sell" && p.free() < 0 {
+			return input("a waiting purchase is paid for by this sale; cancel the purchase first")
+		}
+		if o.Start { // or the next return to the mix would buy it after all
+			p.Targets = slices.DeleteFunc(p.Targets, func(t Target) bool { return t.Symbol == o.Symbol })
+			if len(p.Targets) == 0 {
+				p.Rebalance = "none"
+			}
 		}
 		return nil
 	})
+}
+
+// closedSince tells whether trading ended between placed and now on a day
+// after last, the newest day already processed.
+func closedSince(cal *market.Calendar, placed time.Time, last string, now time.Time) bool {
+	for d := placed.In(market.Exchange); market.ExchangeDate(d) <= market.ExchangeDate(now); d = d.AddDate(0, 0, 1) {
+		date := market.ExchangeDate(d)
+		if end, ok := sessionClose(cal, date); ok && date > last && end.After(placed) && !end.After(now) {
+			return true
+		}
+	}
+	return false
 }
 
 // closingDay is the New York date before which every trading day is over.
@@ -448,7 +483,11 @@ func (s *Service) update(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	closing := s.closing(ctx, from, now)
+	cal := s.calendar(ctx, from, now)
+	closing := func(date string) time.Time {
+		end, _ := sessionClose(cal, date)
+		return end
+	}
 	var errs []error
 	for _, seen := range all {
 		err := s.change(ctx, seen.ID, func(p *Portfolio) error {
@@ -487,29 +526,34 @@ func (s *Service) update(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// closing tells when trading ended on a day. Days the calendar does not have
-// count as half days (1 PM), so no order is carried out at a close it may
-// have missed.
-func (s *Service) closing(ctx context.Context, from, to time.Time) func(string) time.Time {
-	var cal *market.Calendar
-	if s.o.Calendar != nil {
-		c, err := s.o.Calendar(ctx, from, to)
-		if err != nil {
-			s.o.Logger.Warn("paper portfolios: trading calendar", "err", err)
-		} else {
-			cal = c
+// calendar returns the stored trading days, or nil.
+func (s *Service) calendar(ctx context.Context, from, to time.Time) *market.Calendar {
+	if s.o.Calendar == nil {
+		return nil
+	}
+	cal, err := s.o.Calendar(ctx, from, to)
+	if err != nil {
+		s.o.Logger.Warn("paper portfolios: trading calendar", "err", err)
+		return nil
+	}
+	return cal
+}
+
+// sessionClose is when trading ends on a date; false when the market is
+// closed that day. Weekdays the calendar does not cover count as half days
+// (1 PM), so no order is carried out at a close it may have missed.
+func sessionClose(cal *market.Calendar, date string) (time.Time, bool) {
+	d, err := time.ParseInLocation(time.DateOnly, date, market.Exchange)
+	if err != nil {
+		return time.Time{}, false
+	}
+	if cal != nil {
+		if x, ok := cal.SessionOn(date); ok {
+			return x.Close, true
+		}
+		if cal.Covers(date) {
+			return time.Time{}, false
 		}
 	}
-	return func(date string) time.Time {
-		if cal != nil {
-			if x, ok := cal.SessionOn(date); ok {
-				return x.Close
-			}
-		}
-		d, err := time.ParseInLocation(time.DateOnly, date, market.Exchange)
-		if err != nil {
-			return time.Time{}
-		}
-		return time.Date(d.Year(), d.Month(), d.Day(), 13, 0, 0, 0, market.Exchange)
-	}
+	return time.Date(d.Year(), d.Month(), d.Day(), 13, 0, 0, 0, market.Exchange), d.Weekday()%6 != 0
 }
