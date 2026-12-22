@@ -160,7 +160,7 @@ export function AppShell({ route, children }: { route: string; children: ReactNo
                     <AppLogo className="size-5" />
                   </div>
                   <div className="grid flex-1 text-left text-sm leading-tight">
-                    <span className="truncate font-semibold">MicroTrader AI</span>
+                    <span className="truncate font-semibold">Gopher Capital</span>
                     <span className="text-muted-foreground truncate text-xs">Autonomous simulation</span>
                   </div>
                 </a>

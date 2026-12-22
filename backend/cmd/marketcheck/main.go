@@ -61,7 +61,7 @@ func run(w io.Writer, envFile, symbolsFlag string, store bool) error {
 	defer cancel()
 	now := time.Now()
 
-	fmt.Fprintf(w, "MicroTrader AI market-data check (read-only)\n")
+	fmt.Fprintf(w, "Gopher Capital market-data check (read-only)\n")
 	fmt.Fprintf(w, "  data: %s  live feed: %s  history feed: %s  calendar/assets: %s\n\n", cfg.AlpacaDataURL, feed, cfg.AlpacaHistoryFeed, cfg.AlpacaTradingURL)
 
 	// 1. Calendar.

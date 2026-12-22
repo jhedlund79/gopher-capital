@@ -1,6 +1,6 @@
 # Unattended operation runbook
 
-How MicroTrader AI tells you something is wrong while you are away, and what to do.
+How Gopher Capital tells you something is wrong while you are away, and what to do.
 
 ## One-time setup
 

@@ -12,7 +12,7 @@ test('wizard opens on a fresh install, can be dismissed and reopened', async ({ 
   await mockApi(page)
   await page.route('**/api/v1/setup/status', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(freshSetup()) }))
   await page.goto('/')
-  const dialog = page.getByRole('dialog', { name: /Set up MicroTrader AI/ })
+  const dialog = page.getByRole('dialog', { name: /Set up Gopher Capital/ })
   await expect(dialog).toBeVisible()
   await expect(dialog.getByText('2 of 8 done')).toBeVisible()
   // The first failing step shows its fix right away.
@@ -34,13 +34,13 @@ test('wizard opens on a fresh install, can be dismissed and reopened', async ({ 
 
   await page.goto('/#/settings')
   await page.getByRole('button', { name: 'Open setup checklist' }).click()
-  await expect(page.getByRole('dialog', { name: /Set up MicroTrader AI/ })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: /Set up Gopher Capital/ })).toBeVisible()
   await page.keyboard.press('Escape')
 
   await page.keyboard.press('Control+k')
   await page.getByPlaceholder('Type a page, symbol or command…').fill('setup')
   await page.getByRole('option', { name: 'Open setup checklist' }).click()
-  await expect(page.getByRole('dialog', { name: /Set up MicroTrader AI/ })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: /Set up Gopher Capital/ })).toBeVisible()
 })
 
 test('no wizard when everything is set up', async ({ page }) => {

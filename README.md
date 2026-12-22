@@ -1,6 +1,8 @@
-# MicroTrader AI
+# Gopher Capital
 
 A local-first, autonomous **simulated** stock-trading research system. $1,000 virtual capital, 30-day forward simulation, local AI via Ollama, Go backend, React dashboard, SQLite. **No real-money trading.**
+
+The app was called MicroTrader AI until 2026-12-22. The repo, folder, database, services, logs and settings keep the `microtrader` name so running installs are not disturbed.
 
 - Product requirements: [PROJECT.md](PROJECT.md)
 - Phases and status: [ROADMAP.md](ROADMAP.md) · [PROGRESS.md](PROGRESS.md)

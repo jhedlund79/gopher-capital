@@ -100,7 +100,7 @@ func (n *Notifier) Send(ctx context.Context, kind, title, body string) Alert {
 	n.mu.Unlock()
 
 	if wanted && cfg.Desktop && n.desktop != nil {
-		if err := n.desktop(ctx, "MicroTrader: "+a.Title, a.Body); err != nil {
+		if err := n.desktop(ctx, "Gopher Capital: "+a.Title, a.Body); err != nil {
 			n.log.Debug("desktop alert failed", "err", err)
 		} else {
 			a.Channels = append(a.Channels, "desktop")
@@ -165,7 +165,7 @@ func (n *Notifier) ntfy(ctx context.Context, cfg settings.Alerts, a Alert) error
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Title", headerSafe("MicroTrader: "+a.Title))
+	req.Header.Set("Title", headerSafe("Gopher Capital: "+a.Title))
 	req.Header.Set("Tags", "chart_with_upwards_trend")
 	if a.Priority == "high" {
 		req.Header.Set("Priority", "high")

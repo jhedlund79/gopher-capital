@@ -1,6 +1,6 @@
 import type { SVGProps } from 'react'
 
-// The MicroTrader AI mark ("Chip chart", Jason's pick): a chip with a rising
+// The Gopher Capital mark ("Chip chart", Jason's pick): a chip with a rising
 // line, drawn in currentColor on a 24 x 24 grid. scripts/gen-icons.py draws the
 // favicon and app icons from the same coordinates.
 export function AppLogo(props: SVGProps<SVGSVGElement>) {

@@ -1,6 +1,6 @@
 {
-  "name": "MicroTrader AI",
-  "short_name": "MicroTrader",
+  "name": "Gopher Capital",
+  "short_name": "Gopher Capital",
   "description": "Local, simulated stock-trading research dashboard. No real money.",
   "id": "/",
   "start_url": "/#/",

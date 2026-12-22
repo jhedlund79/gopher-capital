@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
-  title: MicroTrader AI API
+  title: Gopher Capital API
   version: 0.8.0
   description: |
-    Local-only API for the MicroTrader AI simulation. Binds to 127.0.0.1 by default.
+    Local-only API for the Gopher Capital simulation. Binds to 127.0.0.1 by default.
     State-changing requests (POST, PUT, PATCH, DELETE) require `Authorization: Bearer <API_TOKEN>`;
     if API_TOKEN is not configured they are refused with 403.
 servers:
