@@ -8,8 +8,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
 )
 
 // The paper portfolio (D-062) follows the monthly ranking forward with

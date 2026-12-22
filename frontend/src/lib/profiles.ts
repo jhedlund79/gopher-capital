@@ -17,7 +17,7 @@ export function profileName(id: string, view?: ProfilesView): string {
   return view?.profiles.find((p) => p.id === id)?.name ?? human(id)
 }
 
-const REQUEST_EVENT = 'microtrader:risk-profile'
+const REQUEST_EVENT = 'gopher-capital:risk-profile'
 
 /** Asks the header risk switch to confirm a profile (used by the command palette). */
 export function requestRiskProfile(id: string) {

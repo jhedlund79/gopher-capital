@@ -11,9 +11,9 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/candidates"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/rules"
+	"github.com/jhedlund79/gopher-capital/backend/internal/ai"
+	"github.com/jhedlund79/gopher-capital/backend/internal/candidates"
+	"github.com/jhedlund79/gopher-capital/backend/internal/rules"
 )
 
 // PromptVersion identifies the lab prompt.

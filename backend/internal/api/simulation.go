@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/simulation"
+	"github.com/jhedlund79/gopher-capital/backend/internal/broker"
+	"github.com/jhedlund79/gopher-capital/backend/internal/simulation"
 )
 
 // SimulationOptions configures the simulation, account, portfolio, order,

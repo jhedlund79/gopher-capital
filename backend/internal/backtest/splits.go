@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 )
 
 // Bars are stored unadjusted, so a split shows up as a price jump that never

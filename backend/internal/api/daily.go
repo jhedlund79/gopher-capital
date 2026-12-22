@@ -5,8 +5,8 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/daily"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/daily"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
 )
 
 // registerDaily serves the daily strategies on free data (research with

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 )
 
 // Signal is a persisted strategy decision (ENTER_LONG or EXIT_LONG).

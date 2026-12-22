@@ -9,7 +9,7 @@ import (
 // LocalTokenHeader must be sent with GET /api/v1/auth/local-token. A custom
 // header makes any cross-origin browser request a CORS preflight, which this
 // API never approves, so other websites cannot read the token.
-const LocalTokenHeader = "X-MicroTrader-Dashboard"
+const LocalTokenHeader = "X-Gopher-Capital-Dashboard"
 
 // localToken hands the API token to the dashboard running on this machine so
 // the user never has to paste it. It answers only same-origin browser

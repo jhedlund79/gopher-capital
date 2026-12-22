@@ -36,7 +36,7 @@ With the default limits it holds at most two stocks, puts no more than $500 to w
 - A monthly report compares your results with the S&P 500 and can be sent to your phone.
 - The real-money checklist has a new profit check. It needs a finished run of at least 30 days that beat SPY and made money after costs, including market data.
 - Two optional protections are in Settings, both off by default: a stop that rises with the price, and a limit on holding stocks that move together.
-- The app has a new name and a gopher icon. It was called MicroTrader AI until 2026-12-22, and the repo, folder, database, services, logs and settings keep the `microtrader` name so existing installs keep working.
+- The app is now called Gopher Capital and has a gopher icon.
 
 ## Results so far
 
@@ -78,7 +78,7 @@ make setup          # creates .env from .env.example and installs frontend deps
 make dev            # backend + dashboard together; Ctrl-C stops both
 
 # or separately, in two terminals:
-make run-backend    # API on http://127.0.0.1:8080  (SQLite at ./data/microtrader.db)
+make run-backend    # API on http://127.0.0.1:8080  (SQLite at ./data/gopher-capital.db)
 make run-frontend   # dashboard on http://127.0.0.1:5173
 ```
 
@@ -111,7 +111,7 @@ make docker-down
 ```
 
 - Ports are published on `127.0.0.1` only.
-- The container database lives in the `microtrader-data` Docker volume, separate from `./data/` used by native runs.
+- The container database lives in the `gopher-capital-data` Docker volume, separate from `./data/` used by native runs.
 - Ollama is **not** containerized: run it natively on macOS for Apple GPU acceleration. Containers reach it at `host.docker.internal:11434`.
 
 ### Start at login (macOS launchd)
@@ -122,11 +122,11 @@ make agents-status    # agent state, and whether the backend and Ollama answer
 make uninstall-agents # stops and removes the agents (logs are kept)
 ```
 
-- `com.microtrader.server` runs `backend/bin/server` in single-process production mode: the API **and** the built
+- `com.gophercapital.server` runs `backend/bin/server` in single-process production mode: the API **and** the built
   dashboard on http://127.0.0.1:8080 (`FRONTEND_DIR=frontend/dist`). It reads `.env` itself; the agent files hold no secrets.
-- `com.microtrader.ollama` runs the Homebrew `ollama serve` on `127.0.0.1:11434`. It is skipped when Ollama is not installed
+- `com.gophercapital.ollama` runs the Homebrew `ollama serve` on `127.0.0.1:11434`. It is skipped when Ollama is not installed
   or another Ollama (brew services, Ollama.app) already answers; `OLLAMA_AGENT=1 make install-agents` forces it, `OLLAMA_AGENT=0` skips it.
-- Both use `RunAtLoad` + `KeepAlive` (restarted if they exit), logs in `~/Library/Logs/MicroTrader`.
+- Both use `RunAtLoad` + `KeepAlive` (restarted if they exit), logs in `~/Library/Logs/GopherCapital`.
 - Re-run `make install-agents` after pulling changes (it rebuilds and reloads). Stop the agents before `make dev`, which needs the same port.
 - The dashboard can be installed as an app from the browser (Chrome: install icon in the address bar; Safari: File → Add to Dock).
   Its service worker caches only the app shell, never API data; with the server down it shows "Server unreachable".
@@ -153,7 +153,7 @@ Settings come from environment variables, optionally loaded from `.env` (real en
 | Variable | Default | Notes |
 |---|---|---|
 | `APP_HOST` / `APP_PORT` | `127.0.0.1` / `8080` | Keep localhost |
-| `DATABASE_PATH` | `./data/microtrader.db` | |
+| `DATABASE_PATH` | `./data/gopher-capital.db` | |
 | `API_TOKEN` | empty | Required for any POST/PUT/PATCH/DELETE. Empty ⇒ those are refused |
 | `LOG_LEVEL` | `info` | debug, info, warn, error |
 | `TRADING_MODE` | `simulation` | `simulation`, `paper` or `live`. `paper` sends orders to Alpaca's paper account only with `PAPER_BROKER_ENABLED=true` |

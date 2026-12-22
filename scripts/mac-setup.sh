@@ -58,8 +58,8 @@ report() {
   fi
 
   echo "Gopher Capital"
-  if launchctl print "gui/$(id -u)/com.microtrader.server" >/dev/null 2>&1; then
-    ok "launchd agent com.microtrader.server is loaded (runs under caffeinate)"
+  if launchctl print "gui/$(id -u)/com.gophercapital.server" >/dev/null 2>&1; then
+    ok "launchd agent com.gophercapital.server is loaded (runs under caffeinate)"
   else
     bad "launchd agent not installed: make install-agents"
   fi

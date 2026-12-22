@@ -71,11 +71,11 @@ export function useServerReachable(): { state: Reachability; everUp: boolean; of
 function StartHelp() {
   return (
     <div className="space-y-2 text-sm">
-      <p>Start it from the microtrader-ai folder in Terminal:</p>
+      <p>Start it from the gopher-capital folder in Terminal:</p>
       <pre className="bg-muted/60 rounded-md border px-3 py-2 font-mono text-xs">make dev</pre>
       <p className="text-muted-foreground text-xs">
         If it should start at login, check the launchd agents with <code className="font-mono">make agents-status</code> (logs in{' '}
-        <code className="font-mono">~/Library/Logs/MicroTrader</code>).
+        <code className="font-mono">~/Library/Logs/GopherCapital</code>).
       </p>
     </div>
   )

@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/daily"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/reports"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
+	"github.com/jhedlund79/gopher-capital/backend/internal/daily"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/reports"
+	"github.com/jhedlund79/gopher-capital/backend/internal/storage"
 )
 
 // The monthly report (D-068) goes out through the normal alerts on the first

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
+	"github.com/jhedlund79/gopher-capital/backend/internal/storage"
 )
 
 func TestOffsiteBackupAndDrill(t *testing.T) {

@@ -67,3 +67,16 @@ test('theme toggle switches light and dark and is remembered', async ({ page }) 
   await page.getByRole('menuitemradio', { name: 'Match system theme' }).click()
   await expect(html).toHaveClass(/dark/)
 })
+
+test('settings this browser saved under the old app name carry over', async ({ page }) => {
+  await page.goto('/')
+  await page.evaluate(() => {
+    localStorage.clear()
+    localStorage.setItem('microtrader.theme', 'dark')
+    localStorage.setItem('microtrader.setupDismissed', '1')
+  })
+  await page.reload()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  expect(await page.evaluate(() => ({ ...localStorage }))).toMatchObject({ 'gopher-capital.theme': 'dark', 'gopher-capital.setupDismissed': '1' })
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('microtrader')))).toEqual([])
+})

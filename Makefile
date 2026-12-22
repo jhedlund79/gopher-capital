@@ -110,7 +110,7 @@ docker-down:   ## Stop containers
 install-agents: build ## macOS: start backend + dashboard (and ollama serve) at login via launchd; http://127.0.0.1:8080
 	./scripts/agents.sh install
 
-uninstall-agents: ## macOS: stop and remove the launchd agents (logs in ~/Library/Logs/MicroTrader are kept)
+uninstall-agents: ## macOS: stop and remove the launchd agents (logs in ~/Library/Logs/GopherCapital are kept)
 	./scripts/agents.sh uninstall
 
 mac-setup:     ## macOS: check readiness to run unattended (sleep, power restart, auto-login, updates, heartbeat); APPLY=1 fixes the power settings with sudo

@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/invest"
+	"github.com/jhedlund79/gopher-capital/backend/internal/invest"
 )
 
 // InvestStore keeps the paper portfolios.

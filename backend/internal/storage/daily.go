@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/daily"
+	"github.com/jhedlund79/gopher-capital/backend/internal/daily"
 )
 
 // DailyStore keeps the daily-strategy state (one key/value row per item).

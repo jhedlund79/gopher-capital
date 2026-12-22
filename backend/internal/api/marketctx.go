@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/news"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/regime"
+	"github.com/jhedlund79/gopher-capital/backend/internal/news"
+	"github.com/jhedlund79/gopher-capital/backend/internal/regime"
 )
 
 // MarketContext is the market regime filter and news cache.

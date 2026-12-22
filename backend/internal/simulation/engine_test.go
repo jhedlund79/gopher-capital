@@ -7,13 +7,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/simulation"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
+	"github.com/jhedlund79/gopher-capital/backend/internal/broker"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/risk"
+	"github.com/jhedlund79/gopher-capital/backend/internal/simulation"
+	"github.com/jhedlund79/gopher-capital/backend/internal/storage"
+	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
 )
 
 // Monday 2026-12-21: 09:30-16:00 ET = 14:30-21:00 UTC.

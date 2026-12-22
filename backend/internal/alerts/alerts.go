@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/settings"
+	"github.com/jhedlund79/gopher-capital/backend/internal/settings"
 )
 
 // Alert is one notification.

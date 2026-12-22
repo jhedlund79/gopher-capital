@@ -3,9 +3,9 @@ package reports
 import (
 	"sort"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/performance"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/performance"
+	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
 )
 
 // StrategyResult is one strategy's signals and closed-trade results over a

@@ -11,14 +11,14 @@ services:
     environment:
       APP_HOST: 0.0.0.0
       APP_PORT: "8080"
-      DATABASE_PATH: /data/microtrader.db
+      DATABASE_PATH: /data/gopher-capital.db
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL_DOCKER:-http://host.docker.internal:11434}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       # Named volume so the non-root container user owns the files on every OS.
       # Native runs (make run-backend) use ./data instead; the two are separate databases.
-      - microtrader-data:/data
+      - gopher-capital-data:/data
     ports:
       - "127.0.0.1:8080:8080"
     restart: unless-stopped
@@ -34,4 +34,4 @@ services:
     restart: unless-stopped
 
 volumes:
-  microtrader-data:
+  gopher-capital-data:

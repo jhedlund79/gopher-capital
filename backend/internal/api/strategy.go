@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/scanner"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
+	"github.com/jhedlund79/gopher-capital/backend/internal/scanner"
+	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
 )
 
 // Strategies manages the built-in strategies, their parameters and which

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
 )
 
 // Limits are the configured guardrails (PROJECT.md §6, experimental).

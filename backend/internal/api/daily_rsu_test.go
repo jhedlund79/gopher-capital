@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/daily"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/rsu"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
+	"github.com/jhedlund79/gopher-capital/backend/internal/daily"
+	"github.com/jhedlund79/gopher-capital/backend/internal/rsu"
+	"github.com/jhedlund79/gopher-capital/backend/internal/storage"
 )
 
 func TestDailyAndRSUEndpoints(t *testing.T) {

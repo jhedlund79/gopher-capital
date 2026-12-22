@@ -1,4 +1,4 @@
-module github.com/jhedlund79/microtrader-ai/backend
+module github.com/jhedlund79/gopher-capital/backend
 
 go 1.27.0
 

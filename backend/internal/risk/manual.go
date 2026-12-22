@@ -3,7 +3,7 @@ package risk
 import (
 	"fmt"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
 )
 
 // ManualRequest is a purchase the owner asked for by hand (D-072).

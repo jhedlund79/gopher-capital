@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
 )
 
 var now = time.Date(2026, 12, 21, 15, 0, 0, 0, time.UTC)

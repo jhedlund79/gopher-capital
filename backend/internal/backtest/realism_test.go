@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/regime"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/simulation"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/regime"
+	"github.com/jhedlund79/gopher-capital/backend/internal/simulation"
 )
 
 // bouncyBars is a random walk traded at bid or ask: many small trades per

@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/heartbeat"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/logging"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
+	"github.com/jhedlund79/gopher-capital/backend/internal/heartbeat"
+	"github.com/jhedlund79/gopher-capital/backend/internal/logging"
+	"github.com/jhedlund79/gopher-capital/backend/internal/storage"
 )
 
 // keyBackupDrill stores the last restore drill (JSON storage.DrillResult).

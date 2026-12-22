@@ -175,7 +175,7 @@ func (p *Pinger) send(ctx context.Context, target, body string) error {
 			return err
 		}
 		req.Header.Set("Content-Type", "text/plain; charset=utf-8")
-		req.Header.Set("User-Agent", "microtrader-heartbeat")
+		req.Header.Set("User-Agent", "gopher-capital-heartbeat")
 		resp, err := p.cfg.Client.Do(req)
 		if err == nil {
 			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
@@ -333,7 +333,7 @@ func (r *RemoteKill) listen(ctx context.Context, since int64) (int64, error) {
 	if err != nil {
 		return since, err
 	}
-	req.Header.Set("User-Agent", "microtrader-killswitch")
+	req.Header.Set("User-Agent", "gopher-capital-killswitch")
 	resp, err := r.cfg.Client.Do(req)
 	if err != nil {
 		return since, redact(err)

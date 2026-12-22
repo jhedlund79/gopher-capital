@@ -8,7 +8,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/alpacapaper"
+	"github.com/jhedlund79/gopher-capital/backend/internal/broker/alpacapaper"
 )
 
 func TestLiveConstructorRefusesOtherHosts(t *testing.T) {

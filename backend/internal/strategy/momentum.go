@@ -7,7 +7,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/indicators"
+	"github.com/jhedlund79/gopher-capital/backend/internal/indicators"
 )
 
 // MomentumParams configures the intraday momentum strategy. Defaults follow

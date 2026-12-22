@@ -26,7 +26,8 @@
 **Long-term picks (D-058, built 2026-12-21):** research-only top-10 for larger buys + AXP holding rank, page `#/longterm`, code `internal/longterm`, migration 000018. Needs a first real run on Jason's Mac (Refresh ranking, Run backtest); check that `adjustment=all` daily bars come back for all ~110 symbols and that the AI news read finishes in reasonable time with `qwen3.8:27b`.
 **Fractional shares (D-028):** qty is `money.Shares` (micro-shares). Always use money.ValueUp/ValueDown/SharesFor/Prorate for price × qty; never `Cents(qty) * price`.
 **AI Elements (D-030, done):** Local AI page shows each analysis as a Trace (prompt → reply → validation → reasoning → gate). Reuse `components/ai/AnalysisTrace.tsx` for any AI reasoning UI.
-**App name (D-032, 2026-12-22, branch `claude/project-thread-f3b9vr`):** displayed name is Gopher Capital; internal `microtrader` names stay on purpose. PR into main open; after Jason merges it installs with the next `make upgrade`.
+**Old name removed everywhere (2026-12-22, branch `claude/project-thread-wfewfh`, D-073):** repo renamed on GitHub by Jason; Go module, database, backups, launchd agents, logs, Docker volume, browser keys and docs now use `gopher-capital`. PR open; merge only on Jason's yes. Install with `make upgrade`, which also moves the existing installation (docs/runbook.md, Upgrading the code). If the repo folder is moved too, stop the agents first and run `make upgrade` from the new folder. Update anything outside the repo that uses the old names, such as the `microtrader-daily-bug-check` task.
+**App name (D-032, 2026-12-22, branch `claude/project-thread-f3b9vr`):** displayed name is Gopher Capital; the internal names followed in D-073.
 **App icon (D-032, gopher since 2026-12-22):** components/AppLogo.tsx + scripts/gen-icons.py, source docs/images/app-icon-source.png. Branch was fast-forwarded to the feature thread's head (42f1cf0) first.
 **Feeds (D-031, done):** backtests/history use ALPACA_HISTORY_FEED=sip (ends 16 min before now; IEX fallback with a note if refused). Live feed is ALPACA_DATA_FEED (iex|sip, restart to apply). Jason should run `make env-sync` then `make market-check` to confirm SIP history works on his keys.
 **Backtesting (done):** dashboard #/backtest or `make backtest FROM= TO= SYMBOLS= FETCH=1`. Results in table backtest_runs. AI not replayed (D-027). A 20-session, 2-symbol run takes ~4.5 s here (scanner re-evaluates history every bar; optimise if long runs feel slow).
@@ -40,6 +41,6 @@
 - Locally Go is 1.24: run with `GOTOOLCHAIN=go1.27.5`.
 - shadcn: `cd frontend && pnpm dlx shadcn@latest add <component>`; keep colours grayscale (destructive uses `text-destructive-foreground`).
 - AI gate fails safe: no/invalid AI output blocks entries, never exits.
-- Run the server from the repo root (`make run-backend`). Docker uses the `microtrader-data` volume.
+- Run the server from the repo root (`make run-backend`). Docker uses the `gopher-capital-data` volume.
 
 Resume: read CLAUDE.md and this file, run `git status` / `git log`, then do the next exact task.

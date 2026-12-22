@@ -2,9 +2,20 @@
 <html lang="en">
   <head>
     <script>
+      // Carry over what this browser saved under the app's old name.
+      try {
+        ;[localStorage, sessionStorage].forEach(function (s) {
+          Object.keys(s).forEach(function (k) {
+            if (k.indexOf('microtrader.') !== 0) return
+            var to = 'gopher-capital.' + k.slice('microtrader.'.length)
+            if (s.getItem(to) === null) s.setItem(to, s.getItem(k))
+            s.removeItem(k)
+          })
+        })
+      } catch (e) {}
       // Apply the saved light/dark theme before first paint (see src/lib/theme.ts).
       try {
-        var t = localStorage.getItem('microtrader.theme')
+        var t = localStorage.getItem('gopher-capital.theme')
         if (t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark')
       } catch (e) {}
     </script>

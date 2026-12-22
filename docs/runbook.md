@@ -45,10 +45,26 @@ The app cannot help while it is down. Use Alpaca directly:
 3. If the new version misbehaves: `make rollback` puts back `bin/server.prev`. If the upgrade changed the schema, the old binary refuses the newer database; restore the pre-migration copy with `make restore-db FILE=data/backups/premigrate-...db` (asks to confirm; keeps the current database aside).
 4. If the server crash-loops after an upgrade, launchd retries every 30 seconds and the heartbeat goes silent, so the outside check alerts you.
 
+### Moving from the old name (once)
+
+The app was called MicroTrader AI until 2026-12-22. The first `make upgrade` with the new code also moves the installation:
+the database, backups, offsite folder, logs, the names in `.env` and the launchd agents. Nothing is deleted except the two
+old agent files, and the previous `.env` is kept in `data/`.
+
+1. If the repo folder is renamed as well: `launchctl bootout gui/$(id -u)/com.microtrader.server`, the same for
+   `com.microtrader.ollama`, rename the folder, and continue in the new one.
+2. `make upgrade`. If it stops part-way, fix what it names and run it again.
+3. Check `make agents-status`, then run `make backup-drill`. macOS may show a "background item added" notice, and may ask
+   again whether the server can use iCloud Drive.
+4. Live keys already in the Keychain stay under their old entry and keep working.
+5. Docker only: the volume is now called `gopher-capital-data`. Copy the old one before starting the containers:
+   `docker volume ls` shows both full names, then
+   `docker run --rm -v OLD:/from -v NEW:/to alpine sh -c 'cp -a /from/. /to/ && [ ! -f /to/microtrader.db ] || for s in "" -wal -shm; do [ ! -f /to/microtrader.db$s ] || mv /to/microtrader.db$s /to/gopher-capital.db$s; done'`.
+
 ## Backups off this Mac
 
 - Every nightly backup (after the close, in `BACKUP_DIR`) is also copied to `BACKUP_OFFSITE_DIR` when set, for example
-  `~/Library/Mobile Documents/com~apple~CloudDocs/MicroTrader` (iCloud Drive) or an external drive. The newest
+  `~/Library/Mobile Documents/com~apple~CloudDocs/GopherCapital` (iCloud Drive) or an external drive. The newest
   `BACKUP_OFFSITE_KEEP` (30) copies are kept. The database holds no API keys (those stay in `.env`).
 - Each copy gets a restore drill: SQLite integrity check, schema version, and order/fill counts, opened read-only.
   A failed copy or drill sends an alert, and Settings → Unattended operation shows the `backups` check.
@@ -57,7 +73,7 @@ The app cannot help while it is down. Use Alpaca directly:
 
 ## Logs and health
 
-- Logs are in `~/Library/Logs/MicroTrader`. The launchd agent sets `LOG_ROTATE_DIR` there; once an hour the server gzips any
+- Logs are in `~/Library/Logs/GopherCapital`. The launchd agent sets `LOG_ROTATE_DIR` there; once an hour the server gzips any
   `*.log` over `LOG_MAX_MB` (50) to `name.1.gz` (keeping `LOG_KEEP`, 5) and truncates it in place. Re-run `make install-agents`
   once so the agent picks up the setting.
 - Settings → Unattended operation also shows API errors and latency (last 512 requests) and whether Ollama answers. A 5xx rate

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 )
 
 // 2026-03-02 is a Monday; 14:30 UTC = 09:30 ET.

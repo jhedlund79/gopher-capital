@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
+	"github.com/jhedlund79/gopher-capital/backend/internal/config"
 )
 
 func newTestApp(t *testing.T, extra map[string]string) *App {
