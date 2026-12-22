@@ -163,6 +163,10 @@ type Deps struct {
 	// LocalOrders lists the account's orders created since t (fill
 	// reconciliation with the broker). Optional.
 	LocalOrders func(ctx context.Context, accountID string, since time.Time) ([]broker.Order, error)
+	// EndedOrders lists the orders of ended sessions created since t. The
+	// broker account outlives a session, so its history still shows them.
+	// Optional.
+	EndedOrders func(ctx context.Context, since time.Time) ([]broker.Order, error)
 	// Fills lists the account's fills (for unsettled sale proceeds).
 	Fills func(ctx context.Context, accountID string) ([]broker.Fill, error)
 	// Alert sends a notification (kind as in internal/alerts).

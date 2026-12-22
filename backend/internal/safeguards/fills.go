@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jhedlund79/gopher-capital/backend/internal/broker"
 	"github.com/jhedlund79/gopher-capital/backend/internal/broker/alpacapaper"
 	"github.com/jhedlund79/gopher-capital/backend/internal/money"
 )
@@ -15,6 +16,15 @@ const KeyCashBaseline = "safeguards.cash_baseline"
 
 // fillWindow is how far back fills are compared with the broker.
 const fillWindow = 3 * 24 * time.Hour
+
+// The broker is asked for orders from before the window, because a protective
+// stop waits there for hours (one trading day at most) before it fills. Local
+// orders are read from a little earlier still, so every broker order in the
+// list can be matched to the order that placed it.
+const (
+	remoteLead = 24 * time.Hour
+	localLead  = remoteLead + time.Hour
+)
 
 // settleGrace skips orders that changed this recently (a fill may be
 // booked on one side and not yet the other).
@@ -45,20 +55,49 @@ func parseCents(s *string) (money.Cents, bool) {
 	return a.Cents(), true
 }
 
+// fillMismatch describes how the broker's record of an order differs from the
+// local one in quantity or average price ("" = they agree).
+func fillMismatch(o broker.Order, ro alpacapaper.Order) (string, error) {
+	rq, err := parseQty(ro.FilledQty)
+	if err != nil {
+		return "", err
+	}
+	if rq != o.FilledQty {
+		return fmt.Sprintf("%s %s order %s: broker filled %s, local book %s", o.Symbol, o.Side, o.ID, rq, o.FilledQty), nil
+	}
+	if avg, ok := parseCents(ro.FilledAvgPrice); ok {
+		if d := avg - o.AvgFillPrice; d > 1 || d < -1 {
+			return fmt.Sprintf("%s %s order %s: broker average price %s, local %s", o.Symbol, o.Side, o.ID, avg, o.AvgFillPrice), nil
+		}
+	}
+	return "", nil
+}
+
 // compareFills checks every local order with fills in the window against
 // the broker's record of the same order (quantity and average price), and
-// looks for broker fills this app never booked.
+// looks for broker fills this app never booked. Fills of an earlier, ended
+// session are known when that session booked the same quantity and price.
 func (m *Manager) compareFills(ctx context.Context, acct string, now time.Time) ([]string, error) {
 	hist, ok := m.d.Remote.(OrderHistory)
 	if !ok || m.d.LocalOrders == nil {
 		return nil, nil
 	}
 	since := now.Add(-fillWindow)
-	local, err := m.d.LocalOrders(ctx, acct, since)
+	local, err := m.d.LocalOrders(ctx, acct, since.Add(-localLead))
 	if err != nil {
 		return nil, fmt.Errorf("local orders: %w", err)
 	}
-	remote, err := hist.OrdersSince(ctx, since.Add(-time.Hour))
+	ended := map[string]broker.Order{}
+	if m.d.EndedOrders != nil {
+		os, err := m.d.EndedOrders(ctx, since.Add(-localLead))
+		if err != nil {
+			return nil, fmt.Errorf("orders of ended sessions: %w", err)
+		}
+		for _, o := range os {
+			ended[alpacapaper.RemoteClientID(o.AccountID, o.ClientOrderID)] = o
+		}
+	}
+	remote, err := hist.OrdersSince(ctx, since.Add(-remoteLead))
 	if err != nil {
 		return nil, fmt.Errorf("broker orders: %w", err)
 	}
@@ -71,7 +110,7 @@ func (m *Manager) compareFills(ctx context.Context, acct string, now time.Time) 
 	for _, o := range local {
 		cid := alpacapaper.RemoteClientID(acct, o.ClientOrderID)
 		ours[cid] = true
-		if o.FilledQty == 0 || !o.Status.Final() || now.Sub(o.UpdatedAt) < settleGrace {
+		if o.CreatedAt.Before(since) || o.FilledQty == 0 || !o.Status.Final() || now.Sub(o.UpdatedAt) < settleGrace {
 			continue
 		}
 		ro, found := byID[cid]
@@ -79,18 +118,12 @@ func (m *Manager) compareFills(ctx context.Context, acct string, now time.Time) 
 			problems = append(problems, fmt.Sprintf("%s %s order %s: filled locally but unknown at the broker", o.Symbol, o.Side, o.ID))
 			continue
 		}
-		rq, err := parseQty(ro.FilledQty)
+		p, err := fillMismatch(o, ro)
 		if err != nil {
 			return nil, err
 		}
-		if rq != o.FilledQty {
-			problems = append(problems, fmt.Sprintf("%s %s order %s: broker filled %s, local book %s", o.Symbol, o.Side, o.ID, rq, o.FilledQty))
-			continue
-		}
-		if avg, ok := parseCents(ro.FilledAvgPrice); ok {
-			if d := avg - o.AvgFillPrice; d > 1 || d < -1 {
-				problems = append(problems, fmt.Sprintf("%s %s order %s: broker average price %s, local %s", o.Symbol, o.Side, o.ID, avg, o.AvgFillPrice))
-			}
+		if p != "" {
+			problems = append(problems, p)
 		}
 	}
 	for _, ro := range remote {
@@ -103,6 +136,16 @@ func (m *Manager) compareFills(ctx context.Context, acct string, now time.Time) 
 		}
 		if upd, err := time.Parse(time.RFC3339Nano, ro.UpdatedAt); err == nil && now.Sub(upd) < settleGrace {
 			continue // a protective stop that just executed is booked on the next tick
+		}
+		if o, ok := ended[ro.ClientOrderID]; ok {
+			p, err := fillMismatch(o, ro)
+			if err != nil {
+				return nil, err
+			}
+			if p != "" {
+				problems = append(problems, "ended session: "+p)
+			}
+			continue
 		}
 		if strings.HasPrefix(ro.ClientOrderID, alpacapaper.StopClientPrefix) {
 			problems = append(problems, fmt.Sprintf("broker protective stop for %s filled %s shares but no exit is booked", ro.Symbol, q))

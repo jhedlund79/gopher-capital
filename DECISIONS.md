@@ -385,3 +385,10 @@ Applies to every backtest, including those of the autopilot and the strategy lab
 - **Colour has one job each:** green and red for gains, losses and good or bad state; amber for "needs attention"; blue for the main line, the selected item and progress. Benchmarks are gray and dashed. Everything else stays neutral. Tokens are in `index.css`; charts read them through `lib/chartTheme.ts`. Chart colours were checked for colour blindness in light and dark.
 - **Unchanged:** the real-money lock, arming, limits and every safety check. Only where they are shown, and text that names those places, changed.
 - Pull requests that change the UI show before and after screenshots (Jason). These are in `docs/screenshots/ui-review/`.
+
+## D-075 Reconciliation knows the trades of runs that have ended — 2026-12-22
+- The Alpaca account outlives a run. When Jason stopped the 30-day run and started a new one the same day, the broker's order list still showed the stopped run's fills. The check only knew the current run's orders, called them trades "this app did not place" and halted new entries.
+- A fill at the broker is now also accepted when an ended run (completed or stopped) recorded that same order, by its order id, with the same quantity and average price. Everything else still halts: a trade made outside the app, a stop that no run booked, a different quantity or price, and any position or open order the current run does not have.
+- An ended run's order that the broker does not list is not a problem: the Alpaca paper account may have been reset since.
+- The two order lists now start at the right times. The broker's list started an hour before the local one, so a known order looked unknown when it was three days old. It now starts a day earlier, because a protective stop can wait all day before it fills, and the local list starts an hour before that.
+- A halt still has to be cleared by hand, and clearing re-checks first.

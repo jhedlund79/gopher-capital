@@ -78,7 +78,8 @@ func (a *App) buildSafeguards(ctx context.Context) error {
 			})
 			return os, err
 		},
-		Alert: func(ctx context.Context, kind, title, body string) { a.alerts.Send(ctx, kind, title, body) },
+		EndedOrders: sims.EndedOrders,
+		Alert:       func(ctx context.Context, kind, title, body string) { a.alerts.Send(ctx, kind, title, body) },
 		AlertsToPhone: func() bool {
 			return a.settings.Get().Alerts.NtfyTopic != ""
 		},
