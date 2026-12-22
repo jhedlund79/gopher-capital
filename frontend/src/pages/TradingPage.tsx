@@ -1,3 +1,4 @@
+import { LiveBuyCard } from '@/components/LiveBuyCard'
 import { PollView } from '@/components/LoadState'
 import { FillsTable, OrdersTable, PositionsTable, TradesTable } from '@/components/sim'
 import { Card, CardContent } from '@/components/ui/card'
@@ -15,7 +16,9 @@ export function TradingPage() {
   const count = (n: number | undefined) =>
     n === undefined ? null : <span className="text-muted-foreground ml-1.5 text-xs tabular-nums">{n}</span>
   return (
-    <Tabs defaultValue="positions" className="gap-4">
+    <div className="space-y-6">
+    <LiveBuyCard holdings={sim.kind === 'ready' ? (sim.data.valuation?.positions ?? []).filter((p) => p.manual) : []} marketOpen={sim.kind === 'ready' && sim.data.market_open} />
+      <Tabs defaultValue="positions" className="gap-4">
       <TabsList>
         <TabsTrigger value="positions">Positions{count(sim.kind === 'ready' ? (sim.data.valuation?.positions.length ?? 0) : undefined)}</TabsTrigger>
         <TabsTrigger value="orders">Orders{count(orders.kind === 'ready' ? orders.data.orders.length : undefined)}</TabsTrigger>
@@ -33,5 +36,6 @@ export function TradingPage() {
         </CardContent>
       </Card>
     </Tabs>
+    </div>
   )
 }

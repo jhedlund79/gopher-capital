@@ -101,6 +101,7 @@ const countEntriesSince = `-- name: CountEntriesSince :one
 SELECT COUNT(*) FROM orders
 WHERE account_id = CAST(?1 AS TEXT) AND intent = 'entry' AND created_at >= CAST(?2 AS TEXT)
   AND (filled_qty > 0 OR status IN ('accepted', 'partially_filled'))
+  AND signal_uid NOT LIKE 'manual|%'
 `
 
 type CountEntriesSinceParams struct {

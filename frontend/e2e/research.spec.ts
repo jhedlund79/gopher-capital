@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test'
 
+import { simView } from '../src/test/fixtures'
 import { mockApi } from './mockApi'
+import { liveDryRunView } from './safeguardsMocks'
 
 test.beforeEach(async ({ page }) => mockApi(page))
 
@@ -55,6 +57,45 @@ test('buy recommendations show their reasons and fill in a paper portfolio', asy
   await page.getByRole('button', { name: 'Paper trade all 8' }).click()
   await expect(page.getByLabel('Ticker 1', { exact: true })).toHaveValue('NVDA')
   await expect(page.getByTestId('mix-total')).toHaveText('100% invested')
+})
+
+test('buy now on paper, and on the live account once it is armed', async ({ page }) => {
+  const shot = async (name: string) => {
+    if (!process.env.SCREENS) return
+    await page.waitForTimeout(400) // the dialog fades in
+    await page.screenshot({ path: `${process.env.SCREENS}/${name}.png` })
+  }
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/#/portfolios')
+  await page.getByTestId('portfolio-detail').getByRole('button', { name: 'Buy', exact: true }).click()
+  await expect(page.getByRole('dialog')).toContainText('right away at the current price')
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Buy now' })).toBeVisible()
+  await page.getByLabel('Ticker').fill('ARKK')
+  await page.getByLabel('Amount ($)').fill('250')
+  await shot('buy-now-paper')
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByTestId('waiting-orders').getByRole('button', { name: 'Buy now' })).toBeVisible()
+  await page.getByTestId('portfolio-detail').scrollIntoViewIfNeeded()
+  await shot('buy-now-waiting')
+
+  await page.goto('/#/trading')
+  await expect(page.getByTestId('live-buy')).toContainText('LOCKED')
+  await shot('buy-now-live-locked')
+  await page.route('**/api/v1/live', (r) => r.fulfill({ json: { ...liveDryRunView, dry_run: false, blockers: [], dry_run_orders: [], state: { armed: true, cap_cents: 10_000, armed_at: '2026-12-21T15:00:00Z' } } }))
+  await page.route('**/api/v1/simulation', (r) => r.fulfill({ json: { ...simView, market_open: true, valuation: { ...simView.valuation, positions: [
+    { symbol: 'KO', qty: 0.7, cost_basis_cents: 5_000, opened_at: '2026-12-21T15:00:00Z', mark: 71.2, mark_source: 'quote', market_value_cents: 5_085, unrealized_pnl_cents: 85, manual: true },
+  ] } } }))
+  await page.reload()
+  await expect(page.getByTestId('live-holdings')).toContainText('KO')
+  await shot('buy-now-live-armed')
+  await page.getByTestId('live-buy').getByRole('button', { name: 'Buy now' }).click()
+  await page.getByLabel('Ticker').fill('ARKK')
+  await page.getByLabel('Amount ($)').fill('40')
+  await expect(page.getByRole('button', { name: 'Buy $40.00 of ARKK' })).toBeEnabled()
+  await shot('buy-now-live-dialog')
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
 
 test('company stock page fits a phone', async ({ page }) => {

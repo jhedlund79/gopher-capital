@@ -21,7 +21,7 @@ func (a *App) buildInvest(ctx context.Context) {
 			return out
 		}}
 	if a.cfg.AlpacaConfigured() {
-		o.Data, o.Sync = a.market, a.market.Calendar
+		o.Data, o.Sync, o.Quotes = a.market, a.market.Calendar, a.market.RefreshQuotes
 	}
 	s, err := invest.New(ctx, o)
 	if err != nil {
