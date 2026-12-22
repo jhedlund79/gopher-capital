@@ -475,13 +475,28 @@ func TestPlaceholdersAreNotNames(t *testing.T) {
 	}
 }
 
+func TestOwnSaleOfAnotherGrantIsNotForTaxes(t *testing.T) {
+	vests := []Vest{{ID: 1, Date: "2026-01-15", Shares: sh(10), Withheld: sh(4), WithheldKnown: true, Grant: "A"}, {ID: 2, Date: "2026-01-15", Shares: sh(10), WithheldKnown: true, Grant: "B"}}
+	const file = "Date Acquired,Date Sold,Quantity,Total Proceeds,Grant Number\n01/15/2026,01/18/2026,4,1200,B\n"
+	if pl := planOf(t, file, vests, nil); pl.Adds != 1 || pl.Changes[0].Sale.VestID != 2 {
+		t.Fatalf("%+v", pl)
+	}
+	p, err := parse([]byte(file), "AXP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.asOf("2026-01-17"); len(p.rows) != 0 || len(p.skipped) != 1 {
+		t.Fatalf("a sale in the future: %+v", p)
+	}
+}
+
 func TestSmallImportTraps(t *testing.T) {
 	if v := planOf(t, "Vest Date,Quantity,Price,Shares Withheld,Net Shares\n01/15/2026,100,300,0,60\n", nil, nil).Changes[0].Vest; v.Withheld != sh(40) || !v.WithheldKnown {
 		t.Errorf("taxes in another column: %+v", v)
 	}
 	if q, err := parse([]byte("Vest Date,Quantity,Market Price\n01/31/2027,100,312\n"), "AXP"); err != nil {
 		t.Error(err)
-	} else if q.unreleased("2026-12-21"); q.rows[0].vest.Price != 0 {
+	} else if q.asOf("2026-12-21"); q.rows[0].vest.Price != 0 {
 		t.Error("today's price became the price at a vest to come")
 	}
 	old := Vest{ID: 1, Date: "2026-01-15", Grant: "G1", Shares: sh(100), Key: "v|2026-01-15|100|G1"}
@@ -503,7 +518,7 @@ func TestSmallImportTraps(t *testing.T) {
 	if err != nil || p.rows[0].grant != "Award® – A" {
 		t.Fatalf("Windows text: %+v %v", p, err)
 	}
-	if p.unreleased("2026-12-21"); p.rows[0].vest.WithheldKnown {
+	if p.asOf("2026-12-21"); p.rows[0].vest.WithheldKnown {
 		t.Error("0 withheld before the vest is not known yet")
 	}
 }

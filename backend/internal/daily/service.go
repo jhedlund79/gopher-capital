@@ -304,6 +304,9 @@ func (s *Service) updatePaper(ctx context.Context) error {
 	s.mu.Lock()
 	cur := s.paper
 	s.mu.Unlock()
+	if cur == nil || !cur.Active { // stopped since it was due
+		return nil
+	}
 	rule, ok := RuleByID(cur.Rule)
 	if !ok {
 		return fmt.Errorf("unknown rule %q", cur.Rule)

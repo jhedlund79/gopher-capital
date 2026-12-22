@@ -54,6 +54,8 @@ type MonthHoldings struct {
 	Return    float64     `json:"return"`
 	Benchmark float64     `json:"benchmark"`
 	Against   string      `json:"against"` // the benchmark's ticker
+	// Partial: the days after To were not valued yet.
+	Partial bool `json:"partial,omitempty"`
 }
 
 // ValuePoint is a paper portfolio's value after one trading day.
@@ -210,7 +212,11 @@ func (m *Monthly) Compose() bool {
 	}
 	for _, h := range []*MonthHoldings{m.Longterm, m.Daily} {
 		if h != nil {
-			lines = append(lines, fmt.Sprintf("%s: %s, now %s. %s %s.", h.Name, signedPct(h.Return), h.Value, h.Against, signedPct(h.Benchmark)))
+			l := fmt.Sprintf("%s: %s, now %s. %s %s.", h.Name, signedPct(h.Return), h.Value, h.Against, signedPct(h.Benchmark))
+			if h.Partial {
+				l += " Only through " + h.To + "."
+			}
+			lines = append(lines, l)
 		}
 	}
 	note := "Virtual money. "

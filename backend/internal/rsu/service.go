@@ -249,7 +249,7 @@ func (s *Service) Import(ctx context.Context, data []byte, apply bool) (Plan, er
 	if p.deleted, err = s.store.DeletedSales(ctx); err != nil {
 		return Plan{}, err
 	}
-	p.unreleased(market.ExchangeDate(s.now()))
+	p.asOf(market.ExchangeDate(s.now()))
 	out := plan(p, vests, sales)
 	if !apply {
 		return out, nil

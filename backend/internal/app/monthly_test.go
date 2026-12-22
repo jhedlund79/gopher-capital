@@ -124,8 +124,15 @@ func TestMonthlyReportWaitsForRunningPortfolio(t *testing.T) {
 	}
 	db.Close()
 	a := newTestApp(t, map[string]string{"DATABASE_PATH": path})
-	if _, ok, err := a.MonthlyReport(ctx, "2026-11", "2026-11-30"); ok || err != nil {
-		t.Fatalf("stale portfolio counted as up to date (%v)", err)
+	if m, ok, err := a.MonthlyReport(ctx, "2026-11", "2026-11-30"); ok || err != nil || !strings.Contains(m.Text, "Only through 2026-11-27") {
+		t.Fatalf("stale portfolio counted as up to date (%v): %s", err, m.Text)
+	}
+	a.monthlySince = first.AddDate(0, 0, 9) // the Mac was off until the 10th
+	if done, err := a.monthlyStep(ctx, a.monthlySince.Add(time.Hour)); done || err != nil {
+		t.Fatalf("sent before the portfolio could catch up: %v", err)
+	}
+	if done, err := a.monthlyStep(ctx, a.monthlySince.Add(25*time.Hour)); !done || err != nil {
+		t.Fatalf("never sent: %v", err)
 	}
 	if _, ok, err := a.MonthlyReport(ctx, "2026-11", "2026-11-27"); !ok || err != nil {
 		t.Fatalf("up to date: %v %v", ok, err)

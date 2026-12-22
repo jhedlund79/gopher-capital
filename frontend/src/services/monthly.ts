@@ -8,6 +8,7 @@ export interface MonthHoldings {
   return: number
   benchmark: number
   against?: string
+  partial?: boolean
 }
 
 export interface MonthlyReport {

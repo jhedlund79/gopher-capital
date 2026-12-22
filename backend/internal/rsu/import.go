@@ -230,9 +230,19 @@ func (r parsedRow) sameNumbers(x parsedRow) bool {
 	return sameLot(r.vest, x.vest) && r.acquired == x.acquired && r.sale.Date == x.sale.Date && r.sale.Shares == x.sale.Shares && r.sale.Proceeds == x.sale.Proceeds
 }
 
-// unreleased marks 0 shares withheld as not known yet for vests that have
+// asOf leaves out sales dated after today, marks 0 shares withheld as not known yet for vests that have
 // not happened, and drops their price: a schedule can show today's.
-func (p *parsed) unreleased(today string) {
+func (p *parsed) asOf(today string) {
+	if p.sales {
+		p.rows = slices.DeleteFunc(p.rows, func(r parsedRow) bool {
+			if r.sale.Date <= today {
+				return false
+			}
+			p.skipped = append(p.skipped, Skipped{Sheet: r.sheet, Line: r.line, Reason: "the sale date is in the future"})
+			return true
+		})
+		return
+	}
 	for i := range p.rows {
 		if v := &p.rows[i].vest; v.Date >= today && v.Withheld == 0 {
 			v.WithheldKnown = false
@@ -697,9 +707,14 @@ func soldForTaxes(rows []parsedRow, at []int, vests []Vest) map[int]bool {
 			}
 			return true
 		}
+		// other is true when the line names the grant of another vest that day.
+		other := func(r parsedRow, of ...Vest) bool {
+			same := func(v Vest) bool { return v.Date == date && v.Grant == r.grant }
+			return r.grant != "" && !slices.ContainsFunc(of, same) && slices.ContainsFunc(vests, same)
+		}
 		single := func(v Vest) bool {
 			for _, i := range lines {
-				if !out[i] && about(rows[i].sale.Shares, v.Withheld) {
+				if !out[i] && !other(rows[i], v) && about(rows[i].sale.Shares, v.Withheld) {
 					out[i] = true
 					return true
 				}
@@ -714,7 +729,7 @@ func soldForTaxes(rows []parsedRow, at []int, vests []Vest) map[int]bool {
 		for _, v := range open {
 			all += v.Withheld
 		}
-		take(all, func(parsedRow) bool { return true })
+		take(all, func(r parsedRow) bool { return !other(r, open...) })
 	}
 	return out
 }

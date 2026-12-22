@@ -58,6 +58,11 @@ func (a *App) MonthlyReport(ctx context.Context, month, lastDay string) (m repor
 		m.Daily = reports.HoldingsMonth(name, "SPY", pts, p.Capital, month)
 		upToDate = upToDate && (!p.Active || lastDay != "" && p.LastDate >= lastDay)
 	}
+	for _, h := range []*reports.MonthHoldings{m.Longterm, m.Daily} {
+		if h != nil {
+			h.Partial = !upToDate && h.To < lastDay
+		}
+	}
 	if !m.Compose() {
 		return m, upToDate, ErrNothingToReport
 	}
@@ -138,7 +143,7 @@ func (a *App) monthlyStep(ctx context.Context, now time.Time) (bool, error) {
 	if err != nil && !nothing {
 		return false, err
 	}
-	if !upToDate && day <= monthlyWait {
+	if !upToDate && (day <= monthlyWait || now.Sub(a.monthlySince) < 24*time.Hour) { // the portfolios catch up in the evening
 		return false, nil
 	}
 	if nothing {
@@ -169,6 +174,7 @@ func (a *App) monthlyLoop(ctx context.Context) {
 	t := time.NewTicker(15 * time.Minute)
 	defer t.Stop()
 	done := ""
+	a.monthlySince = time.Now()
 	for {
 		now := time.Now()
 		if month, _ := monthlyDue(now); month != "" && month != done {
