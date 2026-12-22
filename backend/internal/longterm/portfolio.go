@@ -374,9 +374,10 @@ func (s *Service) StopPortfolio(ctx context.Context) error {
 	return nil
 }
 
-// quiet keeps the daily update, and above all its news reads on the local
-// AI, away from the trading session.
-func quiet(now time.Time) bool {
+// Quiet reports whether now is well outside trading hours. It keeps the daily
+// update, and above all its news reads on the local AI, away from the
+// trading session.
+func Quiet(now time.Time) bool {
 	t := now.In(market.Exchange)
 	if wd := t.Weekday(); wd == time.Saturday || wd == time.Sunday {
 		return true
@@ -392,7 +393,7 @@ func (s *Service) Tick() {
 	now := s.now()
 	today := market.ExchangeDate(now)
 	s.mu.Lock()
-	due := s.data != nil && s.portfolio != nil && s.portfolio.Active && s.checked != today && quiet(now) && !s.status.Running
+	due := s.data != nil && s.portfolio != nil && s.portfolio.Active && s.checked != today && Quiet(now) && !s.status.Running
 	s.mu.Unlock()
 	if !due {
 		return
@@ -481,7 +482,12 @@ func (s *Service) lastTradingDay(ctx context.Context) string {
 		s.log.Warn("trading calendar", "err", err)
 		return ""
 	}
-	today, last := market.ExchangeDate(s.now()), ""
+	return LastSessionBefore(cal, market.ExchangeDate(s.now()))
+}
+
+// LastSessionBefore is the newest trading day before the New York date today.
+func LastSessionBefore(cal *market.Calendar, today string) string {
+	last := ""
 	for _, x := range cal.Sessions() {
 		if d := market.ExchangeDate(x.Open); d < today {
 			last = d

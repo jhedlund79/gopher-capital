@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/daily"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/longterm"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/rsu"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -83,6 +85,10 @@ type Options struct {
 	Live *LiveOptions
 	// Longterm serves the long-term picks (research only, optional).
 	Longterm *longterm.Service
+	// Daily serves the daily strategies on free data (research only, optional).
+	Daily *daily.Service
+	// RSU serves the company stock tracker (optional).
+	RSU *rsu.Service
 }
 
 // symbols returns the live universe, or static when no provider is set.
@@ -124,6 +130,8 @@ func NewHandler(o Options) http.Handler {
 	s.registerLab(mux)
 	s.registerLive(mux)
 	s.registerLongterm(mux)
+	s.registerDaily(mux)
+	s.registerRSU(mux)
 	if o.Ops != nil {
 		mux.HandleFunc("GET /api/v1/ops", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, o.Ops(r.Context()))

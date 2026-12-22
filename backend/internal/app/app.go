@@ -21,6 +21,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/alpacapaper"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/daily"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/events"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/lab"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/live"
@@ -28,6 +29,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market/alpaca"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/reports"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/rsu"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/safeguards"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/scanner"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/screener"
@@ -77,11 +79,16 @@ type App struct {
 	autopilot  *autopilot.Autopilot // automatic strategy tuning with guardrails (autopilot.go)
 	aiProvider ai.Provider          // local Ollama runtime (nil if unavailable)
 	longterm   *longterm.Service    // long-term picks (research only, D-058)
-	lab        *lab.Lab             // AI strategy lab (lab.go)
-	ops        *opsState            // heartbeat, phone kill switch, self-check (ops.go)
-	metrics    *api.Metrics         // API request/error/latency counts (ops.go)
-	corp       corpActions          // splits and halt watch (corpactions.go)
-	btSplits   splitCache           // splits for backtests (backtest.go)
+	// monthlyRetry is the month whose report still has to reach the phone.
+	// Used by monthlyLoop only.
+	monthlyRetry string
+	daily        *daily.Service // daily strategies on free data (research only, D-067)
+	rsu          *rsu.Service   // company stock tracker (D-069)
+	lab          *lab.Lab       // AI strategy lab (lab.go)
+	ops          *opsState      // heartbeat, phone kill switch, self-check (ops.go)
+	metrics      *api.Metrics   // API request/error/latency counts (ops.go)
+	corp         corpActions    // splits and halt watch (corpactions.go)
+	btSplits     splitCache     // splits for backtests (backtest.go)
 	// tradeStream wakes order processing on Alpaca trade_updates (paper only).
 	tradeStream *alpacapaper.TradeStream
 	orderKick   chan struct{}
@@ -138,6 +145,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.metrics = api.NewMetrics(time.Now())
 	a.buildBacktest()
 	a.buildLongterm(ctx)
+	a.buildDaily(ctx)
+	a.buildRSU()
 	if err := a.buildLab(ctx); err != nil {
 		db.Close()
 		return nil, err
@@ -197,6 +206,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		}},
 		Insights: &api.InsightsOptions{
 			Store: db.Insights(), Reports: a.reports, Settings: a.settings, GenerateFinal: a.GenerateFinal,
+			Monthly: a.MonthlyReports, SendMonth: a.SendMonthNow,
 			Alerts: a.alerts.Since, TestAlert: func(ctx context.Context) {
 				a.alerts.Send(ctx, "health", "Test alert", "Alerts are working. You will be notified about trades, halts and problems.")
 			},
@@ -211,6 +221,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Autopilot:     &api.AutopilotOptions{Service: a.autopilot, Base: a.btCtx},
 		Lab:           &api.LabOptions{Lab: a.lab},
 		Longterm:      a.longterm,
+		Daily:         a.daily,
+		RSU:           a.rsu,
 		Ops:           a.OpsStatus,
 		Calibration:   a.CalibrationStatus,
 		Stops:         a.StopsStatus,
@@ -447,6 +459,9 @@ func (a *App) Run(ctx context.Context) error {
 	go a.safeguardLoop(ctx)
 	go a.liveLoop(ctx)
 	go a.longtermLoop(ctx)
+	go a.dailyLoop(ctx)
+	go a.rsuLoop(ctx)
+	go a.monthlyLoop(ctx)
 	go a.autopilot.Loop(ctx)
 	go a.opsLoop(ctx)
 	if a.tradeStream != nil {

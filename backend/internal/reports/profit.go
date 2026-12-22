@@ -127,7 +127,7 @@ func (s *Service) ProfitCheck(ctx context.Context) (ProfitCheck, error) {
 	}
 	in := profitInput{interim: interim, days: elapsedDays(sess.StartedAt, end), length: end.Sub(sess.StartedAt),
 		capital: st.StartingCapital, net: st.NetPnL, trades: trades, monthlyData: s.dataCost}
-	if in.bench, err = s.benchmarkPnL(ctx, sess.Feed, sess.StartedAt, end, st.StartingCapital); err != nil {
+	if in.bench, err = s.benchmarkPnL(ctx, sess.Feed, sess.StartedAt, end, false, st.StartingCapital); err != nil {
 		return ProfitCheck{}, err
 	}
 	sigs, err := s.d.SignalsSince(ctx, sess.StartedAt)
@@ -153,21 +153,23 @@ func elapsedDays(from, to time.Time) int { return int(to.Sub(from).Hours() / 24)
 // uses stored bars only (no download) and is nil when they do not cover the
 // run's start and end. The feed the run traded on comes first: bars are kept
 // per feed, and the app may have switched since (real money needs SIP).
-func (s *Service) benchmarkPnL(ctx context.Context, runFeed string, from, to time.Time, capital money.Cents) (*money.Cents, error) {
+func (s *Service) benchmarkPnL(ctx context.Context, runFeed string, from, to time.Time, carried bool, capital money.Cents) (*money.Cents, error) {
 	var tried []market.Feed
 	for _, f := range []market.Feed{market.Feed(runFeed), market.FeedSIP, market.FeedIEX} {
 		if f == "" || slices.Contains(tried, f) {
 			continue
 		}
 		tried = append(tried, f)
-		if pnl, err := s.benchmarkOn(ctx, f, from, to, capital); pnl != nil || err != nil {
+		if pnl, err := s.benchmarkOn(ctx, f, from, to, carried, capital); pnl != nil || err != nil {
 			return pnl, err
 		}
 	}
 	return nil, nil
 }
 
-func (s *Service) benchmarkOn(ctx context.Context, feed market.Feed, from, to time.Time, capital money.Cents) (*money.Cents, error) {
+// benchmarkOn starts from the first price after from or, when carried, from the
+// last close before it, as a run does that began earlier.
+func (s *Service) benchmarkOn(ctx context.Context, feed market.Feed, from, to time.Time, carried bool, capital money.Cents) (*money.Cents, error) {
 	const reach = 5 * 24 * time.Hour // a long weekend at either end
 	first, err := s.d.StoredBarsFeed(ctx, feed, ProfitBenchmark, s.timeframe, from, minTime(from.Add(reach), to))
 	if err != nil {
@@ -180,7 +182,17 @@ func (s *Service) benchmarkOn(ctx context.Context, feed market.Feed, from, to ti
 	if len(first) == 0 || len(last) == 0 || first[0].Open <= 0 {
 		return nil, nil
 	}
-	pnl := money.Cents(math.Round(float64(capital) * (last[len(last)-1].Close/first[0].Open - 1)))
+	base := first[0].Open
+	if carried {
+		before, err := s.d.StoredBarsFeed(ctx, feed, ProfitBenchmark, s.timeframe, from.Add(-reach), from)
+		if err != nil {
+			return nil, err
+		}
+		if len(before) > 0 && before[len(before)-1].Close > 0 {
+			base = before[len(before)-1].Close
+		}
+	}
+	pnl := money.Cents(math.Round(float64(capital) * (last[len(last)-1].Close/base - 1)))
 	return &pnl, nil
 }
 
@@ -210,12 +222,18 @@ type profitInput struct {
 	variants    int
 }
 
+// DataShare is the part of the monthly market-data cost that a run with this
+// capital carries.
+func DataShare(monthly, capital money.Cents) money.Cents {
+	if capital > 0 && capital < ProfitFullCostCapital {
+		return money.Cents(math.Ceil(float64(monthly) * float64(capital) / float64(ProfitFullCostCapital)))
+	}
+	return monthly
+}
+
 func evaluateProfit(in profitInput) ProfitCheck {
 	months := in.length.Hours() / 24 / daysPerMonth
-	monthly := in.monthlyData
-	if in.capital > 0 && in.capital < ProfitFullCostCapital {
-		monthly = money.Cents(math.Ceil(float64(monthly) * float64(in.capital) / float64(ProfitFullCostCapital)))
-	}
+	monthly := DataShare(in.monthlyData, in.capital)
 	cost := money.Cents(math.Ceil(float64(monthly) * months))
 	c := ProfitCheck{Interim: in.interim, Days: in.days, Trades: len(in.trades), StartingCapital: in.capital,
 		NetPnL: in.net, DataCost: cost, NetAfterCosts: in.net - cost, Benchmark: ProfitBenchmark, BenchmarkPnL: in.bench}

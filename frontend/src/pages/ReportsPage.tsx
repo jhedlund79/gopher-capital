@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 
 import { DailyPnlChart } from '@/components/charts'
 import { EquityCurve } from '@/components/EquityCurve'
+import { MonthlyReports } from '@/components/MonthlyReports'
 import { SessionPicker } from '@/components/SessionPicker'
 import { Empty, Kpi, Pnl } from '@/components/sim'
 import { StrategyResultsTable } from '@/components/StrategyResults'
@@ -229,7 +230,12 @@ export function ReportsPage() {
   }
 
   if (final.kind === 'error' && final.message.includes('404'))
-    return <Alert><AlertTitle>No simulation yet</AlertTitle><AlertDescription>Reports appear once a simulation has started.</AlertDescription></Alert>
+    return (
+      <div className="space-y-6">
+        <Alert><AlertTitle>No simulation yet</AlertTitle><AlertDescription>Reports appear once a simulation has started.</AlertDescription></Alert>
+        <MonthlyReports />
+      </div>
+    )
 
   return (
     <Tabs value={tab} onValueChange={setTab} className="gap-4">
@@ -237,9 +243,10 @@ export function ReportsPage() {
         <TabsList>
           <TabsTrigger value="final">30-day report</TabsTrigger>
           <TabsTrigger value="daily">Daily summaries</TabsTrigger>
+          <TabsTrigger value="monthly">Monthly</TabsTrigger>
         </TabsList>
         <div className="flex flex-wrap items-center gap-2">
-          <SessionPicker value={session} onChange={setSession} />
+          {tab !== 'monthly' && <SessionPicker value={session} onChange={setSession} />}
           {tab === 'final' && (
             <>
               <Button variant="outline" size="sm" onClick={generate} disabled={busy || !tokenOf(tokenState) || !sessId}>
@@ -250,9 +257,11 @@ export function ReportsPage() {
               </Button>
             </>
           )}
-          <Button variant="outline" size="sm" asChild>
-            <a href={exportUrl('daily.csv', session || sessId)}><Download /> Daily CSV</a>
-          </Button>
+          {tab !== 'monthly' && (
+            <Button variant="outline" size="sm" asChild>
+              <a href={exportUrl('daily.csv', session || sessId)}><Download /> Daily CSV</a>
+            </Button>
+          )}
         </div>
       </div>
       {msg && <p className="text-muted-foreground text-sm print:hidden">{msg}</p>}
@@ -271,6 +280,9 @@ export function ReportsPage() {
               {daily.data.days.map((d) => <DayCard key={d.date} d={d} />)}
             </div>
           ))}
+      </TabsContent>
+      <TabsContent value="monthly">
+        <MonthlyReports />
       </TabsContent>
     </Tabs>
   )

@@ -173,7 +173,7 @@ const settings = {
     alerts: { desktop: true, ntfy_server: 'https://ntfy.sh', ntfy_topic: '', events: [] }, screener: screenerCfg, protection },
   defaults: { symbols: ['SPY'], risk, ai: { mode: 'gate', model: 'qwen3.8:27b', min_confidence: 0.6 }, alerts: { desktop: true, ntfy_server: 'https://ntfy.sh', ntfy_topic: '', events: [] }, screener: { ...screenerCfg, exclude: [] }, protection },
   overridden: { symbols: true, risk: false, ai: false, alerts: false, screener: true, protection: false }, bounds: { MaxExposure: 100000, MaxSymbols: 50, MaxUniverse: 60 },
-  alert_events: ['trade', 'risk_halt', 'emergency', 'data_stale', 'ai_down', 'session', 'daily_summary', 'health'], live_trading_enabled: false, trading_mode: 'simulation',
+  alert_events: ['trade', 'risk_halt', 'emergency', 'data_stale', 'ai_down', 'session', 'daily_summary', 'monthly_report', 'health'], live_trading_enabled: false, trading_mode: 'simulation',
 }
 
 const strategies = { strategies: [{ id: 'momentum', name: 'Intraday momentum', description: 'Long-only intraday momentum with EMA trend, RSI band, relative volume and VWAP filters.', version: 1, active: true, enabled: true,

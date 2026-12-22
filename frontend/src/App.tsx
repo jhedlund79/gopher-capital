@@ -8,12 +8,14 @@ import { AIPage } from '@/pages/AIPage'
 import { AutopilotPage } from '@/pages/AutopilotPage'
 import { BacktestPage } from '@/pages/BacktestPage'
 import { ControlsPage } from '@/pages/ControlsPage'
+import { DailyPage } from '@/pages/DailyPage'
 import { JournalPage } from '@/pages/JournalPage'
 import { LabPage } from '@/pages/LabPage'
 import { LongTermPage } from '@/pages/LongTermPage'
 import { OverviewPage } from '@/pages/OverviewPage'
 import { PerformancePage } from '@/pages/PerformancePage'
 import { ReportsPage } from '@/pages/ReportsPage'
+import { RsuPage } from '@/pages/RsuPage'
 import { ScannerPage } from '@/pages/ScannerPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { TradingPage } from '@/pages/TradingPage'
@@ -24,6 +26,8 @@ const pages: Record<string, () => React.JSX.Element> = {
   '/scanner': ScannerPage,
   '/backtest': BacktestPage,
   '/longterm': LongTermPage,
+  '/daily': DailyPage,
+  '/rsu': RsuPage,
   '/autopilot': AutopilotPage,
   '/lab': LabPage,
   '/ai': AIPage,

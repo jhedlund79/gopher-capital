@@ -10,6 +10,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/backtest"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/reports"
@@ -21,9 +22,8 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
 )
 
-// buildSettings loads dashboard overrides on top of .env and applies them.
-func (a *App) buildSettings(ctx context.Context) error {
-	c := a.cfg
+// LoadSettings returns the dashboard's settings saved in db on top of .env.
+func LoadSettings(ctx context.Context, c config.Config, db *storage.DB) (*settings.Manager, []string, error) {
 	defaults := settings.Values{
 		Symbols: c.MarketSymbols,
 		Risk:    settings.RiskFrom(c.RiskLimits()),
@@ -33,9 +33,14 @@ func (a *App) buildSettings(ctx context.Context) error {
 	defaults.Protection = settings.ProtectionFrom(risk.DefaultLimits())
 	defaults.Screener = screener.Defaults()
 	defaults.Screener.Enabled, defaults.Screener.MaxPicks = c.ScreenerEnabled, c.ScreenerMaxPicks
-	m, warnings, err := settings.NewManager(ctx, a.db.Insights(), defaults, settings.Bounds{
+	return settings.NewManager(ctx, db.Insights(), defaults, settings.Bounds{
 		MaxExposure: money.FromDollars(int64(c.SimulationStartingCapital)), MaxSymbols: 50, MaxUniverse: 60,
 	})
+}
+
+// buildSettings loads the settings and applies them.
+func (a *App) buildSettings(ctx context.Context) error {
+	m, warnings, err := LoadSettings(ctx, a.cfg, a.db)
 	if err != nil {
 		return err
 	}

@@ -43,12 +43,14 @@ export function grays() {
 
 const etTick = {
   time: new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }),
+  year: new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric' }),
   day: new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric' }),
 }
 
 /** Axis labels in exchange time (New York), not UTC. */
 function tickMark(t: Time, type: TickMarkType): string {
   const d = new Date((t as number) * 1000)
+  if (type === TickMarkType.Year) return etTick.year.format(d)
   return type === TickMarkType.Time || type === TickMarkType.TimeWithSeconds ? etTick.time.format(d) : etTick.day.format(d)
 }
 

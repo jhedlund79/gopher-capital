@@ -3,6 +3,12 @@
 _Last updated: 2026-12-21_
 
 ## Current phase
+**Daily strategies, monthly report, company stock tracker (2026-12-21, branch `claude/project-thread-65s02f`, from main; Jason: "Yes all three please"):** built, with dashboard pages. D-067 to D-069. No PR yet (ask Jason first); not installed on his Mac.
+- 1 `internal/daily`, page `#/daily`, `make daily-backtest`. Run on real prices on Jason's Mac 2026-12-21: no daily rule beat SPY, and the current intraday strategy lost 24.9% over 2026 (numbers in D-067). A temporary copy of the database was used; nothing on the Mac was changed.
+- 2 `internal/reports/monthly.go`, `internal/app/monthly.go`, Reports → Monthly. Reaches the phone only once an ntfy topic is set.
+- 3 `internal/rsu`, page `#/rsu`, CSV/XLSX import with preview. Not yet tried with a real Morgan Stanley file.
+- Migrations 000020 to 000025. Code review round 1 found 12 problems (import matching, evening decisions, monthly retry), all fixed. Round 2 found 9 (import edge cases, split warning, forms kept through a failed refresh), rounds 3 to 24 found 11, 8, 9, 6, 4, 2, 1, 3, 4, 3, 1, 2, 1, 4, 2, 7, 1, 5, 1, 2, 2 and 3 smaller ones; all fixed. Checks 2026-12-22: go vet and go test ./... pass; tsc, lint, vite build, Vitest 86/86, Playwright 83 passed (screenshots included), 1 skipped by design.
+- Written with the hosted model: Jason's Ollama is not reachable from a cloud thread.
 **Five profit and safety features (2026-12-21, branch `claude/project-thread-f5ubw5`, from main; Jason: "start on the other features ... until done"):** 1 profit check, 2 paper portfolio of long-term picks, 3 smarter exits, 4 more realistic backtests, 5 similar-stock limit. No PR yet; not installed on Jason's Mac.
 - 1 done: profit check (D-061): `internal/reports/profit.go`, readiness item `profit_check`, `GET /performance/profit-check`, `MARKET_DATA_MONTHLY_COST`, Performance page card. go test, tsc, lint, Vitest pass; screenshot checked.
 - 2 done: long-term paper portfolio (D-062): `internal/longterm/portfolio.go`, migration 000019, start/stop API, card on the Long-term picks page. Tests as above. Jason starts it with the button.

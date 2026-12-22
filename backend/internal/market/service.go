@@ -409,6 +409,21 @@ func (s *Service) StoredCalendar(ctx context.Context, from, to time.Time) (*Cale
 // before now) and falls back to IEX if SIP is refused. Only complete bars
 // are returned.
 func (s *Service) AdjustedDaily(ctx context.Context, symbols []string, from, to time.Time) (map[string][]Bar, Feed, string, error) {
+	return s.daily(ctx, symbols, from, to, "all", IsComplete)
+}
+
+// RawDaily is AdjustedDaily with the prices as they were traded.
+func (s *Service) RawDaily(ctx context.Context, symbols []string, from, to time.Time) (map[string][]Bar, Feed, string, error) {
+	return s.daily(ctx, symbols, from, to, "raw", IsComplete)
+}
+
+// AdjustedDailyClosed is AdjustedDaily with today's bar included from the
+// evening on (DayClosed) instead of after midnight.
+func (s *Service) AdjustedDailyClosed(ctx context.Context, symbols []string, from, to time.Time) (map[string][]Bar, Feed, string, error) {
+	return s.daily(ctx, symbols, from, to, "all", DayClosed)
+}
+
+func (s *Service) daily(ctx context.Context, symbols []string, from, to time.Time, adjustment string, final func(Bar, time.Time) bool) (map[string][]Bar, Feed, string, error) {
 	now := s.cfg.Now()
 	if to.After(now) {
 		to = now
@@ -423,13 +438,13 @@ func (s *Service) AdjustedDaily(ctx context.Context, symbols []string, from, to 
 		out := make(map[string][]Bar, len(symbols))
 		for i := 0; i < len(symbols); i += 50 {
 			batch := symbols[i:min(i+50, len(symbols))]
-			got, err := s.p.Bars(ctx, BarsRequest{Symbols: batch, Timeframe: "1Day", Start: from, End: end, Feed: feed, Adjustment: "all"})
+			got, err := s.p.Bars(ctx, BarsRequest{Symbols: batch, Timeframe: "1Day", Start: from, End: end, Feed: feed, Adjustment: adjustment})
 			if err != nil {
 				return nil, err
 			}
 			for sym, bars := range got {
 				for _, b := range bars {
-					if IsComplete(b, now) && len(ValidateBar(b)) == 0 {
+					if final(b, now) && len(ValidateBar(b)) == 0 {
 						out[sym] = append(out[sym], b)
 					}
 				}

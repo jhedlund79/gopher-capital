@@ -27,6 +27,29 @@ components:
         ranking: { type: object, nullable: true }
         backtest: { type: object, nullable: true }
         portfolio: { type: object, nullable: true, description: Paper portfolio that follows the monthly ranking forward with virtual money (D-062) }
+    DailyView:
+      type: object
+      description: See frontend/src/types/daily.ts for the full shape.
+      required: [available, rules, benchmark, status, backtest, paper]
+      properties:
+        available: { type: boolean }
+        rules: { type: array, items: { type: object } }
+        benchmark: { type: string }
+        status: { type: object, properties: { running: { type: boolean }, kind: { type: string }, last_error: { type: string } } }
+        backtest: { type: object, nullable: true }
+        paper: { type: object, nullable: true }
+        symbols: { type: array, items: { type: string }, description: Symbols of the current strategy }
+    RsuView:
+      type: object
+      description: See frontend/src/types/rsu.ts for the full shape.
+      required: [settings, quote, today, lots, totals]
+      properties:
+        settings: { type: object, properties: { symbol: { type: string }, other_savings_cents: { type: integer, nullable: true } } }
+        quote: { type: object, properties: { price: { type: number }, date: { type: string } } }
+        quote_error: { type: string }
+        today: { type: string, format: date }
+        lots: { type: array, items: { type: object } }
+        totals: { type: object }
     LiveState:
       type: object
       properties:
@@ -2249,6 +2272,140 @@ paths:
         "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/LongtermView" } } } }
         "400": { description: Bad years, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "409": { description: A job is already running, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /daily:
+    get:
+      summary: Daily strategies on free data (D-067) - rules, job status, latest backtest vs SPY and the current strategy, and the paper run
+      operationId: getDaily
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DailyView" } } } }
+  /daily/backtest:
+    post:
+      summary: Backtest every daily rule over all daily history in the background. Never places orders
+      operationId: backtestDaily
+      security: [{ bearerToken: [] }]
+      responses:
+        "202": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DailyView" } } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: A job is already running, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: Alpaca not configured, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /daily/paper/start:
+    post:
+      summary: Follow one daily rule forward with virtual money (own ledger, no orders)
+      operationId: startDailyPaper
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { rule: { type: string, enum: [rotation, trend, dip] }, capital_cents: { type: integer, minimum: 10000, maximum: 100000000, default: 100000 }, replace: { type: boolean, default: false } } } } } }
+      responses:
+        "202": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DailyView" } } } }
+        "401": { description: Missing or invalid token }
+        "400": { description: Unknown rule or bad capital, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: A run already exists or a job is running, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: Alpaca not configured, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /daily/paper/stop:
+    post:
+      summary: Stop the daily paper run; its history is kept
+      operationId: stopDailyPaper
+      security: [{ bearerToken: [] }]
+      responses:
+        "202": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DailyView" } } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: None is running, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /rsu:
+    get:
+      summary: Company stock tracker (D-069) - vests, sales, cost basis, holding periods and share of savings
+      operationId: getRsu
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RsuView" } } } }
+        "401": { description: Asked from another device or host name without the token }
+  /rsu/settings:
+    put:
+      summary: Set the stock and the other savings (null = not entered)
+      operationId: setRsuSettings
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { symbol: { type: string }, other_savings_cents: { type: integer, nullable: true } } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RsuView" } } } }
+        "401": { description: Missing or invalid token }
+        "400": { description: Invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /rsu/vests:
+    post:
+      summary: Add a vest
+      operationId: addRsuVest
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [date, shares], properties: { date: { type: string, format: date }, grant: { type: string }, shares: { type: number }, withheld: { type: number, nullable: true, description: null when not known yet }, price: { type: number, description: Market price per share on the vest date in dollars; 0 when not known } } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RsuView" } } } }
+        "401": { description: Missing or invalid token }
+        "400": { description: Invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /rsu/vests/{id}:
+    put:
+      summary: Change a vest
+      operationId: setRsuVest
+      security: [{ bearerToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [date, shares], properties: { date: { type: string, format: date }, grant: { type: string }, shares: { type: number }, withheld: { type: number }, price: { type: number, description: Market price per share on the vest date in dollars; 0 when not known } } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RsuView" } } } }
+        "401": { description: Missing or invalid token }
+        "400": { description: Invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: Not found, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    delete:
+      summary: Delete a vest and its sales
+      operationId: deleteRsuVest
+      security: [{ bearerToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RsuView" } } } }
+        "401": { description: Missing or invalid token }
+        "404": { description: Not found, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /rsu/sales:
+    post:
+      summary: Record a sale already made. Sells nothing
+      operationId: addRsuSale
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [vest_id, date, shares, proceeds_cents], properties: { vest_id: { type: integer }, date: { type: string, format: date }, shares: { type: number }, proceeds_cents: { type: integer } } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RsuView" } } } }
+        "401": { description: Missing or invalid token }
+        "400": { description: Invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: Not found, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /rsu/sales/{id}:
+    delete:
+      summary: Delete a recorded sale
+      operationId: deleteRsuSale
+      security: [{ bearerToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RsuView" } } } }
+        "401": { description: Missing or invalid token }
+        "404": { description: Not found, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /rsu/import:
+    post:
+      summary: Preview or import a downloaded vest history or gain/loss file (CSV or XLSX, up to 5 MB). The file is not kept
+      operationId: importRsu
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [content], properties: { content: { type: string, format: byte }, apply: { type: boolean, default: false } } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, description: See RsuPlan in frontend/src/types/rsu.ts } } } }
+        "401": { description: Missing or invalid token }
+        "400": { description: Not a file the app can read; the message lists the columns found, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /reports/monthly:
+    get:
+      summary: Monthly reports, newest first (D-068)
+      operationId: getMonthlyReports
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { reports: { type: array, items: { type: object } } } } } } }
+  /reports/monthly/send:
+    post:
+      summary: Send the current month so far through the alert channels
+      operationId: sendMonthlyReport
+      security: [{ bearerToken: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { report: { type: object }, channels: { type: array, nullable: true, items: { type: string } }, failed: { type: array, nullable: true, items: { type: string } } } } } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: Nothing to report yet, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /calibration:
     get:
       summary: Real Alpaca paper fills measured against the quote at submit, compared with SIM_SLIPPAGE_BPS (D-048)

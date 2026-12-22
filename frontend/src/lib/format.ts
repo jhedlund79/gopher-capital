@@ -58,3 +58,14 @@ const dayFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'sho
 
 /** A session date (YYYY-MM-DD) as "Fri, Dec 18". */
 export const sessionDay = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? dayFmt.format(new Date(`${d}T12:00:00Z`)) : d)
+
+/** A fraction as a signed percent: 0.123 → "+12.3%". */
+export const signedPct = (x: number, digits = 1) => {
+  const t = Math.abs(x * 100).toFixed(digits)
+  return `${Number(t) === 0 ? '' : x > 0 ? '+' : '−'}${t}%`
+}
+
+const longDayFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+
+/** A date (YYYY-MM-DD) as "Dec 18, 2026". */
+export const longDay = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? longDayFmt.format(new Date(`${d}T12:00:00Z`)) : d)
