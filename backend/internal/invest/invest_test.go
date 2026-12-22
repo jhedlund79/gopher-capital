@@ -35,6 +35,18 @@ type fake struct {
 	now  time.Time
 	all  map[string][]market.Bar
 	docs map[int64][]byte
+	// quotes are current prices; without one a stock has no quote.
+	quotes map[string]float64
+}
+
+func (f *fake) Quotes(_ context.Context, symbols []string) (map[string]market.QuoteResult, error) {
+	out := map[string]market.QuoteResult{}
+	for _, s := range symbols {
+		if px := f.quotes[s]; px > 0 {
+			out[s] = market.QuoteResult{Quote: market.Quote{Symbol: s, BidPrice: px, AskPrice: px, Time: f.now}}
+		}
+	}
+	return out, nil
 }
 
 func (f *fake) AdjustedDailyClosed(_ context.Context, symbols []string, from, to time.Time) (map[string][]market.Bar, market.Feed, string, error) {
@@ -79,7 +91,7 @@ func open(t *testing.T, f *fake) *Service {
 		}
 		return market.NewCalendar(days, "2026-01-01", "2027-12-31"), nil
 	}
-	s, err := New(context.Background(), Options{Data: f, Store: f, Now: func() time.Time { return f.now }, Calendar: cal,
+	s, err := New(context.Background(), Options{Data: f, Store: f, Quotes: f.Quotes, Now: func() time.Time { return f.now }, Calendar: cal,
 		Sync: func(ctx context.Context) (*market.Calendar, error) { return cal(ctx, time.Time{}, time.Time{}) }})
 	if err != nil {
 		t.Fatal(err)

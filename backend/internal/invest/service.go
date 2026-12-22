@@ -58,6 +58,8 @@ type Options struct {
 	Data  Data // nil without Alpaca keys
 	Store Store
 	Now   func() time.Time
+	// Quotes reads current quotes, for buying during trading hours (optional).
+	Quotes func(ctx context.Context, symbols []string) (map[string]market.QuoteResult, error)
 	// Calendar returns the stored trading days of a range (optional).
 	Calendar func(ctx context.Context, from, to time.Time) (*market.Calendar, error)
 	// Sync refreshes the calendar around today and returns it (optional).
@@ -70,6 +72,7 @@ type Options struct {
 // View is GET /api/v1/portfolios.
 type View struct {
 	Available  bool         `json:"available"`
+	MarketOpen bool         `json:"market_open"` // Buy now works
 	Benchmark  string       `json:"benchmark"`
 	CostBps    float64      `json:"cost_bps"`
 	Mixes      []Mix        `json:"mixes"`
@@ -126,9 +129,10 @@ func (s *Service) View() View {
 				Description: "The current list of the Long-term picks page, in equal parts. The list changes over time; this portfolio keeps today's.", Holdings: equal(top...)})
 		}
 	}
+	open := s.marketOpen()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return View{Available: s.o.Data != nil, Benchmark: Benchmark, CostBps: CostBps, Mixes: mixes, Portfolios: slices.Clone(s.all), LastError: s.lastErr}
+	return View{Available: s.o.Data != nil, MarketOpen: open, Benchmark: Benchmark, CostBps: CostBps, Mixes: mixes, Portfolios: slices.Clone(s.all), LastError: s.lastErr}
 }
 
 var symbolRE = regexp.MustCompile(`^[A-Z][A-Z.]{0,9}$`)
@@ -210,6 +214,16 @@ func (s *Service) save(ctx context.Context, p *Portfolio) error {
 // Create starts a portfolio. Its mix, which may be empty, is bought at the
 // next close. It runs for a number of calendar days, or without end for 0.
 func (s *Service) Create(ctx context.Context, name string, capital money.Cents, targets []Target, rebalance string, days int) (*Portfolio, error) {
+	return s.create(ctx, name, capital, targets, rebalance, days, false)
+}
+
+// CreateNow is Create with the mix bought at current prices. Nothing is
+// created when a stock of the mix has none.
+func (s *Service) CreateNow(ctx context.Context, name string, capital money.Cents, targets []Target, rebalance string, days int) (*Portfolio, error) {
+	return s.create(ctx, name, capital, targets, rebalance, days, true)
+}
+
+func (s *Service) create(ctx context.Context, name string, capital money.Cents, targets []Target, rebalance string, days int, now bool) (*Portfolio, error) {
 	if s.o.Data == nil {
 		return nil, ErrUnavailable
 	}
@@ -240,7 +254,15 @@ func (s *Service) Create(ctx context.Context, name string, capital money.Cents, 
 			return nil, input("the part for " + t.Symbol + " is less than $1")
 		}
 	}
-	if _, err := s.priced(ctx, symbols); err != nil {
+	var x *spot
+	if now && len(symbols) > 0 {
+		if x, err = s.spot(ctx, symbols); err == nil {
+			err = x.check(symbols...)
+		}
+	} else {
+		_, err = s.priced(ctx, symbols)
+	}
+	if err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
@@ -261,6 +283,9 @@ func (s *Service) Create(ctx context.Context, name string, capital money.Cents, 
 	// Never the ID of a deleted one: a page still showing that would act on
 	// the new portfolio.
 	p.ID = max(p.ID, s.o.Now().UnixMilli())
+	if x != nil {
+		p.fillNow(x)
+	}
 	if err := s.save(ctx, p); err != nil {
 		return nil, err
 	}

@@ -77,6 +77,22 @@ it('compares portfolios and sells a holding', async () => {
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 })
 
+it('buys now while the market is open', async () => {
+  current = { ...view([portfolio({ orders: [{ id: 7, symbol: 'SPY', side: 'buy', amount_cents: 50_000, placed_at: '2026-12-21T23:00:00Z' }] })]), market_open: true }
+  renderPage()
+  const waiting = within(await screen.findByTestId('waiting-orders')).getByRole('button', { name: 'Buy now' })
+  await waitFor(() => expect(waiting).toBeEnabled())
+  fireEvent.click(waiting)
+  await waitFor(() => expect(calls.some((c) => c.url.endsWith('/portfolios/3/orders/now') && c.init?.method === 'POST')).toBe(true))
+  fireEvent.click(screen.getByRole('button', { name: 'Buy' }))
+  const dialog = await screen.findByRole('dialog')
+  expect(dialog).toHaveTextContent('right away at the current price')
+  type('Ticker', 'arkk')
+  type('Amount ($)', '100')
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Buy now' }))
+  await waitFor(() => expect(sent('/portfolios/3/orders')).toEqual({ symbol: 'ARKK', side: 'buy', amount_cents: 10_000, all: false, now: true }))
+})
+
 it('keeps the buy form open when the ticker is unknown', async () => {
   current = view([portfolio()])
   fail = 'no recent prices for ZZZ. Check the ticker'

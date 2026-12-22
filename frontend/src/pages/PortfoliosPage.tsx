@@ -1,4 +1,4 @@
-import { CircleAlert, CircleX, FlaskConical, Loader2, Plus, Trash2, X } from 'lucide-react'
+import { CircleAlert, CircleX, FlaskConical, Loader2, Plus, Trash2, X, Zap } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 
 import { ApiTokenField } from '@/components/ApiTokenField'
@@ -19,7 +19,7 @@ import { usePolling } from '@/hooks/usePolling'
 import { longDay, num, sessionDay, signedPct, usd } from '@/lib/format'
 import { rememberManualToken, tokenOf, useApiToken } from '@/lib/token'
 import { need } from '@/lib/utils'
-import { cancelOrder, createPortfolio, deletePortfolio, getPortfolios, placeOrder, simulateMix } from '@/services/invest'
+import { buyWaitingNow, cancelOrder, createPortfolio, deletePortfolio, getPortfolios, placeOrder, simulateMix } from '@/services/invest'
 import type { LiveEventType } from '@/types/api'
 import type { MixPart, MixSimulation, PaperPoint, PaperPortfolio, PortfoliosView, Rebalance } from '@/types/invest'
 
@@ -43,6 +43,21 @@ interface Row {
 }
 let nextKey = 0
 const row = (symbol = '', pct = ''): Row => ({ key: nextKey++, symbol, pct })
+
+/** When a purchase is made: right away, or at the next closing price. */
+function BuyWhen({ id, now, marketOpen, onChange }: { id: string; now: boolean; marketOpen: boolean; onChange: (now: boolean) => void }) {
+  return (
+    <Field id={id} label="Buy" hint={marketOpen ? undefined : 'Buying now works while the market is open.'}>
+      <Select value={now ? 'now' : 'close'} onValueChange={(x) => onChange(x === 'now')}>
+        <SelectTrigger id={id} className="w-full"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="now" disabled={!marketOpen}>Now, at the current price</SelectItem>
+          <SelectItem value="close">At the next close</SelectItem>
+        </SelectContent>
+      </Select>
+    </Field>
+  )
+}
 
 /** The filled-in rows as a mix; throws a message for the form. */
 function toMix(rows: Row[]): MixPart[] {
@@ -123,10 +138,12 @@ function Builder({ v, token, onCreated, onClose }: { v: PortfoliosView; token: s
   const [rows, setRows] = useState<Row[]>(() => [row(), row(), row()])
   const [rebalance, setRebalance] = useState<Rebalance>('none')
   const [days, setDays] = useState('0')
+  const [atClose, setAtClose] = useState(false)
   const [years, setYears] = useState('5')
   const [busy, setBusy] = useState<'' | 'create' | 'simulate'>('')
   const [msg, setMsg] = useState('')
   const [sim, setSim] = useState<{ s: MixSimulation; of: string } | null>(null)
+  const now = v.market_open === true && !atClose
   const mix = v.mixes.find((m) => m.id === from)
   const total = rows.reduce((s, r) => s + (num(r.pct, 0) || 0), 0)
   // The result stays only while it belongs to what is filled in.
@@ -159,7 +176,7 @@ function Builder({ v, token, onCreated, onClose }: { v: PortfoliosView; token: s
       const cents = Math.round(num(capital) * 100)
       need(name.trim() !== '', 'Give the portfolio a name.')
       need(cents >= 10_000 && cents <= 1_000_000_000, 'The virtual money must be $100 to $10,000,000.')
-      onCreated(await createPortfolio({ name: name.trim(), capital_cents: cents, holdings: toMix(rows), rebalance, days: Number(days) }, token))
+      onCreated(await createPortfolio({ name: name.trim(), capital_cents: cents, holdings: toMix(rows), rebalance, days: Number(days), now: now || undefined }, token))
     })
   const simulate = () =>
     run('simulate', async () => {
@@ -171,11 +188,11 @@ function Builder({ v, token, onCreated, onClose }: { v: PortfoliosView; token: s
     <Card data-testid="portfolio-builder">
       <CardHeader>
         <CardTitle>New portfolio</CardTitle>
-        <CardDescription>Pick your own stocks or funds, or start from a ready-made mix and change it. The mix is bought at the next market close.</CardDescription>
+        <CardDescription>Pick your own stocks or funds, or start from a ready-made mix and change it. The mix is bought {now ? 'right away' : 'at the next market close'}.</CardDescription>
         {onClose && <CardAction><Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}><X /></Button></CardAction>}
       </CardHeader>
       <CardContent className="space-y-5">
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[1.6fr_1fr_1fr_1fr_1fr]">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <Field id="p-from" label="Start from">
             <Select value={from} onValueChange={choose}>
               <SelectTrigger id="p-from" className="w-full"><SelectValue /></SelectTrigger>
@@ -193,6 +210,7 @@ function Builder({ v, token, onCreated, onClose }: { v: PortfoliosView; token: s
               <SelectContent>{LENGTHS.map(([d, label]) => <SelectItem key={d} value={d}>{label}</SelectItem>)}</SelectContent>
             </Select>
           </Field>
+          <BuyWhen id="p-when" now={now} marketOpen={v.market_open === true} onChange={(x) => setAtClose(!x)} />
           <Field id="p-rebalance" label="Return to this mix">
             <Select value={rebalance} onValueChange={(x) => setRebalance(x as Rebalance)}>
               <SelectTrigger id="p-rebalance" className="w-full"><SelectValue /></SelectTrigger>
@@ -243,11 +261,12 @@ function Builder({ v, token, onCreated, onClose }: { v: PortfoliosView; token: s
 
 type Open = { kind: 'buy'; symbol: string } | { kind: 'sell'; symbol: string } | { kind: 'delete' }
 
-function OrderDialog({ p, side, symbol, benchmark, token, onDone, onClose }: {
+function OrderDialog({ p, side, symbol, benchmark, marketOpen, token, onDone, onClose }: {
   p: PaperPortfolio
   side: 'buy' | 'sell'
   symbol: string
   benchmark: string
+  marketOpen: boolean
   token: string
   onDone: (v: PortfoliosView) => void
   onClose: () => void
@@ -255,19 +274,22 @@ function OrderDialog({ p, side, symbol, benchmark, token, onDone, onClose }: {
   const [sym, setSym] = useState(symbol)
   const [amount, setAmount] = useState('')
   const [all, setAll] = useState(false)
+  const [atClose, setAtClose] = useState(false)
+  const now = side === 'buy' && marketOpen && !atClose
   const held = p.positions.find((x) => x.symbol === symbol)?.value_cents ?? 0
   return (
-    <FormDialog title={side === 'buy' ? (symbol ? `Buy more ${symbol}` : 'Buy a stock') : `Sell ${symbol}`} submit={side === 'buy' ? 'Place buy' : 'Place sell'} onClose={onClose}
-      description={`${side === 'buy' ? `${usd(p.cash_cents)} in cash${p.orders.length ? ', less what waits below' : ''}.` : `Worth ${usd(held)} at the last close.`} Virtual money: it is carried out at the next closing price.`}
+    <FormDialog title={side === 'buy' ? (symbol ? `Buy more ${symbol}` : 'Buy a stock') : `Sell ${symbol}`} submit={now ? 'Buy now' : side === 'buy' ? 'Place buy' : 'Place sell'} onClose={onClose}
+      description={`${side === 'buy' ? `${usd(p.cash_cents)} in cash${p.orders.length ? ', less what waits below' : ''}.` : `Worth ${usd(held)} at the last close.`} Virtual money: it is carried out ${now ? 'right away at the current price' : 'at the next closing price'}.`}
       onSubmit={async () => {
         const cents = all ? 0 : Math.round(num(amount) * 100)
         need(sym.trim() !== '', 'Enter a ticker.')
         need(all || cents >= 100, 'Enter an amount of $1 or more.')
-        onDone(await placeOrder(p.id, { symbol: sym.trim().toUpperCase(), side, amount_cents: cents, all }, token))
+        onDone(await placeOrder(p.id, { symbol: sym.trim().toUpperCase(), side, amount_cents: cents, all, now: now || undefined }, token))
       }}>
       <div className="grid gap-4 sm:grid-cols-2">
         {side === 'buy' && <Field id="o-symbol" label="Ticker" hint={`Any US stock or fund, such as ${benchmark}`}><Input id="o-symbol" className="font-mono uppercase" maxLength={10} value={sym} disabled={symbol !== ''} onChange={(e) => setSym(e.target.value)} /></Field>}
         <Field id="o-amount" label="Amount ($)"><Input id="o-amount" inputMode="decimal" value={all ? '' : amount} placeholder={all ? 'Everything' : ''} disabled={all} onChange={(e) => setAmount(e.target.value)} /></Field>
+        {side === 'buy' && <BuyWhen id="o-when" now={now} marketOpen={marketOpen} onChange={(x) => setAtClose(!x)} />}
         {side === 'sell' && (
           <div className="flex items-end"><Button type="button" variant={all ? 'default' : 'outline'} aria-pressed={all} onClick={() => setAll(!all)}>Sell all</Button></div>
         )}
@@ -282,16 +304,20 @@ function OrderDialog({ p, side, symbol, benchmark, token, onDone, onClose }: {
 function Detail({ p, v, token, onView }: { p: PaperPortfolio; v: PortfoliosView; token: string; onView: (view: PortfoliosView) => void }) {
   const [open, setOpen] = useState<Open | null>(null)
   const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
   const series = useMemo(() => curves(p.name, v.benchmark, p.points), [p, v.benchmark])
   const locked = !token
   const over = p.finished === true
   const close = () => setOpen(null)
-  const cancel = async (id: number) => {
+  const act = async (fn: () => Promise<PortfoliosView>) => {
     setMsg('')
+    setBusy(true)
     try {
-      onView(await cancelOrder(p.id, id, token))
+      onView(await fn())
     } catch (e) {
       setMsg(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
     }
   }
   const s = p.stats
@@ -316,14 +342,21 @@ function Detail({ p, v, token, onView }: { p: PaperPortfolio; v: PortfoliosView;
         </div>
         {p.orders.length > 0 && (
           <section className="space-y-2" data-testid="waiting-orders">
-            <h3 className="font-semibold">Waiting for the next close</h3>
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="font-semibold">Waiting for the next close</h3>
+              {v.market_open && !over && p.orders.some((o) => o.side === 'buy') && (
+                <Button size="sm" disabled={locked || busy} onClick={() => void act(() => buyWaitingNow(p.id, token))}>
+                  {busy ? <Loader2 className="animate-spin" /> : <Zap />} Buy now
+                </Button>
+              )}
+            </div>
             <ul className="divide-y rounded-md border text-sm">
               {p.orders.map((o) => (
                 <li key={o.id} className="flex items-center gap-3 px-3 py-1.5">
                   <span className="w-10">{o.side === 'buy' ? 'Buy' : 'Sell'}</span>
                   <span className="font-mono font-semibold">{o.symbol}</span>
                   <span className="ml-auto tabular-nums">{o.all ? 'everything' : usd(o.amount_cents)}</span>
-                  <Button variant="ghost" size="icon" className="size-7" disabled={locked} aria-label={`Cancel ${o.side} ${o.symbol}`} onClick={() => void cancel(o.id)}><X /></Button>
+                  <Button variant="ghost" size="icon" className="size-7" disabled={locked || busy} aria-label={`Cancel ${o.side} ${o.symbol}`} onClick={() => void act(() => cancelOrder(p.id, o.id, token))}><X /></Button>
                 </li>
               ))}
             </ul>
@@ -388,7 +421,7 @@ function Detail({ p, v, token, onView }: { p: PaperPortfolio; v: PortfoliosView;
         )}
       </CardContent>
       {(open?.kind === 'buy' || open?.kind === 'sell') && (
-        <OrderDialog p={p} side={open.kind} symbol={open.symbol} benchmark={v.benchmark} token={token} onDone={onView} onClose={close} />
+        <OrderDialog p={p} side={open.kind} symbol={open.symbol} benchmark={v.benchmark} marketOpen={v.market_open === true} token={token} onDone={onView} onClose={close} />
       )}
       {open?.kind === 'delete' && (
         <FormDialog title={`Delete ${p.name}?`} description="Its holdings and history are removed for good. The other portfolios stay." submit="Delete" onClose={close}
@@ -464,7 +497,7 @@ export function PortfoliosPage() {
         <CircleAlert />
         <AlertTitle>Virtual money only</AlertTitle>
         <AlertDescription>
-          Orders are carried out at the next closing price, with a {v.cost_bps / 100}% trading cost. Dividends count as reinvested. Nothing here sends a real order or touches the 30-day run.
+          Buy at the current price while the market is open, or at the next closing price. Sales are made at the next close. Each has a {v.cost_bps / 100}% trading cost, and values are updated every evening. Dividends count as reinvested. Nothing here sends a real order or touches the 30-day run.
         </AlertDescription>
       </Alert>
       {!v.available && (
