@@ -74,6 +74,8 @@ export interface PaperPortfolio {
 
 export interface PortfoliosView {
   available: boolean
+  /** Buying at the current price works at this moment. */
+  market_open?: boolean
   benchmark: string
   cost_bps: number
   mixes: Mix[]

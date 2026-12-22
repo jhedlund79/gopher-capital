@@ -17,7 +17,8 @@ import (
 //	GET    /api/v1/portfolios                        all portfolios and the ready-made mixes
 //	POST   /api/v1/portfolios                        start one; its mix is bought at the next close
 //	DELETE /api/v1/portfolios/{id}                   delete one with its history
-//	POST   /api/v1/portfolios/{id}/orders            buy or sell at the next close
+//	POST   /api/v1/portfolios/{id}/orders            buy or sell at the next close, or buy now
+//	POST   /api/v1/portfolios/{id}/orders/now        make the waiting purchases at current prices
 //	DELETE /api/v1/portfolios/{id}/orders/{order}    cancel a waiting order
 //	POST   /api/v1/portfolios/simulate               what a mix would have done in the past
 func (s *server) registerInvest(mux *http.ServeMux) {
@@ -83,6 +84,7 @@ func (s *server) registerInvest(mux *http.ServeMux) {
 			Days      int             `json:"days"` // 0 = no end
 			Holdings  []invest.Target `json:"holdings"`
 			Rebalance string          `json:"rebalance"`
+			Now       bool            `json:"now"` // buy at current prices
 		}
 		b.Rebalance = "none"
 		if !decode(w, r, &b) {
@@ -90,7 +92,11 @@ func (s *server) registerInvest(mux *http.ServeMux) {
 		}
 		ctx, cancel := limit(r)
 		defer cancel()
-		_, err := v.Create(ctx, b.Name, b.Capital, b.Holdings, b.Rebalance, b.Days)
+		create := v.Create
+		if b.Now {
+			create = v.CreateNow
+		}
+		_, err := create(ctx, b.Name, b.Capital, b.Holdings, b.Rebalance, b.Days)
 		done(w, r, "created", err)
 	})
 	mux.HandleFunc("DELETE /api/v1/portfolios/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -108,13 +114,31 @@ func (s *server) registerInvest(mux *http.ServeMux) {
 			Side   string      `json:"side"`
 			Amount money.Cents `json:"amount_cents"`
 			All    bool        `json:"all"`
+			Now    bool        `json:"now"` // buy at the current price
+			// Request makes a purchase right away safe to repeat.
+			Request string `json:"request_id"`
 		}
 		if !decode(w, r, &b) {
 			return
 		}
+		if b.Now && (b.Side != "buy" || b.All) {
+			writeError(w, http.StatusBadRequest, "only a purchase of an amount can be made right now; sales are made at the next close")
+			return
+		}
 		ctx, cancel := limit(r)
 		defer cancel()
+		if b.Now {
+			done(w, r, "bought_now", v.BuyNow(ctx, n, b.Symbol, b.Amount, b.Request))
+			return
+		}
 		done(w, r, "order_placed", v.Place(ctx, n, invest.Order{Symbol: b.Symbol, Side: b.Side, Amount: b.Amount, All: b.All}))
+	})
+	mux.HandleFunc("POST /api/v1/portfolios/{id}/orders/now", func(w http.ResponseWriter, r *http.Request) {
+		if n, ok := id(w, r, "id"); ok {
+			ctx, cancel := limit(r)
+			defer cancel()
+			done(w, r, "bought_now", v.FillNow(ctx, n))
+		}
 	})
 	mux.HandleFunc("DELETE /api/v1/portfolios/{id}/orders/{order}", func(w http.ResponseWriter, r *http.Request) {
 		n, ok := id(w, r, "id")

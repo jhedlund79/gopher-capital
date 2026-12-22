@@ -122,6 +122,8 @@ type Engine interface {
 	Book(ctx context.Context) ([]broker.Position, []broker.Order, error)
 	Reconcile(ctx context.Context) ([]string, error)
 	EmergencyStop(ctx context.Context, reason string) error
+	// StopStrategy sells only the strategy's positions.
+	StopStrategy(ctx context.Context, reason string) error
 	AccountID(ctx context.Context) string
 }
 
@@ -289,7 +291,11 @@ func (m *Manager) Engage(ctx context.Context, reason, source string, flatten boo
 	m.trip(ctx, "kill switch engaged: "+reason)
 	m.d.Alert(ctx, "emergency", "Kill switch engaged", reason+". New entries are blocked.")
 	if flatten {
-		err := m.d.Engine.EmergencyStop(ctx, "kill switch: "+reason)
+		stop := m.d.Engine.EmergencyStop
+		if source == sourceLossLimit { // it judges the strategy, not stocks bought by hand (D-072)
+			stop = m.d.Engine.StopStrategy
+		}
+		err := stop(ctx, "kill switch: "+reason)
 		switch {
 		case err == nil:
 			k.Flattened = true

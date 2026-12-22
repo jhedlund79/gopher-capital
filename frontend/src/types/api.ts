@@ -219,6 +219,8 @@ export interface PositionView {
   mark_source: 'quote' | 'bar_fallback' | 'cost'
   market_value_cents: number
   unrealized_pnl_cents: number
+  /** Bought by hand: the strategy leaves it alone. */
+  manual?: boolean
 }
 
 export interface Valuation {

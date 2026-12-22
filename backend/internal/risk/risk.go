@@ -81,12 +81,14 @@ type State struct {
 	MarketOpen     bool
 	Cash           money.Cents
 	ReservedCash   money.Cents // open buy orders
-	OpenPositions  int
-	Exposure       money.Cents // market value of positions + open buy orders
-	TradesToday    int
-	DayPnL         money.Cents // equity now − start-of-day equity
-	HasPosition    bool        // in the requested symbol
-	HasOpenOrder   bool        // in the requested symbol
+	// The strategy's own positions, invested money (market value plus open
+	// buy orders) and entries: stocks bought by hand are not in them (D-072).
+	OpenPositions int
+	Exposure      money.Cents
+	TradesToday   int
+	DayPnL        money.Cents // equity now − start-of-day equity
+	HasPosition   bool        // in the requested symbol
+	HasOpenOrder  bool        // in the requested symbol
 }
 
 // EntryRequest is a proposed long entry.
