@@ -108,4 +108,5 @@ it('offers to sign in where the token is not provided', async () => {
   fireEvent.change(await screen.findByLabelText('API token'), { target: { value: 'secret' } })
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
   expect(await screen.findByTestId('rsu-lots')).toBeInTheDocument()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Add vest' })).toBeEnabled())
 })

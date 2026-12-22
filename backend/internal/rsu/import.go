@@ -43,11 +43,12 @@ const (
 )
 
 // titles are the accepted column titles in lower case without punctuation,
-// the preferred one first.
+// the preferred one first: a title that says it is about the vest before a
+// general one.
 var titles = map[field][]string{
 	fVestDate:   {"vest date", "vesting date", "release date", "vested date", "date vested", "date released"},
-	fShares:     {"quantity", "shares vested", "vested shares", "vested qty", "vested quantity", "shares released", "quantity released", "released qty", "released quantity", "gross shares", "gross quantity", "number of shares", "shares", "qty"},
-	fPrice:      {"price", "release price", "vest price", "fmv", "fair market value", "vest fmv", "vest date fmv", "fmv at vest", "fair market value per share", "market value per share", "market price", "market price per share", "price per share", "taxable price"},
+	fShares:     {"shares vested", "vested shares", "vested qty", "vested quantity", "shares released", "quantity released", "released qty", "released quantity", "gross shares", "gross quantity", "quantity", "number of shares", "shares", "qty"},
+	fPrice:      {"release price", "vest price", "vest fmv", "vest date fmv", "fmv at vest", "taxable price", "fmv", "fair market value", "fair market value per share", "price", "market value per share", "market price", "market price per share", "price per share"},
 	fWithheld:   {"shares withheld", "withheld shares", "withheld qty", "withheld quantity", "shares withheld for taxes"},
 	fCover:      {"shares sold to cover", "shares sold for taxes", "shares traded for taxes", "sharestraded"}, // read when none were withheld
 	fNet:        {"net share proceeds", "net shares", "net quantity", "shares issued", "shares delivered", "net shares released", "shares deposited"},

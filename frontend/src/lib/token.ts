@@ -52,6 +52,7 @@ export function rememberManualToken(s: TokenState) {
   if (s.kind !== 'manual' || !s.token) return
   const first = sessionStorage.getItem(TOKEN_KEY) !== s.token
   sessionStorage.setItem(TOKEN_KEY, s.token)
+  cached = Promise.resolve(s) // for the forms opened from now on
   if (first) {
     void fetch('/api/v1/auth/session', { method: 'POST', headers: { Authorization: `Bearer ${s.token}` } }).catch(() => undefined)
   }

@@ -518,6 +518,9 @@ func TestAnotherGrantIsNotTheSameVest(t *testing.T) {
 }
 
 func TestSmallImportTraps(t *testing.T) {
+	if v := planOf(t, "Vest Date,Quantity,Shares Vested,Price,Vest Date FMV\n1/15/2026,100,25,0,312.44\n", nil, nil).Changes[0].Vest; v.Shares != sh(25) || v.Price != PriceFromFloat(312.44) {
+		t.Errorf("general titles won over those of the vest: %+v", v)
+	}
 	if v := planOf(t, "Vest Date,Quantity,Price,Shares Withheld,Shares Sold To Cover\n01/15/2026,100,300,0,35\n", nil, nil).Changes[0].Vest; v.Withheld != sh(35) {
 		t.Errorf("sold to cover: %+v", v)
 	}
