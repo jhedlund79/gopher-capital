@@ -1,6 +1,6 @@
 # NEXT_SESSION
 
-**Dashboard redesign (branch `claude/project-thread-1nk27q`, 2026-12-22, D-074):** done and tested. Next: tribunal review of the pushed branch, fix findings, open the PR with the pictures in `docs/screenshots/ui-review/`, wait for Jason's yes to merge, then `make upgrade`. Before adding a section, find its one home in D-074.
+**Dashboard redesign (branch `claude/project-thread-1nk27q`, 2026-12-22, D-074):** done and tested. Next: tribunal review of the pushed branch, fix findings on PR 18, wait for Jason's yes to merge, then `make upgrade`. Before adding a section, find its one home in D-074.
 
 **Documentation update (2026-12-22):** the level-1 Mermaid architecture diagram is in `README.md`; review its rendering and tribunal feedback on the open PR before merging.
 

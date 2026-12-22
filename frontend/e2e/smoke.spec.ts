@@ -96,3 +96,14 @@ test('settings this browser saved under the old app name carry over', async ({ p
   expect(await page.evaluate(() => ({ ...localStorage }))).toMatchObject({ 'gopher-capital.theme': 'dark', 'gopher-capital.setupDismissed': '1' })
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('microtrader')))).toEqual([])
 })
+
+test('the browser tab shows the gopher icon', async ({ page, request }) => {
+  await page.goto('/')
+  const hrefs = await page.locator('link[rel=icon]').evaluateAll((els) => els.map((e) => e.getAttribute('href')!))
+  expect(hrefs).toEqual(['/favicon.ico', '/icons/gopher-favicon-32.png', '/icons/gopher-face-96.png'])
+  for (const href of hrefs) {
+    const res = await request.get(href)
+    expect(res.ok(), href).toBe(true)
+    expect(res.headers()['content-type'], href).toMatch(/^image\//)
+  }
+})
