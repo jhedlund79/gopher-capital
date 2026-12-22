@@ -39,6 +39,9 @@ components:
         backtest: { type: object, nullable: true }
         paper: { type: object, nullable: true }
         symbols: { type: array, items: { type: string }, description: Symbols of the current strategy }
+    PortfoliosView:
+      type: object
+      description: See frontend/src/types/invest.ts for the full shape.
     RsuView:
       type: object
       description: See frontend/src/types/rsu.ts for the full shape.
@@ -2309,6 +2312,76 @@ paths:
         "202": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DailyView" } } } }
         "401": { description: Missing or invalid token }
         "409": { description: None is running, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /portfolios:
+    get:
+      summary: The owner's paper portfolios (D-070, virtual money) and the ready-made mixes
+      operationId: getPortfolios
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortfoliosView" } } } }
+    post:
+      summary: Start a paper portfolio; its mix is bought at the next close
+      operationId: createPortfolio
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name, capital_cents], properties: { name: { type: string, maxLength: 60 }, capital_cents: { type: integer, minimum: 10000, maximum: 1000000000 }, holdings: { type: array, maxItems: 30, items: { type: object, required: [symbol, weight_bps], properties: { symbol: { type: string }, weight_bps: { type: integer, minimum: 1, maximum: 10000 } } } }, rebalance: { type: string, enum: [none, quarterly, yearly] } } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortfoliosView" } } } }
+        "400": { description: Invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "502": { description: Prices could not be downloaded, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: Alpaca keys missing, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /portfolios/simulate:
+    post:
+      summary: What a mix would have done over the past years, next to SPY. Nothing is saved
+      operationId: simulateMix
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [holdings], properties: { holdings: { type: array, maxItems: 30, items: { type: object, required: [symbol, weight_bps], properties: { symbol: { type: string }, weight_bps: { type: integer, minimum: 1, maximum: 10000 } } } }, rebalance: { type: string, enum: [none, quarterly, yearly] }, years: { type: integer, minimum: 1, maximum: 10, default: 5 } } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, description: See MixSimulation in frontend/src/types/invest.ts } } } }
+        "400": { description: Invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: Another one is running, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: Prices could not be downloaded, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: Alpaca keys missing, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /portfolios/{id}:
+    delete:
+      summary: Delete a paper portfolio with its history
+      operationId: deletePortfolio
+      security: [{ bearerToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortfoliosView" } } } }
+        "400": { description: Invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "404": { description: Does not exist any more, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /portfolios/{id}/orders:
+    post:
+      summary: Buy or sell on paper at the next close. Switches off the automatic return to the mix
+      operationId: placePortfolioOrder
+      security: [{ bearerToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [symbol, side], properties: { symbol: { type: string }, side: { type: string, enum: [buy, sell] }, amount_cents: { type: integer, minimum: 100 }, all: { type: boolean, description: Sell everything } } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortfoliosView" } } } }
+        "400": { description: Invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "404": { description: Does not exist any more, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: Prices could not be downloaded, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: Alpaca keys missing, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /portfolios/{id}/orders/{order}:
+    delete:
+      summary: Cancel a waiting order
+      operationId: cancelPortfolioOrder
+      security: [{ bearerToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: order, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortfoliosView" } } } }
+        "400": { description: Invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "404": { description: Does not exist any more, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /rsu:
     get:
       summary: Company stock tracker (D-069) - vests, sales, cost basis, holding periods and share of savings

@@ -17,6 +17,7 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done. Full detail per pha
 | 9b | Long-term picks (research only) | ✅ (real check on Jason's Mac pending) | 2, 4 | Monthly top-10 large-cap ranking from adjusted daily prices + local-AI news read, AXP always ranked, monthly-rebalance backtest vs SPY with caveats; never places orders (D-058) |
 | 9c | Profit and safety features | ✅ (install pending) | 7, 9b | Profit check before real money, long-term paper portfolio, rising stop, similar-stock limit, realistic backtests (D-061–D-065) |
 | 9d | Daily strategies, monthly report, company stock tracker | ✅ (install pending) | 9b, 9c | Free-data daily rules backtested on real prices (none beat SPY), paper run, monthly phone report, RSU tracker with file import (D-067–D-069) |
+| 9e | Paper portfolios picked by the owner | ✅ (install pending) | 9b | Several named portfolios with own picks or ready-made mixes, orders at the next close, look back on past prices, each next to SPY (D-070) |
 | 10 | Autonomous Live Trading | 🟡 | 9 + Jason's explicit authorization | Locked live broker built (D-057): live-only client, Keychain keys, arming, capital cap, dry run. Enabling and arming are Jason's steps after the paper soak |
 
 ## Phase 1 milestones
