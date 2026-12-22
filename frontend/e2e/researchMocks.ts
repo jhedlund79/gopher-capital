@@ -89,7 +89,7 @@ const paper = (id: number, name: string, symbols: string[], gain: number, over: 
   }
 }
 export const portfoliosView = {
-  available: true, benchmark: 'SPY', cost_bps: 10, mixes,
+  available: true, market_open: true, benchmark: 'SPY', cost_bps: 10, mixes,
   portfolios: [
     paper(1, 'My picks', ['COST', 'KO', 'AMZN'], 0.062, { orders: [{ id: 9, symbol: 'JNJ', side: 'buy', amount_cents: 35_000, placed_at: '2026-12-21T15:00:00Z' }] }),
     paper(2, 'Whole market', ['VTI', 'VXUS', 'BND'], 0.031, { rebalance: 'yearly' }),

@@ -27,6 +27,7 @@ components:
         ranking: { type: object, nullable: true }
         backtest: { type: object, nullable: true }
         portfolio: { type: object, nullable: true, description: Paper portfolio that follows the monthly ranking forward with virtual money (D-062) }
+        recommendations: { type: object, nullable: true, description: "Buy or watch per top stock with its reasons, the past-price test behind it and the recorded Buy calls (D-071). Research only; null before the first ranking" }
     DailyView:
       type: object
       description: See frontend/src/types/daily.ts for the full shape.
@@ -53,13 +54,22 @@ components:
         today: { type: string, format: date }
         lots: { type: array, items: { type: object } }
         totals: { type: object }
+    LiveOrder:
+      type: object
+      properties:
+        status: { type: string, enum: [sent, dry_run] }
+        symbol: { type: string }
+        qty: { type: string }
+        filled_qty: { type: string }
+        message: { type: string }
     LiveState:
       type: object
       properties:
         armed: { type: boolean }
         armed_at: { type: string, format: date-time }
         armed_by: { type: string }
-        cap_cents: { type: integer }
+        cap_cents: { type: integer, description: The strategy's limit the phrase named }
+        manual_cap_cents: { type: integer }
         disarmed_at: { type: string, format: date-time }
         disarm_reason: { type: string }
         disarm_source: { type: string, enum: [api, cli, auto, startup] }
@@ -74,6 +84,13 @@ components:
         limit_price: { type: string }
         stop_price: { type: string }
         client_order_id: { type: string }
+    LiveLimits:
+      type: object
+      description: Real money, apart for the strategy and for stocks the owner buys by hand
+      required: [strategy_cents, manual_cents]
+      properties:
+        strategy_cents: { type: integer }
+        manual_cents: { type: integer }
     LiveView:
       type: object
       properties:
@@ -81,8 +98,8 @@ components:
         dry_run: { type: boolean }
         host: { type: string, example: api.alpaca.markets }
         state: { $ref: "#/components/schemas/LiveState" }
-        max_capital_cents: { type: integer }
-        exposure_cents: { type: integer }
+        limits: { $ref: "#/components/schemas/LiveLimits" }
+        exposure: { $ref: "#/components/schemas/LiveLimits" }
         exposure_error: { type: string }
         phrase: { type: string }
         can_arm: { type: boolean }
@@ -776,8 +793,8 @@ components:
         account: { $ref: "#/components/schemas/Account" }
         valuation: { $ref: "#/components/schemas/Valuation" }
         day: { type: object, properties: { date: { type: string }, start_equity_cents: { type: integer }, halted: { type: boolean }, halt_reason: { type: string } } }
-        day_pnl_cents: { type: integer }
-        trades_today: { type: integer }
+        day_pnl_cents: { type: integer, description: The strategy's result today. Stocks bought by hand are only in valuation.positions }
+        trades_today: { type: integer, description: Entries of the strategy }
         open_orders: { type: integer }
         market_open: { type: boolean }
         limits: { type: object, additionalProperties: true }
@@ -2151,7 +2168,7 @@ paths:
                   recent: { type: array, items: { $ref: "#/components/schemas/ProtectiveStop" } }
   /live:
     get:
-      summary: Real-money lock (D-057) — mode, dry run, arming state, cap, exposure, blockers, recent dry-run orders. Never keys.
+      summary: Real-money lock (D-057) — mode, dry run, arming state, limits, exposure, blockers, recent dry-run orders. Never keys.
       operationId: getLive
       responses:
         "200": { description: Live lock view, content: { application/json: { schema: { $ref: "#/components/schemas/LiveView" } } } }
@@ -2168,7 +2185,7 @@ paths:
               type: object
               required: [phrase]
               properties:
-                phrase: { type: string, example: "ARM LIVE TRADING WITH $100.00" }
+                phrase: { type: string, example: "ARM LIVE TRADING WITH $1000.00 AND $1000.00 FOR MY OWN BUYS" }
                 source: { type: string, enum: [api, cli] }
       responses:
         "200": { description: Armed, content: { application/json: { schema: { $ref: "#/components/schemas/LiveState" } } } }
@@ -2189,6 +2206,38 @@ paths:
                 source: { type: string, enum: [api, cli] }
       responses:
         "200": { description: Disarmed, content: { application/json: { schema: { $ref: "#/components/schemas/LiveState" } } } }
+  /live/limits:
+    put:
+      summary: Change how much real money the strategy and purchases by hand may each use (D-072). Raising one disarms; lowering applies at once
+      operationId: setLiveLimits
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/LiveLimits" } } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/LiveView" } } } }
+        "400": { description: Both limits are required, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or wrong bearer token }
+        "409": { description: Out of range, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /live/buy:
+    post:
+      summary: The owner buys a dollar amount of a stock at market in the live account (D-072). Needs live trading armed and passes every safeguard and the limit for purchases by hand; in dry run it is logged and not sent
+      operationId: buyLive
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [request_id, symbol, amount_cents], properties: { request_id: { type: string, pattern: "^[A-Za-z0-9-]{8,64}$", description: The same id never buys twice }, symbol: { type: string }, amount_cents: { type: integer, minimum: 100 } } } } } }
+      responses:
+        "200": { description: Sent or logged, content: { application/json: { schema: { $ref: "#/components/schemas/LiveOrder" } } } }
+        "400": { description: Invalid JSON, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or wrong bearer token }
+        "409": { description: Refused with the reason, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /live/sell:
+    post:
+      summary: Sell everything of a stock bought with /live/buy. Works while disarmed
+      operationId: sellLive
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [symbol], properties: { symbol: { type: string } } } } } }
+      responses:
+        "200": { description: Sent, content: { application/json: { schema: { $ref: "#/components/schemas/LiveOrder" } } } }
+        "401": { description: Missing or wrong bearer token }
+        "409": { description: Refused with the reason, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /performance/profit-check:
     get:
       summary: Whether the latest run of 30+ days made money after all costs (including market data) and beat holding SPY (D-061). Required by the readiness checklist
@@ -2224,7 +2273,7 @@ paths:
         "200": { description: Long-term view, content: { application/json: { schema: { $ref: "#/components/schemas/LongtermView" } } } }
   /longterm/config:
     put:
-      summary: Replace the long-term picks config (universe, benchmark, top_n, weights, require_uptrend, cost_bps, news_weight, news_veto, news_candidates, news_days, holdings)
+      summary: Replace the long-term picks config (universe, benchmark, top_n, weights, require_uptrend, cost_bps, news_weight, news_veto, news_candidates, news_days, holdings, no_auto_refresh)
       operationId: setLongtermConfig
       security: [{ bearerToken: [] }]
       requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
@@ -2233,7 +2282,7 @@ paths:
         "400": { description: Invalid config, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /longterm/refresh:
     post:
-      summary: Start a ranking refresh in the background (adjusted daily prices + local-AI news read). Never places orders
+      summary: Start a ranking refresh in the background (adjusted daily prices + local-AI news read, and the past-price test when it is missing, over 35 days old or run with other settings). Never places orders
       operationId: refreshLongterm
       security: [{ bearerToken: [] }]
       responses:
@@ -2319,10 +2368,10 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortfoliosView" } } } }
     post:
-      summary: Start a paper portfolio; its mix is bought at the next close
+      summary: Start a paper portfolio; its mix is bought at the next close, or right away with now
       operationId: createPortfolio
       security: [{ bearerToken: [] }]
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name, capital_cents], properties: { name: { type: string, maxLength: 60 }, capital_cents: { type: integer, minimum: 10000, maximum: 1000000000 }, days: { type: integer, default: 0, description: "Length of the run in calendar days (7 to 3660), 0 = no end" }, holdings: { type: array, maxItems: 30, items: { type: object, required: [symbol, weight_bps], properties: { symbol: { type: string }, weight_bps: { type: integer, minimum: 1, maximum: 10000 } } } }, rebalance: { type: string, enum: [none, quarterly, yearly] } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name, capital_cents], properties: { name: { type: string, maxLength: 60 }, capital_cents: { type: integer, minimum: 10000, maximum: 1000000000 }, days: { type: integer, default: 0, description: "Length of the run in calendar days (7 to 3660), 0 = no end" }, holdings: { type: array, maxItems: 30, items: { type: object, required: [symbol, weight_bps], properties: { symbol: { type: string }, weight_bps: { type: integer, minimum: 1, maximum: 10000 } } } }, rebalance: { type: string, enum: [none, quarterly, yearly] }, now: { type: boolean, description: Buy at current prices (market open only) } } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortfoliosView" } } } }
         "400": { description: Invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
@@ -2356,15 +2405,29 @@ paths:
         "404": { description: Does not exist any more, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /portfolios/{id}/orders:
     post:
-      summary: Buy or sell on paper at the next close. Switches off the automatic return to the mix
+      summary: Buy or sell on paper at the next close, or buy right away with now. Switches off the automatic return to the mix
       operationId: placePortfolioOrder
       security: [{ bearerToken: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [symbol, side], properties: { symbol: { type: string }, side: { type: string, enum: [buy, sell] }, amount_cents: { type: integer, minimum: 100 }, all: { type: boolean, description: Sell everything } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [symbol, side], properties: { symbol: { type: string }, side: { type: string, enum: [buy, sell] }, amount_cents: { type: integer, minimum: 100 }, all: { type: boolean, description: Sell everything }, now: { type: boolean, description: Buy at the current price (market open only) }, request_id: { type: string, maxLength: 64, description: With now - the same id never buys twice } } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortfoliosView" } } } }
         "400": { description: Invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "404": { description: Does not exist any more, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: Prices could not be downloaded, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: Alpaca keys missing, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /portfolios/{id}/orders/now:
+    post:
+      summary: Make the waiting purchases at current prices (D-072). One without a usable price keeps waiting
+      operationId: buyPortfolioOrdersNow
+      security: [{ bearerToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortfoliosView" } } } }
+        "400": { description: Market closed or nothing to buy, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "401": { description: Missing or invalid token }
         "404": { description: Does not exist any more, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "502": { description: Prices could not be downloaded, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }

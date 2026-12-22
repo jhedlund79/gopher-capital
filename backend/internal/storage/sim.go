@@ -298,7 +298,8 @@ func (s *SimStore) AccountForSession(ctx context.Context, sessionID string) (bro
 	return accountFromRow(r), nil
 }
 
-// CountEntriesSince counts entry orders that are working or have filled.
+// CountEntriesSince counts the strategy's entry orders that are working or
+// have filled. Purchases by hand (simulation.ManualPrefix) do not count.
 func (s *SimStore) CountEntriesSince(ctx context.Context, accountID string, since time.Time) (int, error) {
 	n, err := s.q.CountEntriesSince(ctx, sqlcdb.CountEntriesSinceParams{AccountID: accountID, Since: ts(since)})
 	return int(n), err
@@ -459,6 +460,45 @@ func (s *SimStore) CountOrdersSince(ctx context.Context, accountID string, since
 	var n int
 	err := s.db.QueryRowContext(ctx, q, accountID, sinceTS(since)).Scan(&n)
 	return n, err
+}
+
+// ManualRealized is the net result of the account's closed trades that were
+// bought by hand (simulation.ManualPrefix).
+func (s *SimStore) ManualRealized(ctx context.Context, accountID string) (money.Cents, error) {
+	var n int64
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(t.net_pnl_cents), 0) FROM trades t JOIN orders o ON o.id = t.entry_order_id
+		WHERE t.account_id = ? AND o.signal_uid LIKE 'manual|%'`, accountID).Scan(&n)
+	return money.Cents(n), err
+}
+
+// ManualSymbols are the stocks held or being bought by hand.
+func (s *SimStore) ManualSymbols(ctx context.Context) (map[string]bool, error) {
+	return s.set(ctx, `SELECT p.symbol FROM positions p JOIN orders o ON o.id = p.entry_order_id WHERE o.signal_uid LIKE 'manual|%'
+		UNION SELECT symbol FROM orders WHERE signal_uid LIKE 'manual|%' AND status IN ('accepted', 'partially_filled')`)
+}
+
+// ManualOrders are the ids of the orders that opened or closed a stock bought
+// by hand.
+func (s *SimStore) ManualOrders(ctx context.Context, accountID string) (map[string]bool, error) {
+	return s.set(ctx, `SELECT id FROM orders WHERE account_id = ?1 AND signal_uid LIKE 'manual|%'
+		UNION SELECT t.exit_order_id FROM trades t JOIN orders o ON o.id = t.entry_order_id WHERE t.account_id = ?1 AND o.signal_uid LIKE 'manual|%'`, accountID)
+}
+
+func (s *SimStore) set(ctx context.Context, q string, args ...any) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		out[v] = true
+	}
+	return out, rows.Err()
 }
 
 // PaperFills lists fills booked from Alpaca paper that carry the quote

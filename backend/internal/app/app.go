@@ -239,6 +239,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			Disarm: func(ctx context.Context, reason, source string) (any, error) {
 				return a.DisarmLive(ctx, reason, source)
 			},
+			Limits: func(ctx context.Context, strategy, manual money.Cents) (any, error) {
+				return a.SetLiveLimits(ctx, strategy, manual)
+			},
+			Buy: a.BuyLive, Sell: a.SellLive,
 		},
 	})
 	if handler, err = a.withFrontend(handler); err != nil {
@@ -327,7 +331,7 @@ func (a *App) buildEngine(ctx context.Context) error {
 		EODExitMinutes: c.SimEODExitMinutes, FallbackSpreadBps: c.SimFallbackSpreadBps,
 		Execution: sim.Config{SlippageBps: c.SimSlippageBps, CommissionCents: money.Nearest(c.SimCommission),
 			SellFeeBps: c.SimSellFeeBps, PartialFills: c.SimPartialFills, Fractional: c.SimFractionalShares},
-		Logger: a.log.With("component", "simulation"), NewBroker: newBroker,
+		Logger: a.log.With("component", "simulation"), NewBroker: newBroker, ManualOrders: c.LiveBrokerActive(),
 	})
 	if err != nil {
 		return err

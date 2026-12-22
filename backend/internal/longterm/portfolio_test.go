@@ -69,6 +69,7 @@ func TestPortfolioFollowsMonthlyRankingForward(t *testing.T) {
 	s := New(ctx, opts)
 	cfg := Defaults()
 	cfg.Universe, cfg.Holdings, cfg.TopN = []string{"UP", "MID", "DOWN"}, nil, 1
+	cfg.NoAutoRefresh = true // only the portfolio downloads here
 	if err := s.SetConfig(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}

@@ -387,14 +387,34 @@ func Quiet(now time.Time) bool {
 }
 
 // Tick brings the portfolio up to date in the background: at most one
-// successful check per New York date, outside trading hours. Failures are
+// successful check per New York date, outside trading hours. It also
+// refreshes a ranking that is a week old. Failures are
 // retried on the next call.
 func (s *Service) Tick() {
 	now := s.now()
 	today := market.ExchangeDate(now)
 	s.mu.Lock()
 	due := s.data != nil && s.portfolio != nil && s.portfolio.Active && s.checked != today && Quiet(now) && !s.status.Running
+	// Once Jason has made a first ranking, it is refreshed weekly so the
+	// recommendations stay current.
+	refresh := s.data != nil && s.ranking != nil && !s.cfg.NoAutoRefresh && Quiet(now) && !s.status.Running &&
+		now.Sub(s.ranking.GeneratedAt) >= autoRefreshAfter
+	// A test that failed after a refresh is tried again without waiting a week.
+	retest := !refresh && s.data != nil && !s.cfg.NoAutoRefresh && Quiet(now) && !s.status.Running &&
+		!s.retestAt.IsZero() && !now.Before(s.retestAt)
+	if due && (refresh || retest) { // take turns, so one that keeps failing never blocks the other
+		s.refreshTurn = !s.refreshTurn
+		refresh, retest = refresh && s.refreshTurn, retest && s.refreshTurn
+	}
 	s.mu.Unlock()
+	if refresh {
+		_ = s.StartRanking()
+		return
+	}
+	if retest {
+		_ = s.start("backtest", s.testAndRecord)
+		return
+	}
 	if !due {
 		return
 	}
@@ -449,15 +469,10 @@ func (s *Service) updatePortfolio(ctx context.Context, cfg Config) error {
 	if !p.needsRanking(market.ExchangeDate(panel.Dates[len(panel.Dates)-1])) {
 		return nil
 	}
+	shared := cfg
 	cfg.Benchmark = p.Benchmark
-	r, err := s.rank(ctx, cfg)
+	r, panel, err := s.rank(ctx, cfg)
 	if err != nil {
-		return err
-	}
-	s.mu.Lock()
-	s.ranking = r
-	s.mu.Unlock()
-	if err := s.save(ctx, keyRanking, r); err != nil {
 		return err
 	}
 	pd := &Pending{SignalDate: r.AsOf, GeneratedAt: r.GeneratedAt.UTC(), Picks: []string{}, Slots: cfg.TopN, CostBps: cfg.CostBps}
@@ -468,7 +483,21 @@ func (s *Service) updatePortfolio(ctx context.Context, cfg Config) error {
 		}
 	}
 	p.Pending = pd
-	return s.commit(ctx, p)
+	if err := s.commit(ctx, p); err != nil {
+		return err
+	}
+	// The page shows this ranking too, unless it was made against another
+	// benchmark than the settings ask for. Problems here are not the
+	// portfolio's: its month is done.
+	if cfg.Benchmark == shared.Benchmark {
+		if err := s.setRanking(ctx, r, panel); err != nil {
+			s.log.Warn("save the monthly ranking", "err", err)
+		}
+		if err := s.testAndRecord(ctx, cfg); err != nil {
+			s.log.Warn("recommendations after the monthly ranking", "err", err)
+		}
+	}
+	return nil
 }
 
 // lastTradingDay is the newest trading day before today (its daily prices are

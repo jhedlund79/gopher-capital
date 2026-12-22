@@ -58,7 +58,8 @@ type Snapshot struct {
 	OpenPositions  int         `json:"open_positions"`
 }
 
-// DailyState is the per-exchange-date risk state.
+// DailyState is the per-exchange-date risk state. StartEquity leaves out the
+// result of stocks bought by hand.
 type DailyState struct {
 	AccountID   string      `json:"account_id"`
 	Date        string      `json:"date"`
@@ -91,6 +92,8 @@ type Store interface {
 	SetSessionStatus(ctx context.Context, id string, st SessionStatus, endedAt time.Time, notes string, now time.Time) error
 	AccountForSession(ctx context.Context, sessionID string) (broker.Account, error)
 	CountEntriesSince(ctx context.Context, accountID string, since time.Time) (int, error)
+	// ManualRealized is the net result of closed trades bought by hand.
+	ManualRealized(ctx context.Context, accountID string) (money.Cents, error)
 	EnsureDailyState(ctx context.Context, accountID, date string, startEquity money.Cents, now time.Time) (DailyState, error)
 	HaltDay(ctx context.Context, accountID, date, reason string, now time.Time) error
 	SaveSnapshot(ctx context.Context, s Snapshot) error

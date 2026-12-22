@@ -14,7 +14,7 @@ import (
 //   - dry run: nothing is sent; the order is logged, audited and refused
 //     as "dry run: not sent";
 //   - a buy (every buy opens or adds to a long position) needs live
-//     trading armed, no tripwire set, and room under the capital cap
+//     trading armed, no tripwire set, and room under its money limit
 //     (checked here again, whatever path the order came from);
 //   - a sell (exit or protective stop) always goes through, so disarming
 //     never traps a position.
@@ -51,8 +51,8 @@ func (g *Gate) PlaceOrder(ctx context.Context, r alpacapaper.OrderRequest) (alpa
 			return alpacapaper.Order{}, &alpacapaper.RejectedError{Message: why}
 		}
 		if ok, why := g.buyWithinCap(ctx, r); !ok {
-			g.log.Warn("live entry refused: capital cap", "symbol", r.Symbol, "reason", why)
-			return alpacapaper.Order{}, &alpacapaper.RejectedError{Message: "capital cap: " + why}
+			g.log.Warn("live entry refused: money limit", "symbol", r.Symbol, "reason", why)
+			return alpacapaper.Order{}, &alpacapaper.RejectedError{Message: "money limit: " + why}
 		}
 	}
 	g.log.Warn("LIVE ORDER: sending to the real-money account", "symbol", r.Symbol, "side", r.Side, "type", r.Type, "qty", r.Qty,
@@ -73,7 +73,12 @@ func (g *Gate) buyWithinCap(ctx context.Context, r alpacapaper.OrderRequest) (bo
 	if err != nil {
 		return false, err.Error() + " (fail closed)"
 	}
-	return g.m.capCheck(ctx, money.ValueUp(px, qty))
+	// The order is in the local book already, so its symbol tells whose it is.
+	manual, err := g.m.manualSymbols(ctx)
+	if err != nil {
+		return false, err.Error() + " (fail closed)"
+	}
+	return g.m.capCheck(ctx, money.ValueUp(px, qty), manual[r.Symbol])
 }
 
 // Account implements alpacapaper.API.
