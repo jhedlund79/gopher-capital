@@ -2,6 +2,12 @@
 
 _Last updated: 2026-12-22_
 
+## Documentation checkpoint
+- **Completed:** added a level-1 Mermaid architecture diagram to `README.md` showing the dashboard, Go modular monolith, SQLite, Alpaca read-only market data, Ollama, brokers, alerts, and major dependencies.
+- **Test results:** documentation-only change; no code tests required. Mermaid structure and rendered preview still need review.
+- **Files changed:** `README.md`.
+- **Next task:** review the diagram rendering, open a PR, and run tribunal review.
+
 ## Current phase
 **Buy recommendations (2026-12-22, branch `claude/project-thread-rutggb`, from main):** built, D-071: `internal/longterm/recommend.go`, changes in `service.go` and `portfolio.go`, migration 000027, `RecommendationsCard.tsx`, `#/portfolios?buy=`. Checks 2026-12-22: go vet and go test ./... pass, `go test -race ./internal/longterm` passes; tsc, lint, Vitest, Playwright research tests pass; screenshots looked at. Built-in code review: 10 problems found, all fixed. Tribunal (2026-12-22, on 047d330): no serious problems, 2 smaller ones settled (failed test retried after an hour; a stock without its own record can be Buy, now written in D-071). Passed its test on real prices; news part not run with Ollama yet. PR 13, merged into main on Jason's yes (2026-12-22); not installed yet.
 **Buy now (2026-12-22, branch `claude/project-thread-51sfvy`, from main):** built, D-072, no migration. Paper: `internal/invest/now.go`, `POST /portfolios/{id}/orders/now`, `now` on create and order, page `#/portfolios`. Live: `internal/simulation/manual.go`, `internal/risk/manual.go`, `app.BuyLive/SellLive`, `components/LiveBuyCard.tsx` on `#/trading`; locked until Jason switches to live. Not yet run on real Alpaca quotes. Checks 2026-12-22: go vet and go test ./... pass; tsc, lint, build, Vitest 93/93, Playwright pass; screenshots looked at. Tribunal on 2f78f5b: no P0 or P1, its P2 and P3 notes handled. Then, on Jason's ask (2026-12-22), stocks bought by hand were kept apart from the strategy: own money and results (`Engine.value`), own real-money limit, and loss limits that look at and sell only the strategy (`Engine.StopStrategy`). The two limits, $1,000 each, are in Settings (`live.limits`, `PUT /live/limits`) and replace `LIVE_MAX_CAPITAL`. go vet, go test ./..., tsc, Vitest and Playwright pass; tribunal reviewed up to 8e07372: no P0 or P1, two follow-ups (P2, P3) in D-072. PR 14 merged into main 2026-12-22 (3f61c52); not installed yet.

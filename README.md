@@ -50,6 +50,54 @@ A kill switch blocks new trades from the dashboard, the terminal or, once you se
 
 The app listens only on `127.0.0.1` by default, and your Alpaca keys never reach the dashboard or the AI.
 
+## Architecture
+
+```mermaid
+flowchart LR
+  User[User / operator]
+  Dashboard[React dashboard]
+  Launchd[macOS launchd / CLI]
+
+  subgraph Backend[Go modular monolith]
+    API[REST API<br/>/api/v1]
+    App[Application services<br/>scheduler, research, controls]
+    Trading[Trading core<br/>strategy, risk, execution]
+    Backtest[Backtesting]
+  end
+
+  DB[(SQLite)]
+  AlpacaData[Alpaca market data<br/>read-only]
+  Ollama[Ollama<br/>local AI]
+  Sim[Native simulation broker]
+  Paper[Alpaca paper broker]
+  Live[Locked live broker]
+  Alerts[macOS / ntfy alerts]
+
+  User --> Dashboard
+  User --> Launchd
+  Dashboard -->|HTTP + bearer auth| API
+  Launchd -->|runs and schedules| App
+  API --> App
+  App --> Trading
+  App --> Backtest
+  App --> DB
+  Trading -->|validates and sizes| DB
+  Backtest --> DB
+  App -->|market bars, quotes, calendar| AlpacaData
+  Trading -->|advisory analysis| Ollama
+  Trading --> Sim
+  Trading -->|paper mode| Paper
+  Trading -->|live mode, explicitly armed| Live
+  App --> Alerts
+
+  classDef external fill:#f5f5f5,stroke:#737373,color:#171717;
+  classDef control fill:#e5e5e5,stroke:#525252,color:#171717;
+  class AlpacaData,Ollama,DB,Alerts external;
+  class Live control;
+```
+
+The React dashboard and operator commands both reach the same Go application. The backend owns scheduling, research, strategy, risk, execution, reporting, and persistent state. Alpaca is read-only market-data infrastructure; broker implementations receive orders only after backend risk checks. The locked live broker remains disabled unless Jason explicitly enables and arms it.
+
 ## Project documents
 
 - Product requirements: [PROJECT.md](PROJECT.md)

@@ -1,5 +1,7 @@
 # NEXT_SESSION
 
+**Documentation update (2026-12-22):** the level-1 Mermaid architecture diagram is in `README.md`; review its rendering and tribunal feedback on the open PR before merging.
+
 **Newest work (branch `claude/project-thread-rutggb`, 2026-12-22, D-071):** buy recommendations on `#/longterm` (`internal/longterm/recommend.go`, migration 000027). The ranking passed its test on real prices (numbers in D-071); the news part has not run with Ollama yet. After the install: press Refresh ranking (outside trading hours, it uses the local AI), check that the first card says whether the ranking passed its test and that Buy and Watch look sensible. If a later test fails, everything is Watch: that is the intended answer, do not loosen the rules. Migration 000027 has not been tried on a copy of the real database.
 **Known test problem (also on main):** `TestAutopilotAPIEndToEnd` has a data race and times out under `go test -race`; it passes without `-race`.
 
