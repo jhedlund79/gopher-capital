@@ -183,39 +183,29 @@ func merge(all []parsed) (parsed, error) {
 	seen := map[string]bool{}
 	for _, p := range all {
 		p.key()
-		before := len(out.rows) // the lines of earlier sheets
-		used := map[int]bool{}
-		for _, r := range p.rows {
+		earlier := slices.Clone(out.rows)
+		// The same line first, then one that only one side names.
+		twins := pair(p.rows, earlier, 2, func(r, x parsedRow, rank int) bool {
+			return r.sameNumbers(x) && (rank == 0 && x.vest.Key == r.vest.Key || rank == 1 && x.named() != r.named())
+		})
+		for i, r := range p.rows {
 			base := r.vest.Key // the sale has the same one
-			twin := -1         // an earlier line that is or may be the same
-			for k, x := range out.rows[:before] {
-				if used[k] || !r.sameNumbers(x) {
-					continue
-				}
-				// The same line first, then one that only one side names.
-				if x.vest.Key == base || twin < 0 || out.rows[twin].named() == r.named() && x.named() != r.named() {
-					twin = k
-				}
-				if x.vest.Key == base {
-					break
-				}
-			}
-			if twin >= 0 {
-				used[twin] = true
-				x := out.rows[twin]
-				switch {
-				case x.vest.Key == base && r.named(), x.named() && !r.named():
+			if twin := twins[i]; twin >= 0 {
+				x := earlier[twin]
+				if x.named() { // or the same line, named too
 					p.skip(r.line, "also on "+x.sheet)
 					continue
-				case r.named() && !x.named(): // the details replace the overview
+				}
+				if r.named() { // the details replace the overview
 					out.rows[twin] = r
 					out.skipped = append(out.skipped, Skipped{Sheet: x.sheet, Line: x.line, Reason: "also on " + r.sheet})
 					delete(seen, x.vest.Key)
 					seen[base] = true
 					continue
-				default:
-					r.note = "a line with the same date and shares is on " + x.sheet + ". Check that it is another grant"
 				}
+			}
+			if k := slices.IndexFunc(earlier, r.sameNumbers); k >= 0 {
+				r.note = "a line with the same date and shares is on " + earlier[k].sheet + ". Check that it is another grant"
 			}
 			k := base
 			for n := 2; seen[k]; n++ {

@@ -365,6 +365,18 @@ func TestScheduledVestReleasedOnAnotherDay(t *testing.T) {
 	}
 }
 
+func TestSameGrantOnTwoSheetsInOtherOrder(t *testing.T) {
+	head := []string{"Vest Date", "Quantity", "Grant Number"}
+	g1, g2 := []string{"01/15/2026", "10", "G1"}, []string{"01/15/2026", "10", "G2"}
+	p, err := parseTables([]table{{name: "sheet 1", rows: [][]string{head, g1}}, {name: "sheet 2", rows: [][]string{head, g2, g1}}}, "AXP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pl := plan(p, nil, nil); pl.Adds != 2 || pl.Skips != 1 {
+		t.Fatalf("%+v", pl)
+	}
+}
+
 func TestLessThanOneShareForTaxes(t *testing.T) {
 	v := Vest{ID: 1, Date: "2026-01-15", Grant: "G", Shares: sh(1), Withheld: sh(1) * 4 / 10, WithheldKnown: true}
 	pl := planOf(t, "Date Acquired,Date Sold,Quantity,Total Proceeds\n01/15/2026,01/16/2026,0.4,120\n", []Vest{v}, nil)
