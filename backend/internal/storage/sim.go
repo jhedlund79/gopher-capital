@@ -471,6 +471,36 @@ func (s *SimStore) ManualRealized(ctx context.Context, accountID string) (money.
 	return money.Cents(n), err
 }
 
+// ManualSymbols are the stocks held or being bought by hand.
+func (s *SimStore) ManualSymbols(ctx context.Context) (map[string]bool, error) {
+	return s.set(ctx, `SELECT p.symbol FROM positions p JOIN orders o ON o.id = p.entry_order_id WHERE o.signal_uid LIKE 'manual|%'
+		UNION SELECT symbol FROM orders WHERE signal_uid LIKE 'manual|%' AND status IN ('accepted', 'partially_filled')`)
+}
+
+// ManualOrders are the ids of the orders that opened or closed a stock bought
+// by hand.
+func (s *SimStore) ManualOrders(ctx context.Context, accountID string) (map[string]bool, error) {
+	return s.set(ctx, `SELECT id FROM orders WHERE account_id = ?1 AND signal_uid LIKE 'manual|%'
+		UNION SELECT t.exit_order_id FROM trades t JOIN orders o ON o.id = t.entry_order_id WHERE t.account_id = ?1 AND o.signal_uid LIKE 'manual|%'`, accountID)
+}
+
+func (s *SimStore) set(ctx context.Context, q string, args ...any) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		out[v] = true
+	}
+	return out, rows.Err()
+}
+
 // PaperFills lists fills booked from Alpaca paper that carry the quote
 // seen at submit (bid and ask both set), newest first, for fill
 // calibration. All accounts are included: calibration measures the

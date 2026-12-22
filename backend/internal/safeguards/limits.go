@@ -20,6 +20,9 @@ const (
 	DefaultOrdersPerDay    = 20   // all orders per exchange day (runaway breaker)
 )
 
+// sourceLossLimit is the kill switch source of a breached limit.
+const sourceLossLimit = "loss_limit"
+
 // LossState is the persisted account-level loss tracking. A breach engages
 // the kill switch (and flattens); releasing the kill switch re-arms the
 // limits from the equity at that moment.
@@ -51,7 +54,7 @@ type EquityPoint struct {
 // LossDeps are the extra inputs the account-level limits need. All are
 // optional; without them the limits are not checked.
 type LossDeps struct {
-	// Equity is the active account's current equity (ok=false: no session).
+	// Equity is the strategy's current equity in the active account (ok=false: no session).
 	Equity func(ctx context.Context) (accountID string, equity money.Cents, ok bool, err error)
 	// EquitySince lists equity snapshots of the account since t, oldest first.
 	EquitySince func(ctx context.Context, accountID string, since time.Time) ([]EquityPoint, error)
@@ -180,7 +183,7 @@ func (m *Manager) CheckLossLimits(ctx context.Context) (LossState, error) {
 		if err := m.save(ctx, KeyLossLimits, s); err != nil {
 			return s, err
 		}
-		if _, err := m.Engage(ctx, "account limit: "+breach, "loss_limit", flatten); err != nil {
+		if _, err := m.Engage(ctx, "account limit: "+breach, sourceLossLimit, flatten); err != nil {
 			return s, err
 		}
 		return s, nil

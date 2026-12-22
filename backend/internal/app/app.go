@@ -239,6 +239,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			Disarm: func(ctx context.Context, reason, source string) (any, error) {
 				return a.DisarmLive(ctx, reason, source)
 			},
+			Limits: func(ctx context.Context, strategy, manual money.Cents) (any, error) {
+				return a.SetLiveLimits(ctx, strategy, manual)
+			},
 			Buy: a.BuyLive, Sell: a.SellLive,
 		},
 	})

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -121,8 +122,24 @@ type reportsData struct {
 func (d reportsData) AccountForSession(ctx context.Context, id string) (broker.Account, error) {
 	return d.sim.AccountForSession(ctx, id)
 }
+
+// AllTrades and AllFills leave out stocks bought by hand: the reports, the
+// profit check and the autopilot judge the strategy (D-072).
+func (d reportsData) AllTrades(ctx context.Context, acct string) ([]broker.Trade, error) {
+	ts, err := d.InsightsStore.AllTrades(ctx, acct)
+	if err != nil {
+		return nil, err
+	}
+	manual, err := d.sim.ManualOrders(ctx, acct)
+	return slices.DeleteFunc(ts, func(t broker.Trade) bool { return manual[t.EntryOrderID] }), err
+}
 func (d reportsData) AllFills(ctx context.Context, acct string) ([]broker.Fill, error) {
-	return d.sim.AllFills(ctx, acct)
+	fs, err := d.sim.AllFills(ctx, acct)
+	if err != nil {
+		return nil, err
+	}
+	manual, err := d.sim.ManualOrders(ctx, acct)
+	return slices.DeleteFunc(fs, func(f broker.Fill) bool { return manual[f.OrderID] }), err
 }
 func (d reportsData) Snapshots(ctx context.Context, acct string, since time.Time, limit int) ([]simulation.Snapshot, error) {
 	return d.sim.Snapshots(ctx, acct, since, limit)

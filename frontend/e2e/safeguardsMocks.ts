@@ -61,8 +61,8 @@ export const calibration = {
 export const stops = { enabled: false, active: [], recent: [] }
 
 export const liveView = {
-  active: false, dry_run: true, host: 'api.alpaca.markets', state: { armed: false, cap_cents: 0 }, max_capital_cents: 10_000,
-  phrase: 'ARM LIVE TRADING WITH $100.00', can_arm: false,
+  active: false, dry_run: true, host: 'api.alpaca.markets', state: { armed: false, cap_cents: 0 }, limits: { strategy_cents: 100_000, manual_cents: 100_000 },
+  phrase: 'ARM LIVE TRADING WITH $1000.00 AND $1000.00 FOR MY OWN BUYS', can_arm: false,
   blockers: ['TRADING_MODE=live and LIVE_TRADING_ENABLED=true are not both set'], tripwires: [], dry_run_orders: [],
 }
 

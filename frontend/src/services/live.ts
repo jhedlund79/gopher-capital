@@ -1,5 +1,5 @@
 import { authed, request as send } from '@/services/request'
-import type { LiveOrder, LiveState, LiveView } from '@/types/live'
+import type { LiveLimits, LiveOrder, LiveState, LiveView } from '@/types/live'
 
 const BASE = '/api/v1'
 
@@ -25,7 +25,7 @@ const post = (token: string, body: unknown): RequestInit => ({
 
 export const getLive = (signal?: AbortSignal) =>
   request<LiveView>('/live', { signal }).then((v) => {
-    if (typeof v?.active !== 'boolean' || !v.state || !Array.isArray(v.blockers)) throw new Error('unexpected live response')
+    if (typeof v?.active !== 'boolean' || !v.state || !v.limits || !Array.isArray(v.blockers)) throw new Error('unexpected live response')
     return v
   })
 
@@ -34,6 +34,9 @@ export const armLive = (phrase: string, token: string) => request<LiveState>('/l
 
 export const disarmLive = (token: string, reason = 'disarmed from the dashboard') =>
   request<LiveState>('/live/disarm', post(token, { reason, source: 'api' }))
+
+/** Changes the real-money limits. Raising one disarms. */
+export const saveLiveLimits = (l: LiveLimits, token: string) => send<LiveView>('/live/limits', authed('PUT', token, l))
 
 /** Buys with real money (or logs it in dry run). The same id never buys twice. */
 export const buyLive = (o: { request_id: string; symbol: string; amount_cents: number }, token: string) => send<LiveOrder>('/live/buy', authed('POST', token, o))

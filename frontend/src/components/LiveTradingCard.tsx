@@ -20,9 +20,9 @@ import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { ago, usd } from '@/lib/format'
+import { ago, num, usd } from '@/lib/format'
 import { rememberManualToken, tokenOf, type TokenState } from '@/lib/token'
-import { armLive, disarmLive, getLive } from '@/services/live'
+import { armLive, disarmLive, getLive, saveLiveLimits } from '@/services/live'
 import type { LiveView } from '@/types/live'
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -87,8 +87,8 @@ function ArmDialog({ view, token, onDone }: { view: LiveView; token: string; onD
         <DialogHeader>
           <DialogTitle>Arm real-money trading?</DialogTitle>
           <DialogDescription>
-            The app will send real entry orders to your Alpaca live account, with at most {usd(view.max_capital_cents)} at risk. The kill switch, any
-            loss limit or a reconciliation mismatch disarms it. Exits always keep working.
+            The app will send real entry orders to your Alpaca live account, with at most {usd(view.limits.strategy_cents)} at risk by the strategy and{' '}
+            {usd(view.limits.manual_cents)} in stocks you buy yourself. The kill switch, any loss limit or a reconciliation mismatch disarms it. Exits always keep working.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
@@ -115,8 +115,60 @@ function ArmDialog({ view, token, onDone }: { view: LiveView; token: string; onD
   )
 }
 
+/** How much real money the strategy and the owner's own purchases may each use. */
+function LimitsForm({ view, token, onDone }: { view: LiveView; token: string; onDone: () => void }) {
+  const text = (c: number) => String(c / 100)
+  const [strategy, setStrategy] = useState(text(view.limits.strategy_cents))
+  const [manual, setManual] = useState(text(view.limits.manual_cents))
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<{ bad: boolean; text: string } | null>(null)
+  const next = { strategy_cents: Math.round(num(strategy, -1) * 100), manual_cents: Math.round(num(manual, -1) * 100) }
+  const valid = next.strategy_cents >= 100 && next.manual_cents >= 0 && next.strategy_cents <= 10_000_000 && next.manual_cents <= 10_000_000
+  const raised = next.strategy_cents > view.limits.strategy_cents || next.manual_cents > view.limits.manual_cents
+  const changed = next.strategy_cents !== view.limits.strategy_cents || next.manual_cents !== view.limits.manual_cents
+  const save = async () => {
+    setBusy(true)
+    setNote(null)
+    try {
+      await saveLiveLimits(next, token)
+      setNote({ bad: false, text: 'Limits saved.' })
+      onDone()
+    } catch (e) {
+      setNote({ bad: true, text: errText(e) })
+    } finally {
+      setBusy(false)
+    }
+  }
+  const row = (id: string, label: string, value: string, set: (v: string) => void, used: number | undefined, limit: number) => (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <Input id={id} inputMode="decimal" autoComplete="off" value={value} onChange={(e) => set(e.target.value)} />
+      {view.active && <Progress value={used !== undefined && limit > 0 ? Math.min(100, (used / limit) * 100) : 0} aria-label={`${label}, in use`} />}
+      <p className="text-muted-foreground text-xs">{view.active ? (used === undefined ? 'In use: unavailable' : `${usd(used)} in use`) : 'Applies once you switch to live'}</p>
+    </div>
+  )
+  return (
+    <form className="space-y-3 rounded-lg border p-4" data-testid="live-limits" onSubmit={(e) => { e.preventDefault(); void save() }}>
+      <div>
+        <p className="text-sm font-medium">Real-money limits</p>
+        <p className="text-muted-foreground text-xs">The most that can be invested at once. They are separate: neither uses up the other.</p>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {row('live-limit-strategy', 'Strategy ($)', strategy, setStrategy, view.exposure?.strategy_cents, view.limits.strategy_cents)}
+        {row('live-limit-manual', 'Your own purchases ($)', manual, setManual, view.exposure?.manual_cents, view.limits.manual_cents)}
+      </div>
+      {!valid && <p className="text-destructive text-xs">Enter $1 to $100,000 for the strategy and $0 to $100,000 for your own purchases.</p>}
+      {view.state.armed && valid && raised && <p className="text-xs">Raising a limit disarms live trading. You arm it again with the new amounts.</p>}
+      {note && <p className={`text-xs ${note.bad ? 'text-destructive' : ''}`} role="status">{note.text}</p>}
+      <Button type="submit" size="sm" variant="outline" disabled={!token || !valid || !changed || busy}>
+        {busy && <Loader2 className="animate-spin" />} Save limits
+      </Button>
+    </form>
+  )
+}
+
 /** Settings: the real-money lock (D-057). Shows whether the live broker is
- * configured, dry run, arming, the capital cap and what blocks arming.
+ * configured, dry run, arming, the money limits and what blocks arming.
  * Enabling live mode is only possible in .env; arming needs the typed phrase. */
 export function LiveTradingCard({ token }: { token: TokenState }) {
   const [v, setV] = useState<LiveView | null>(null)
@@ -153,7 +205,6 @@ export function LiveTradingCard({ token }: { token: TokenState }) {
   }
 
   const s = v ? liveStatus(v) : 'off'
-  const pct = v && v.exposure_cents !== undefined && v.max_capital_cents > 0 ? Math.min(100, (v.exposure_cents / v.max_capital_cents) * 100) : 0
   return (
     <Card data-testid="live-trading" className={s === 'armed' ? 'border-destructive border-2' : ''}>
       <CardHeader>
@@ -179,12 +230,11 @@ export function LiveTradingCard({ token }: { token: TokenState }) {
         {!v && !error && <Skeleton className="h-40 w-full" />}
         {v && (
           <>
-            <div className="grid gap-4 sm:grid-cols-4">
+            <div className="grid gap-4 sm:grid-cols-3">
               <Stat label="Account" value={v.active ? v.host : 'not configured'} />
-              <Stat label="Capital cap" value={usd(v.max_capital_cents)} hint="LIVE_MAX_CAPITAL; changing it disarms" />
               <Stat
                 label="At risk now"
-                value={v.exposure_cents !== undefined ? usd(v.exposure_cents) : '—'}
+                value={v.exposure ? usd(v.exposure.strategy_cents + v.exposure.manual_cents) : '—'}
                 hint={v.exposure_error ? `unavailable: ${v.exposure_error}` : 'positions + open buys'}
               />
               <Stat
@@ -193,7 +243,7 @@ export function LiveTradingCard({ token }: { token: TokenState }) {
                 hint={v.state.armed ? `by ${v.state.armed_by ?? 'api'}` : v.state.disarm_reason}
               />
             </div>
-            {v.active && <Progress value={pct} aria-label="capital at risk" />}
+            <LimitsForm key={`${v.limits.strategy_cents}/${v.limits.manual_cents}`} view={v} token={t} onDone={() => { rememberManualToken(token); reload() }} />
             {v.tripwires.length > 0 && (
               <Alert variant="destructive">
                 <TriangleAlert />

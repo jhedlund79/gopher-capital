@@ -152,7 +152,7 @@ func (a *App) buildSafeguards(ctx context.Context) error {
 		checks := g.Guard(ctx, r)
 		if a.live != nil {
 			// live_armed and live_capital_cap (only with the live broker).
-			checks = append(checks, a.live.GuardChecks(ctx, r.EstCost)...)
+			checks = append(checks, a.live.GuardChecks(ctx, r.EstCost, r.Manual)...)
 		}
 		return checks
 	})

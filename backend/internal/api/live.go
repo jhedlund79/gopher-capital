@@ -19,6 +19,9 @@ type LiveOptions struct {
 	Status func(ctx context.Context) (any, error)
 	Arm    func(ctx context.Context, phrase, source string) (any, error)
 	Disarm func(ctx context.Context, reason, source string) (any, error)
+	// Limits changes how much real money the strategy and purchases by hand
+	// may each use; raising one disarms.
+	Limits func(ctx context.Context, strategy, manual money.Cents) (any, error)
 	Buy    func(ctx context.Context, id, symbol string, amount money.Cents) (LiveOrder, error)
 	Sell   func(ctx context.Context, symbol string) (LiveOrder, error)
 }
@@ -87,6 +90,26 @@ func (s *server) registerLive(mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, v)
 	})
+	if o.Limits != nil {
+		mux.HandleFunc("PUT /api/v1/live/limits", func(w http.ResponseWriter, r *http.Request) {
+			var b struct {
+				Strategy *money.Cents `json:"strategy_cents"`
+				Manual   *money.Cents `json:"manual_cents"`
+			}
+			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&b); err != nil || b.Strategy == nil || b.Manual == nil {
+				writeError(w, http.StatusBadRequest, "strategy_cents and manual_cents are required")
+				return
+			}
+			v, err := o.Limits(r.Context(), *b.Strategy, *b.Manual)
+			if err != nil {
+				writeError(w, http.StatusConflict, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, v)
+		})
+	}
 	// Not cut short when the page is closed: an order must be booked.
 	order := func(w http.ResponseWriter, r *http.Request, send func(ctx context.Context, id, symbol string, amount money.Cents) (LiveOrder, error)) {
 		var b struct {

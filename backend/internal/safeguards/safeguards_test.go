@@ -59,6 +59,9 @@ func (e *fakeEngine) EmergencyStop(context.Context, string) error {
 	e.stops++
 	return nil
 }
+func (e *fakeEngine) StopStrategy(ctx context.Context, reason string) error {
+	return e.EmergencyStop(ctx, reason)
+}
 func (e *fakeEngine) AccountID(context.Context) string { return "acct1" }
 
 type fakeRemote struct {

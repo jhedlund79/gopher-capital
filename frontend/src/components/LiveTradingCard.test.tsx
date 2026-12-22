@@ -9,9 +9,9 @@ const base = (over: Partial<LiveView> = {}): LiveView => ({
   dry_run: false,
   host: 'api.alpaca.markets',
   state: { armed: false, cap_cents: 0 },
-  max_capital_cents: 10_000,
-  exposure_cents: 2_500,
-  phrase: 'ARM LIVE TRADING WITH $100.00',
+  limits: { strategy_cents: 100_000, manual_cents: 100_000 },
+  exposure: { strategy_cents: 2_500, manual_cents: 40_000 },
+  phrase: 'ARM LIVE TRADING WITH $1000.00 AND $1000.00 FOR MY OWN BUYS',
   can_arm: true,
   blockers: [],
   tripwires: [],
@@ -53,12 +53,33 @@ describe('LiveTradingCard', () => {
     fireEvent.click(await screen.findByTestId('live-arm'))
     const confirm = await screen.findByTestId('live-arm-confirm')
     expect(confirm).toBeDisabled()
-    fireEvent.change(screen.getByLabelText(/Type/), { target: { value: 'ARM LIVE TRADING WITH $250.00' } })
+    fireEvent.change(screen.getByLabelText(/Type/), { target: { value: 'ARM LIVE TRADING WITH $2000.00 AND $1000.00 FOR MY OWN BUYS' } })
     expect(confirm).toBeDisabled()
-    fireEvent.change(screen.getByLabelText(/Type/), { target: { value: 'ARM LIVE TRADING WITH $100.00' } })
+    fireEvent.change(screen.getByLabelText(/Type/), { target: { value: 'ARM LIVE TRADING WITH $1000.00 AND $1000.00 FOR MY OWN BUYS' } })
     expect(confirm).toBeEnabled()
     fireEvent.click(confirm)
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/live/arm'))).toBe(true))
-    expect(calls.find((c) => c.url.endsWith('/live/arm'))?.body).toContain('ARM LIVE TRADING WITH $100.00')
+    expect(calls.find((c) => c.url.endsWith('/live/arm'))?.body).toContain('ARM LIVE TRADING WITH $1000.00 AND $1000.00 FOR MY OWN BUYS')
+  })
+
+  it('saves separate limits, and says that raising one disarms', async () => {
+    let body: unknown
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+      if (url.endsWith('/live/limits')) body = JSON.parse(String(init?.body))
+      return Promise.resolve(new Response(JSON.stringify(base({ state: { armed: true, cap_cents: 100_000 } })), { status: 200 }))
+    }))
+    render(<LiveTradingCard token={token} />)
+    const own = await screen.findByLabelText('Your own purchases ($)')
+    const save = screen.getByRole('button', { name: 'Save limits' })
+    expect(screen.getByText('$400.00 in use')).toBeInTheDocument()
+    expect(save).toBeDisabled()
+    fireEvent.change(own, { target: { value: '500' } })
+    expect(screen.queryByText(/Raising a limit disarms/)).toBeNull()
+    fireEvent.change(own, { target: { value: '' } })
+    expect(save).toBeDisabled()
+    fireEvent.change(own, { target: { value: '1500' } })
+    expect(screen.getByText(/Raising a limit disarms/)).toBeInTheDocument()
+    fireEvent.click(save)
+    await waitFor(() => expect(body).toEqual({ strategy_cents: 100_000, manual_cents: 150_000 }))
   })
 })

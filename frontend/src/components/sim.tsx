@@ -42,19 +42,19 @@ export function KpiStrip({ v }: { v: SimulationView }) {
   const s = v.session
   const start = s?.starting_capital_cents ?? 100000
   const equity = v.valuation?.equity_cents ?? v.account?.cash_cents ?? start
-  // Stocks bought by hand use none of the strategy's limits (D-072).
+  // Stocks bought by hand are not in any of these amounts (D-072).
   const own = (v.valuation?.positions ?? []).filter((p) => !p.manual)
   const byHand = (v.valuation?.positions.length ?? 0) - own.length
   const pct = ((equity - start) / start) * 100
   return (
     <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-      <Kpi label="Equity" value={usd(equity)} sub={`Start ${usd(start)}`} />
+      <Kpi label="Equity" value={usd(equity)} sub={`Start ${usd(start)}${byHand ? ' · strategy only' : ''}`} />
       <Kpi label="Total P&L" value={<Pnl cents={equity - start} />} sub={`${pct >= 0 ? '+' : '−'}${Math.abs(pct).toFixed(2)}%`} />
-      <Kpi label="Today" value={<Pnl cents={v.day_pnl_cents} />} sub={`${byHand ? 'Strategy only · loss' : 'Loss'} limit ${usd(v.limits.daily_loss_limit_cents)}`} />
+      <Kpi label="Today" value={<Pnl cents={v.day_pnl_cents} />} sub={`Loss limit ${usd(v.limits.daily_loss_limit_cents)}`} />
       <Kpi
         label="Positions"
         value={`${own.length} / ${v.limits.max_open_positions}`}
-        sub={`Exposure ${usd(own.reduce((sum, p) => sum + p.market_value_cents, 0))} of ${usd(v.limits.max_exposure_cents)}${byHand ? ` · ${byHand} by hand` : ''}`}
+        sub={`Exposure ${usd(v.valuation?.positions_value_cents ?? 0)} of ${usd(v.limits.max_exposure_cents)}${byHand ? ` · ${byHand} by hand` : ''}`}
       />
       <Kpi label="Entries today" value={`${v.trades_today} / ${v.limits.max_trades_per_day}`} sub={`Cash ${usd(v.valuation?.cash_cents ?? v.account?.cash_cents)}`} />
     </div>

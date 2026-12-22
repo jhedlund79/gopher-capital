@@ -15,34 +15,27 @@ type ManualRequest struct {
 	QuoteIssue  string
 }
 
-// CheckManual applies the account's limits to a purchase by hand. It uses none
-// of the strategy's position slots, trades a day or money: the cash the
-// strategy may still invest has to stay free. The rules
-// about a strategy's signal (its age, the AI, a stop and the risk per trade,
-// market context, minimum price) do not apply: the owner decided. It is never
+// CheckManual applies the basic order rules to a purchase by hand. The
+// strategy's limits (positions, trades a day, money, loss, signal, stop) are
+// not the owner's: their purchases have a money limit of their own, checked by
+// the live lock (package live) with the other safeguards. A purchase is never
 // made smaller than asked, only refused.
 func (l Limits) CheckManual(s State, r ManualRequest) Decision {
 	d := Decision{EstPrice: r.EstPrice, SizeScale: 1, Allowed: true}
-	add := func(name string, ok bool, format string, a ...any) {
-		c := Check{Name: name, Passed: ok, Blocking: true, Detail: fmt.Sprintf(format, a...)}
+	add := func(name string, ok bool, yes, no string) {
+		c := Check{Name: name, Passed: ok, Blocking: true, Detail: yes}
+		if !ok {
+			c.Detail = no
+		}
 		d.Checks = append(d.Checks, c)
 		if !ok && d.Allowed {
 			d.Allowed, d.Reason = false, c.Name+": "+c.Detail
 		}
 	}
-	yesNo := func(ok bool, yes, no string) string {
-		if ok {
-			return yes
-		}
-		return no
-	}
-	add("session_running", s.SessionRunning, "%s", yesNo(s.SessionRunning, "trading session running", "the trading session is paused or over"))
-	add("not_halted", !s.Halted, "%s", yesNo(!s.Halted, "trading not halted", "trading is halted today: "+s.HaltReason))
-	add("market_open", s.MarketOpen, "%s", yesNo(s.MarketOpen, "regular session open", "the market is closed"))
-	add("fresh_quote", r.QuoteUsable && r.EstPrice > 0, "%s", yesNo(r.QuoteUsable, "quote usable", "no usable current price: "+r.QuoteIssue))
-	held := s.HasPosition || s.HasOpenOrder
-	add("no_duplicate", !held, "%s", yesNo(!held, "not held yet", r.Symbol+" is already held or being bought"))
-	add("daily_loss", s.DayPnL > -l.DailyLossLimit, "day P&L %s (shutdown at -%s)", s.DayPnL, l.DailyLossLimit)
+	add("session_running", s.SessionRunning, "trading session running", "the trading session is paused or over")
+	add("market_open", s.MarketOpen, "regular session open", "the market is closed")
+	add("fresh_quote", r.QuoteUsable && r.EstPrice > 0, "quote usable", "no usable current price: "+r.QuoteIssue)
+	add("no_duplicate", !s.HasPosition && !s.HasOpenOrder, "not held yet", r.Symbol+" is already held or being bought")
 	if r.EstPrice > 0 && r.Amount > 0 {
 		d.Qty = money.SharesFor(r.Amount, r.EstPrice)
 		if !l.FractionalShares {
@@ -50,13 +43,8 @@ func (l Limits) CheckManual(s State, r ManualRequest) Decision {
 		}
 		d.EstCost = money.ValueUp(r.EstPrice, d.Qty)
 	}
-	add("position_size", d.Qty > 0 && r.Amount >= l.MinOrderValue, "%s buys %s shares (smallest order %s)", r.Amount, d.Qty, l.MinOrderValue)
-	add("max_position_value", d.EstCost <= l.MaxPositionValue, "%s in one stock (max %s)", d.EstCost, l.MaxPositionValue)
-	free := s.Cash - s.ReservedCash
-	add("no_leverage", d.EstCost <= free, "cost %s, cash available %s", d.EstCost, free)
-	keep := max(l.MaxExposure-s.Exposure, 0)
-	add("strategy_money", d.EstCost <= free-keep, "cost %s, but at most %s can be spent by hand: %s of the %s cash stays free for the strategy",
-		d.EstCost, max(free-keep, 0), min(keep, free), free)
+	size := fmt.Sprintf("%s buys %s shares (smallest order %s)", r.Amount, d.Qty, l.MinOrderValue)
+	add("position_size", d.Qty > 0 && r.Amount >= l.MinOrderValue, size, size)
 	if !d.Allowed {
 		d.Qty, d.EstCost = 0, 0
 		return d

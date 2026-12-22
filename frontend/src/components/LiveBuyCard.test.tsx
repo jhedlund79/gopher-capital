@@ -9,7 +9,7 @@ import type { LiveView } from '@/types/live'
 import { LiveBuyCard } from './LiveBuyCard'
 
 const live = (over: Partial<LiveView>): LiveView => ({ active: true, dry_run: false, host: 'api.alpaca.markets', state: { armed: true, cap_cents: 10_000 },
-  max_capital_cents: 10_000, phrase: '', can_arm: false, blockers: [], tripwires: [], dry_run_orders: [], ...over })
+  limits: { strategy_cents: 100_000, manual_cents: 100_000 }, phrase: '', can_arm: false, blockers: [], tripwires: [], dry_run_orders: [], ...over })
 const ko: PositionView = { symbol: 'KO', qty: 1, cost_basis_cents: 7000, opened_at: '2027-01-25T15:00:00Z', mark: 71, mark_source: 'quote', market_value_cents: 7100, unrealized_pnl_cents: 100, manual: true }
 
 let current: LiveView

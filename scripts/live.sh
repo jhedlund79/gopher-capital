@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Real-money lock (DECISIONS.md D-057).
 #   scripts/live.sh keys     store the LIVE Alpaca key id and secret in the macOS Keychain (prompts; never in .env)
-#   scripts/live.sh status   show mode, dry run, arming state, cap, exposure and what blocks arming
+#   scripts/live.sh status   show mode, dry run, arming state, limits, exposure and what blocks arming
 #   scripts/live.sh arm      arm live trading: shows the phrase, you type it exactly (server must be running)
 #   scripts/live.sh disarm   stop new real-money entries (exits keep working)
 set -euo pipefail
@@ -40,7 +40,7 @@ case "${1:-status}" in
     st="$(curl -fsS -H "Authorization: Bearer $token" "$base/live")"
     phrase="$(printf '%s' "$st" | sed -n 's/.*"phrase":"\([^"]*\)".*/\1/p')"
     [[ -n "$phrase" ]] || { echo "Could not read the live status: $st" >&2; exit 1; }
-    echo "Arming lets the app send REAL-MONEY entry orders to Alpaca, up to the cap in the phrase."
+    echo "Arming lets the app send REAL-MONEY entry orders to Alpaca, up to the limits in the phrase."
     echo "Disarm any time with: make disarm-live   (or the kill switch)"
     echo
     echo "Type exactly:  $phrase"

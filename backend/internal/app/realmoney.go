@@ -28,10 +28,10 @@ var keychainRunner live.Runner
 // LIVE_TRADING_ENABLED=true makes it active (D-057).
 func (a *App) buildLiveManager(ctx context.Context, remote live.Remote) error {
 	m, err := live.New(ctx, live.Deps{
-		Store: a.db.Insights(),
-		Config: live.Config{Active: a.cfg.LiveBrokerActive(), DryRun: a.cfg.LiveDryRun,
-			MaxCapital: money.Nearest(a.cfg.LiveMaxCapital)},
-		Remote: remote,
+		Store:         a.db.Insights(),
+		Config:        live.Config{Active: a.cfg.LiveBrokerActive(), DryRun: a.cfg.LiveDryRun, Limits: live.DefaultLimits},
+		Remote:        remote,
+		ManualSymbols: a.db.Simulation().ManualSymbols,
 		// Outside the database and never backed up: a restored or copied
 		// database cannot bring an armed state back (D-057).
 		MarkerPath: filepath.Join(filepath.Dir(a.cfg.DatabasePath), "live-armed"),
@@ -90,6 +90,9 @@ func (a *App) liveBrokerFactory(ctx context.Context) (simulation.BrokerFactory, 
 	if err := a.buildLiveManager(ctx, c); err != nil {
 		return nil, err
 	}
+	if v := a.cfg.LiveMaxCapitalIgnored; v != "" {
+		a.log.Warn("LIVE_MAX_CAPITAL in .env is no longer used: the real-money limits are in Settings", "value", v)
+	}
 	gate := live.NewGate(c, a.live, a.log.With("component", "live_gate"))
 	a.paper = c // read-only use by the safeguards (account, positions, orders)
 	if a.cfg.PaperTradeStream {
@@ -103,8 +106,7 @@ func (a *App) liveBrokerFactory(ctx context.Context) (simulation.BrokerFactory, 
 	if a.cfg.LiveDryRun {
 		a.log.Warn("LIVE BROKER IN DRY RUN: reading the real-money account, orders are logged and never sent", "host", alpacapaper.LiveHost)
 	} else {
-		a.log.Warn("LIVE BROKER ACTIVE: real-money orders are sent once Jason arms live trading", "host", alpacapaper.LiveHost,
-			"max_capital", money.Nearest(a.cfg.LiveMaxCapital).String())
+		a.log.Warn("LIVE BROKER ACTIVE: real-money orders are sent once Jason arms live trading", "host", alpacapaper.LiveHost)
 	}
 	return func(store sim.Store, prices sim.PriceSource, ec sim.Config) (simulation.ExecBroker, error) {
 		cfg := alpacapaper.Config{Execution: ec, Name: "alpaca_live"}
@@ -143,6 +145,14 @@ func (a *App) ArmLive(ctx context.Context, phrase, source string) (live.State, e
 	return a.live.Arm(ctx, phrase, source)
 }
 
+// SetLiveLimits changes the real-money limits (bearer-token API only).
+func (a *App) SetLiveLimits(ctx context.Context, strategy, manual money.Cents) (live.View, error) {
+	if err := a.live.SetLimits(ctx, live.Limits{Strategy: strategy, Manual: manual}, "api"); err != nil {
+		return live.View{}, err
+	}
+	return a.live.Status(ctx)
+}
+
 // DisarmLive stops real-money entries.
 func (a *App) DisarmLive(ctx context.Context, reason, source string) (live.State, error) {
 	return a.live.Disarm(ctx, reason, source)
@@ -154,8 +164,8 @@ var (
 )
 
 // BuyLive buys a dollar amount of a stock in the live account because the
-// owner asked for it (D-072). It passes the account limits, the pre-trade
-// safeguards, the arming lock and the capital cap like every other entry. In
+// owner asked for it (D-072). It passes the pre-trade safeguards, the arming lock
+// and its own money limit. In
 // dry run the order is logged and not sent.
 func (a *App) BuyLive(ctx context.Context, id, symbol string, amount money.Cents) (api.LiveOrder, error) {
 	symbol = strings.ToUpper(strings.TrimSpace(symbol))

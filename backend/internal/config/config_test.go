@@ -61,8 +61,6 @@ func TestRejectsUnsafeOrInvalid(t *testing.T) {
 		"live enabled in paper": {"TRADING_MODE": "paper", "LIVE_TRADING_ENABLED": "true", "ALPACA_API_KEY": "k", "ALPACA_SECRET_KEY": "s"},
 		"live paper broker on":  {"TRADING_MODE": "live", "LIVE_TRADING_ENABLED": "true", "PAPER_BROKER_ENABLED": "true", "ALPACA_API_KEY": "k", "ALPACA_SECRET_KEY": "s"},
 		"data cost negative":    {"MARKET_DATA_MONTHLY_COST": "-1"},
-		"live cap zero":         {"LIVE_MAX_CAPITAL": "0"},
-		"live cap huge":         {"LIVE_MAX_CAPITAL": "1000000"},
 	}
 	for name, env := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -229,7 +227,7 @@ func TestLiveBrokerSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.LiveBrokerActive() || c.LiveTradingEnabled || !c.LiveDryRun || c.LiveMaxCapital != 100 || c.EffectiveTradingMode() != "simulation" {
+	if c.LiveBrokerActive() || c.LiveTradingEnabled || !c.LiveDryRun || c.EffectiveTradingMode() != "simulation" {
 		t.Fatalf("live defaults: %+v", c)
 	}
 	c, err = FromLookup(lookupFrom(map[string]string{"TRADING_MODE": "live", "LIVE_TRADING_ENABLED": "true", "ALPACA_API_KEY": "k", "ALPACA_SECRET_KEY": "s"}))

@@ -113,7 +113,7 @@ func TestManualBuyLimits(t *testing.T) {
 		sym  string
 		amt  money.Cents
 		want string
-	}{{"KO", 25100, "max_position_value"}, {"KO", 50, "position_size"}, {"ZZZ", 1000, "no usable current price"}} {
+	}{{"KO", 50, "position_size"}, {"ZZZ", 1000, "no usable current price"}} {
 		if out := ev.e.ManualBuy(ctx, fmt.Sprintf("request-%d", i), c.sym, c.amt); out.Status != "rejected_risk" || !strings.Contains(out.Reason, c.want) {
 			t.Errorf("%s %s: %+v", c.sym, c.amt, out)
 		}
@@ -191,14 +191,15 @@ func TestManualOrdersPassTheLiveLock(t *testing.T) {
 			}
 		})
 		var err error
-		m, err = live.New(ctx, live.Deps{Store: ev.db.Insights(), Remote: api, Config: live.Config{Active: true, DryRun: dry, MaxCapital: 10000},
-			Blockers: func(context.Context) ([]string, error) { return nil, nil }, MarkerPath: filepath.Join(t.TempDir(), "armed"),
+		m, err = live.New(ctx, live.Deps{Store: ev.db.Insights(), Remote: api, Config: live.Config{Active: true, DryRun: dry, Limits: live.Limits{Strategy: 100, Manual: 10000}},
+			ManualSymbols: func(ctx context.Context) (map[string]bool, error) { return ev.db.Simulation().ManualSymbols(ctx) },
+			Blockers:      func(context.Context) ([]string, error) { return nil, nil }, MarkerPath: filepath.Join(t.TempDir(), "armed"),
 			Price: func(context.Context, string) (money.Cents, error) { return 7000, nil }})
 		if err != nil {
 			t.Fatal(err)
 		}
 		ev.e.SetGuard(func(ctx context.Context, r simulation.GuardRequest) []risk.Check {
-			return m.GuardChecks(ctx, r.EstCost)
+			return m.GuardChecks(ctx, r.EstCost, r.Manual)
 		})
 		mustStart(t, ev)
 		ev.m.quote("KO", 69.99, 70)
@@ -212,7 +213,7 @@ func TestManualOrdersPassTheLiveLock(t *testing.T) {
 		if out.Status != "rejected_risk" || !strings.Contains(out.Reason, "not armed") || len(api.sent) != 0 {
 			t.Fatalf("disarmed: %+v, sent %v", out, api.sent)
 		}
-		if _, err := m.Arm(ctx, m.Phrase(), "api"); err != nil {
+		if _, err := m.Arm(ctx, live.Phrase(live.Limits{Strategy: 100, Manual: 10000}), "api"); err != nil {
 			t.Fatal(err)
 		}
 		if out := ev.e.ManualBuy(ctx, "request-2", "KO", 10100); !strings.Contains(out.Reason, "live_capital_cap") || len(api.sent) != 0 {
@@ -250,10 +251,9 @@ func TestManualBuysDoNotLimitTheStrategy(t *testing.T) {
 					t.Fatalf("%s: %+v", sym, out)
 				}
 			}
-			// $1,000 less $480 leaves $20 above the $500 the strategy may invest.
-			ev.m.quote("PEP", 49.99, 50)
-			if out := ev.e.ManualBuy(ctx, "request-9", "PEP", 3000); out.Status != "rejected_risk" || !strings.Contains(out.Reason, "strategy_money") {
-				t.Fatalf("spent the strategy's money: %+v", out)
+			ev.m.quote("KO", 60, 60.02)
+			if v, err := ev.e.Status(ctx); err != nil || v.Valuation.Equity != 100000 || v.Valuation.Cash != 100000 || v.Valuation.PositionsValue != 0 || len(v.Valuation.Positions) != 3 {
+				t.Fatalf("the strategy's book %+v (%v)", v.Valuation, err)
 			}
 		}
 		for i, sym := range []string{"AAPL", "MSFT"} {
@@ -307,7 +307,50 @@ func TestManualGainDoesNotHideStrategyLoss(t *testing.T) {
 	if ps := held(t, ev); len(ps) != 1 || ps[0].Symbol != "KO" {
 		t.Fatalf("held: %+v", ps)
 	}
-	if out := ev.e.ManualBuy(ctx, "request-2", "PEP", 1000); out.Status != "rejected_risk" || !strings.Contains(out.Reason, "halted") {
-		t.Fatalf("bought on a halted day: %+v", out)
+	ev.m.quote("PEP", 49.99, 50)
+	if out := ev.e.ManualBuy(ctx, "request-2", "PEP", 1000); out.Status != "order_submitted" {
+		t.Fatalf("the strategy's bad day stopped a purchase by hand: %+v", out)
+	}
+}
+
+// A loss limit judges and sells the strategy only; the emergency stop sells all.
+func TestStopStrategyKeepsManualHoldings(t *testing.T) {
+	ctx := context.Background()
+	ev := newEnv(t, "", byHand)
+	mustStart(t, ev)
+	ev.m.quote("KO", 49.99, 50)
+	ev.m.quote("AAPL", 99.98, 100)
+	if out := ev.e.ManualBuy(ctx, "request-1", "KO", 20000); out.Status != "order_submitted" {
+		t.Fatalf("%+v", out)
+	}
+	if out := ev.e.HandleSignal(ctx, signal("momentum|1", "AAPL", strategy.ActionEnterLong, ev.m.Now(), 99, 103), true, ""); out.Status != "order_submitted" {
+		t.Fatalf("%+v", out)
+	}
+	ev.m.quote("KO", 30, 30.02)
+	if _, eq, _, err := ev.e.Equity(ctx); err != nil || eq < 99900 {
+		t.Fatalf("a fall in a stock bought by hand is in the equity the loss limits use: %s (%v)", eq, err)
+	}
+	if err := ev.e.StopStrategy(ctx, "weekly loss"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ev.e.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if ps := held(t, ev); len(ps) != 1 || ps[0].Symbol != "KO" {
+		t.Fatalf("held: %+v", ps)
+	}
+	if err := ev.e.EmergencyStop(ctx, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if ps := held(t, ev); len(ps) != 0 {
+		t.Fatalf("held after an emergency stop: %+v", ps)
+	}
+	st := ev.db.Simulation()
+	ids, err := st.ManualOrders(ctx, ev.e.AccountID(ctx))
+	if err != nil || len(ids) != 2 {
+		t.Fatalf("orders by hand: %v (%v)", ids, err)
+	}
+	if syms, err := st.ManualSymbols(ctx); err != nil || len(syms) != 0 {
+		t.Fatalf("symbols by hand: %v (%v)", syms, err)
 	}
 }

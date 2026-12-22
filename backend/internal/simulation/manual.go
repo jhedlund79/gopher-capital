@@ -15,9 +15,10 @@ import (
 )
 
 // Stocks the owner buys by hand (D-072). They go through the same broker,
-// book and safeguards as the strategy's entries, but the strategy leaves them
-// alone: no stop, target, end-of-day or daily-loss exit. Only the owner's
-// sale and an emergency stop (also the one a loss limit triggers) sell them.
+// book and safeguards as the strategy's entries, but have their own money and
+// money limit, and the strategy leaves them alone: no stop, target, end-of-day
+// or loss-limit exit. Only the owner's sale and an emergency stop (or the kill
+// switch) sell them.
 
 // ManualPrefix starts the signal UID of every purchase by hand.
 const ManualPrefix = "manual|"
@@ -63,7 +64,7 @@ func (e *Engine) ManualBuy(ctx context.Context, id, symbol string, amount money.
 	d := e.cfg.Limits.CheckManual(st, req)
 	if d.Allowed {
 		e.guard(ctx, &d, GuardRequest{AccountID: e.acct, Symbol: symbol, Qty: d.Qty, EstPrice: d.EstPrice,
-			EstCost: d.EstCost, Quote: q, QuoteOK: usable, Now: st.Now, OpenBuys: openBuys})
+			EstCost: d.EstCost, Quote: q, QuoteOK: usable, Now: st.Now, OpenBuys: openBuys, Manual: true})
 	}
 	if !d.Allowed {
 		e.event(ctx, "entry_rejected", symbol, uid, true, d.Reason, map[string]any{"checks": d.Checks})
@@ -164,24 +165,22 @@ func (e *Engine) isManual(ctx context.Context, p broker.Position) bool {
 	return m
 }
 
-// day is the day's risk state and the strategy's result so far today, which
-// the daily loss limit looks at. The start-of-day equity leaves out whatever
-// stocks bought by hand have made or lost, so they neither trip the limit nor
-// hide the strategy's losses (D-072). The weekly and drop-from-peak limits
-// (package safeguards) still cover the whole account.
-func (e *Engine) day(ctx context.Context, v Valuation, now time.Time) (DailyState, money.Cents, error) {
-	byHand, err := e.store.ManualRealized(ctx, e.acct)
-	if err != nil {
-		return DailyState{}, 0, err
-	}
-	for _, p := range v.Positions {
-		if p.Manual {
-			byHand += p.Realized + p.Unrealized
+// own counts the strategy's positions.
+func own(ps []PositionView) (n int) {
+	for _, p := range ps {
+		if !p.Manual {
+			n++
 		}
 	}
-	own := v.Equity - byHand
-	d, err := e.store.EnsureDailyState(ctx, e.acct, market.ExchangeDate(now), own, now)
-	return d, own - d.StartEquity, err
+	return n
+}
+
+// day is the day's risk state and the strategy's result so far today, which
+// the daily loss limit looks at. Stocks bought by hand are not in v's equity,
+// so they neither trip the limit nor hide the strategy's losses (D-072).
+func (e *Engine) day(ctx context.Context, v Valuation, now time.Time) (DailyState, money.Cents, error) {
+	d, err := e.store.EnsureDailyState(ctx, e.acct, market.ExchangeDate(now), v.Equity, now)
+	return d, v.Equity - d.StartEquity, err
 }
 
 // emergency tells whether an emergency stop is in force. One pressed while

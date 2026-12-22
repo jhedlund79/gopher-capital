@@ -67,7 +67,8 @@ components:
         armed: { type: boolean }
         armed_at: { type: string, format: date-time }
         armed_by: { type: string }
-        cap_cents: { type: integer }
+        cap_cents: { type: integer, description: The strategy's limit the phrase named }
+        manual_cap_cents: { type: integer }
         disarmed_at: { type: string, format: date-time }
         disarm_reason: { type: string }
         disarm_source: { type: string, enum: [api, cli, auto, startup] }
@@ -82,6 +83,13 @@ components:
         limit_price: { type: string }
         stop_price: { type: string }
         client_order_id: { type: string }
+    LiveLimits:
+      type: object
+      description: Real money, apart for the strategy and for stocks the owner buys by hand
+      required: [strategy_cents, manual_cents]
+      properties:
+        strategy_cents: { type: integer }
+        manual_cents: { type: integer }
     LiveView:
       type: object
       properties:
@@ -89,8 +97,8 @@ components:
         dry_run: { type: boolean }
         host: { type: string, example: api.alpaca.markets }
         state: { $ref: "#/components/schemas/LiveState" }
-        max_capital_cents: { type: integer }
-        exposure_cents: { type: integer }
+        limits: { $ref: "#/components/schemas/LiveLimits" }
+        exposure: { $ref: "#/components/schemas/LiveLimits" }
         exposure_error: { type: string }
         phrase: { type: string }
         can_arm: { type: boolean }
@@ -784,7 +792,7 @@ components:
         account: { $ref: "#/components/schemas/Account" }
         valuation: { $ref: "#/components/schemas/Valuation" }
         day: { type: object, properties: { date: { type: string }, start_equity_cents: { type: integer }, halted: { type: boolean }, halt_reason: { type: string } } }
-        day_pnl_cents: { type: integer, description: The strategy's result today; stocks bought by hand are left out }
+        day_pnl_cents: { type: integer, description: The strategy's result today. Stocks bought by hand are only in valuation.positions }
         trades_today: { type: integer, description: Entries of the strategy }
         open_orders: { type: integer }
         market_open: { type: boolean }
@@ -2159,7 +2167,7 @@ paths:
                   recent: { type: array, items: { $ref: "#/components/schemas/ProtectiveStop" } }
   /live:
     get:
-      summary: Real-money lock (D-057) — mode, dry run, arming state, cap, exposure, blockers, recent dry-run orders. Never keys.
+      summary: Real-money lock (D-057) — mode, dry run, arming state, limits, exposure, blockers, recent dry-run orders. Never keys.
       operationId: getLive
       responses:
         "200": { description: Live lock view, content: { application/json: { schema: { $ref: "#/components/schemas/LiveView" } } } }
@@ -2176,7 +2184,7 @@ paths:
               type: object
               required: [phrase]
               properties:
-                phrase: { type: string, example: "ARM LIVE TRADING WITH $100.00" }
+                phrase: { type: string, example: "ARM LIVE TRADING WITH $1000.00 AND $1000.00 FOR MY OWN BUYS" }
                 source: { type: string, enum: [api, cli] }
       responses:
         "200": { description: Armed, content: { application/json: { schema: { $ref: "#/components/schemas/LiveState" } } } }
@@ -2197,9 +2205,20 @@ paths:
                 source: { type: string, enum: [api, cli] }
       responses:
         "200": { description: Disarmed, content: { application/json: { schema: { $ref: "#/components/schemas/LiveState" } } } }
+  /live/limits:
+    put:
+      summary: Change how much real money the strategy and purchases by hand may each use (D-072). Raising one disarms; lowering applies at once
+      operationId: setLiveLimits
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/LiveLimits" } } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/LiveView" } } } }
+        "400": { description: Both limits are required, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or wrong bearer token }
+        "409": { description: Out of range, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /live/buy:
     post:
-      summary: The owner buys a dollar amount of a stock at market in the live account (D-072). Needs live trading armed and passes every safeguard, the limit for one stock and the capital cap, and leaves the strategy's cash free; in dry run it is logged and not sent
+      summary: The owner buys a dollar amount of a stock at market in the live account (D-072). Needs live trading armed and passes every safeguard and the limit for purchases by hand; in dry run it is logged and not sent
       operationId: buyLive
       security: [{ bearerToken: [] }]
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [request_id, symbol, amount_cents], properties: { request_id: { type: string, pattern: "^[A-Za-z0-9-]{8,64}$", description: The same id never buys twice }, symbol: { type: string }, amount_cents: { type: integer, minimum: 100 } } } } } }

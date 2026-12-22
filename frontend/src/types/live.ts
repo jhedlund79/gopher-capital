@@ -1,9 +1,16 @@
 // Mirrors backend/internal/live (GET /api/v1/live, D-057).
+/** Real money, apart for the strategy and for stocks bought by hand. */
+export interface LiveLimits {
+  strategy_cents: number
+  manual_cents: number
+}
+
 export interface LiveState {
   armed: boolean
   armed_at?: string
   armed_by?: string
   cap_cents: number
+  manual_cap_cents?: number
   disarmed_at?: string
   disarm_reason?: string
   disarm_source?: 'api' | 'cli' | 'auto' | 'startup'
@@ -25,8 +32,8 @@ export interface LiveView {
   dry_run: boolean
   host: string
   state: LiveState
-  max_capital_cents: number
-  exposure_cents?: number
+  limits: LiveLimits
+  exposure?: LiveLimits
   exposure_error?: string
   phrase: string
   can_arm: boolean
