@@ -342,3 +342,13 @@ Applies to every backtest, including those of the autopilot and the strategy lab
 - Jason 2026-12-22: "Can the daily strategy include investing in the s&p 500". The rules already used SPY; a fourth paper rule `hold` (buy SPY and keep it) was added to the daily page, and a "S&P 500" mix here. `hold` is left out of the daily backtest, where it is the benchmark.
 - A portfolio can run for a fixed length (Jason 2026-12-22 wants $1,000 for 30 days in the S&P 500 and $1,000 for 30 days in ARKK): after its last day it stays as it is, with its result.
 - The ready-made mixes are hand-picked examples, shown as such, not advice. No broker, no real orders, no AI, nothing shared with the 30-day run.
+
+## D-071 Buy recommendations — 2026-12-22
+- Jason: "Can you have stock buy recommendations based on back testing and news as a feature". Built on the long-term ranking (D-058), not next to it: every stock in the top list is marked **Buy** or **Watch** with its reasons, first card on `#/longterm`. Research and paper trading only: no broker, and nothing feeds the 30-day run. Code: `internal/longterm/recommend.go`.
+- **Pick-by-pick test:** each stock the ranking would have picked at a past month-end is bought at the next close and held 1, 3, 6 and 12 months, after costs, next to SPY and to the average stock on the same list. The list is made of today's large companies, so beating SPY proves little; beating the list average is the fair test.
+- **Buy** needs all of: past picks beat SPY and the list average over 6 months, still beat the list without the single stock that helped most, at least 24 month-ends tested; the stock's own record as a past pick is not behind SPY (judged from 6 months in the list); the local AI read its headlines and the news is good or neutral (score above -0.3, no red flag); the ranking is at most 10 days old and the test at most 45. Anything missing means Watch, so a failed test or a silent AI never produces a Buy.
+- These rules were fixed before any run on real prices. Do not tune them to get more Buys.
+- **Calls are followed forward:** every Buy is recorded and followed for 6 months from the first close after it was shown, next to SPY (key `calls`, migration 000027). This is the only test that includes the news. A list that could not be read is never overwritten.
+- Stocks Jason owns (AXP) are never marked Buy; the card points to "Stocks you own".
+- Once a first ranking exists it is refreshed weekly outside 8:00-17:00 New York on weekdays (switch in the page's settings); the past-price test runs again after 35 days or when the settings change.
+- "Paper trade" opens the paper portfolio form with the stocks filled in (`#/portfolios?buy=NVDA,GE`). Nothing is bought until Jason starts it.

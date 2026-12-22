@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { navigate, useHashParams } from '@/hooks/useHashRoute'
 import { useKept } from '@/hooks/useKept'
 import { usePolling } from '@/hooks/usePolling'
 import { longDay, num, sessionDay, signedPct, usd } from '@/lib/format'
@@ -116,11 +117,14 @@ function SimulationResult({ s, benchmark }: { s: MixSimulation; benchmark: strin
   )
 }
 
-function Builder({ v, token, onCreated, onClose }: { v: PortfoliosView; token: string; onCreated: (view: PortfoliosView) => void; onClose?: () => void }) {
+/** Tickers in equal parts; whole hundredths of a percent, never above 100. */
+const evenRows = (symbols: string[]) => symbols.map((s) => row(s, String(Math.floor(10_000 / symbols.length) / 100)))
+
+function Builder({ v, picks, token, onCreated, onClose }: { v: PortfoliosView; picks: string[]; token: string; onCreated: (view: PortfoliosView) => void; onClose?: () => void }) {
   const [from, setFrom] = useState('own')
-  const [name, setName] = useState('')
+  const [name, setName] = useState(picks.length > 1 ? 'Recommended stocks' : picks.length ? `${picks[0]} recommendation` : '')
   const [capital, setCapital] = useState('10000')
-  const [rows, setRows] = useState<Row[]>(() => [row(), row(), row()])
+  const [rows, setRows] = useState<Row[]>(() => (picks.length ? evenRows(picks) : [row(), row(), row()]))
   const [rebalance, setRebalance] = useState<Rebalance>('none')
   const [days, setDays] = useState('0')
   const [years, setYears] = useState('5')
@@ -441,6 +445,13 @@ export function PortfoliosPage() {
   const [token, setToken] = useApiToken()
   const [picked, setPicked] = useState(0)
   const [building, setBuilding] = useState(false)
+  // "#/portfolios?buy=NVDA,GE" opens the form with those stocks filled in.
+  const buy = useHashParams().get('buy') ?? ''
+  const picks = [...new Set(buy.toUpperCase().split(',').filter((s) => /^[A-Z][A-Z.]{0,9}$/.test(s)))].slice(0, 30)
+  const closeBuilder = () => {
+    setBuilding(false)
+    if (buy) navigate('/portfolios')
+  }
   const load = useCallback((sig: AbortSignal) => getPortfolios(sig), [n]) // eslint-disable-line react-hooks/exhaustive-deps -- n forces a reload
   const { data: v, error } = useKept(usePolling(load, 30_000, NO_EVENTS))
   if (!v && !error) return <Skeleton className="h-96 w-full" />
@@ -482,11 +493,11 @@ export function PortfoliosPage() {
         </Alert>
       )}
       {p && <Overview v={v} selected={p.id} onSelect={setPicked} onNew={() => setBuilding(true)} />}
-      {(building || !p) && (
-        <Builder v={v} token={tokenOf(token)} onClose={p ? () => setBuilding(false) : undefined}
+      {(building || picks.length > 0 || !p) && (
+        <Builder key={buy} v={v} picks={picks} token={tokenOf(token)} onClose={p ? closeBuilder : undefined}
           onCreated={(view) => {
             setPicked(view.portfolios.at(-1)?.id ?? 0)
-            setBuilding(false)
+            closeBuilder()
             changed()
           }} />
       )}

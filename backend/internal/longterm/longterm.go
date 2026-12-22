@@ -81,6 +81,8 @@ type Config struct {
 	// Holdings are stocks Jason already owns (AXP employee stock). They are
 	// always ranked and news-checked and shown even outside the top N.
 	Holdings []string `json:"holdings"`
+	// NoAutoRefresh stops the weekly refresh of the ranking (D-071).
+	NoAutoRefresh bool `json:"no_auto_refresh"`
 }
 
 // Symbols returns the universe plus holdings, deduplicated.

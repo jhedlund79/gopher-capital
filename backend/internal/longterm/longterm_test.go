@@ -190,7 +190,8 @@ func TestServiceRankingWithHoldingAndPersistence(t *testing.T) {
 	}
 	sc := fakeScorer{seen: map[string][]string{}}
 	st := memStore{}
-	s := New(context.Background(), Options{Data: fakeData{bars}, News: fakeNews{}, Scorer: sc, Store: st})
+	s := New(context.Background(), Options{Data: fakeData{bars}, News: fakeNews{}, Scorer: sc, Store: st,
+		Now: func() time.Time { return bars["SPY"][699].Start.AddDate(0, 0, 1) }})
 	cfg := Defaults()
 	cfg.Universe, cfg.TopN = []string{"UP", "MID"}, 1
 	if err := s.SetConfig(context.Background(), cfg); err != nil {

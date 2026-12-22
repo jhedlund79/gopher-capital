@@ -90,3 +90,15 @@ it('keeps the buy form open when the ticker is unknown', async () => {
   expect(await screen.findByText(/no recent prices for ZZZ/i)).toBeInTheDocument()
   expect(sent('/portfolios/3/orders')).toEqual({ symbol: 'ZZZ', side: 'buy', amount_cents: 150_000, all: false })
 })
+
+it('fills in the stocks handed over by the recommendations', async () => {
+  current = view([portfolio()])
+  window.location.hash = '#/portfolios?buy=NVDA,GE,<x>'
+  renderPage()
+  expect(await screen.findByLabelText('Ticker 2')).toHaveValue('GE')
+  expect(screen.getByLabelText('Share 1 in percent')).toHaveValue('50')
+  expect(screen.queryByLabelText('Ticker 3')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Start portfolio' }))
+  await waitFor(() => expect(sent('/portfolios')).toMatchObject({ holdings: [{ symbol: 'NVDA', weight_bps: 5000 }, { symbol: 'GE', weight_bps: 5000 }] }))
+  await waitFor(() => expect(window.location.hash).toBe('#/portfolios'))
+})

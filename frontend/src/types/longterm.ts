@@ -19,6 +19,7 @@ export interface LongtermConfig {
   news_candidates: number
   news_days: number
   holdings: string[]
+  no_auto_refresh?: boolean
 }
 
 export interface LongtermFactors {
@@ -143,4 +144,55 @@ export interface LongtermView {
   ranking: LongtermRanking | null
   backtest: LongtermBacktest | null
   portfolio?: LongtermPortfolio | null
+  recommendations?: Recommendations | null
+}
+
+export interface RecommendationCheck {
+  name: 'ranking' | 'method' | 'record' | 'news'
+  state: 'for' | 'neutral' | 'against' | 'unknown'
+  detail: string
+}
+
+export interface Recommendation {
+  symbol: string
+  rank: number
+  close: number
+  action: 'buy' | 'watch'
+  checks: RecommendationCheck[]
+}
+
+/** Past picks over one holding time; returns are fractions. */
+export interface PickHorizon {
+  months: number
+  starts: number
+  separate: number
+  picks: number
+  return: number
+  benchmark: number
+  list: number
+  beat_benchmark: number
+  lost: number
+}
+
+/** A Buy recommendation followed for 6 months. */
+export interface RecommendationCall {
+  symbol: string
+  benchmark: string
+  signal_date: string
+  made_at: string
+  days: number
+  return: number
+  benchmark_return: number
+  done: boolean
+}
+
+export interface Recommendations {
+  as_of: string
+  stale: boolean
+  method: RecommendationCheck
+  items: Recommendation[]
+  owned: string[]
+  horizon?: PickHorizon
+  track: { calls: number; followed: number; finished: number; return: number; benchmark: number; beat: number }
+  calls: RecommendationCall[]
 }
