@@ -723,20 +723,23 @@ func deletedBefore(rows []parsedRow, at []int, deleted map[string]bool) map[int]
 			open, index = append(open, r), append(index, i)
 		}
 	}
-	split := func(key string) (numbers, grant string) { // as made by key: s, acquired, sold, shares, proceeds, grant
-		if parts := strings.Split(key, "|"); len(parts) > 5 {
-			return strings.Join(parts[:5], "|"), parts[5]
+	// As made by key: s, acquired, sold, shares, proceeds, grant.
+	split := func(key string) (lot string, proceeds money.Cents, grant string) {
+		parts := strings.Split(key, "|")
+		if len(parts) < 6 {
+			return key, 0, ""
 		}
-		return key, ""
+		f, _ := parseNumber(parts[4])
+		return strings.Join(parts[:4], "|"), money.Nearest(f), parts[5]
 	}
 	out := map[int]bool{}
 	for i, j := range pair(open, slices.Sorted(maps.Keys(deleted)), 2, func(r parsedRow, key string, rank int) bool {
 		if rank == 0 {
 			return key == r.sale.Key
 		}
-		a, g := split(r.sale.Key)
-		b, h := split(key)
-		return a == b && (g == "" || h == "" || g == h)
+		a, p, g := split(r.sale.Key)
+		b, q, h := split(key)
+		return a == b && nearly(p, q) && (g == "" || h == "" || g == h)
 	}) {
 		out[index[i]] = j >= 0
 	}

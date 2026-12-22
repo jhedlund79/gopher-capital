@@ -319,6 +319,14 @@ func TestSalesWaitForTheWithheldCountAndStayDeleted(t *testing.T) {
 	if pl := plan(p, []Vest{v}, nil); pl.Skips != 1 || !strings.Contains(pl.Changes[0].Reason, "deleted") {
 		t.Fatalf("%+v", pl)
 	}
+	fees, err := parse([]byte(strings.Replace(file, "10500", "10498.75", 1)), "AXP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fees.deleted = p.deleted
+	if pl := plan(fees, []Vest{v}, nil); pl.Skips != 1 {
+		t.Fatalf("after fees: %+v", pl)
+	}
 }
 
 func TestCorrectedSharesMatchANewerFile(t *testing.T) {
