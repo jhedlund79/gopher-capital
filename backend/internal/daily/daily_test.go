@@ -298,6 +298,13 @@ func TestPaperWaitsForLateClosesAndDecidesNothingWhileOff(t *testing.T) {
 		t.Fatalf("processed a day without GLD's close: %+v", v.Status)
 	}
 	d.drop = ""
+	gld := d.bars["GLD"]
+	delete(d.bars, "GLD")
+	tick(t, s)
+	if v := s.View(); v.Status.LastError == "" || v.Paper.LastDate != market.ExchangeDate(d.bars["SPY"][300].Start) {
+		t.Fatalf("processed a day without any GLD prices: %+v", v.Status)
+	}
+	d.bars["GLD"] = gld
 	tick(t, s)
 	if v := s.View(); v.Status.LastError != "" || v.Paper.LastDate != market.ExchangeDate(d.bars["SPY"][301].Start) {
 		t.Fatalf("did not catch up: %+v", v.Status)

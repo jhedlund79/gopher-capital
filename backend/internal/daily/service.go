@@ -404,10 +404,12 @@ func sinces(xs []Position) []string {
 	return out
 }
 
+// missingClose names a fund whose newest close is late, or that the download
+// left out.
 func missingClose(p *Panel, symbols []string) string {
 	i := len(p.Dates) - 1
 	for _, s := range symbols {
-		if c := p.Closes[s]; i > 0 && c != nil && math.IsNaN(c[i]) && !math.IsNaN(c[i-1]) {
+		if c := p.Closes[s]; c == nil || i > 0 && math.IsNaN(c[i]) && !math.IsNaN(c[i-1]) {
 			return s
 		}
 	}
