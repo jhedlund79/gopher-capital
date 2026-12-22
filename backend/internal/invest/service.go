@@ -181,7 +181,7 @@ func (s *Service) priced(ctx context.Context, symbols []string) (map[string]floa
 		return nil, nil
 	}
 	now := s.o.Now()
-	bars, _, _, err := s.o.Data.AdjustedDailyClosed(ctx, symbols, now.AddDate(0, 0, -14), now)
+	bars, _, _, err := s.o.Data.AdjustedDailyClosed(ctx, symbols, now.AddDate(0, 0, -10), now) // as far back as historyFrom
 	if err != nil {
 		return nil, fmt.Errorf("daily prices: %w", err)
 	}
@@ -337,8 +337,7 @@ func (p *Portfolio) free() money.Cents {
 	return free
 }
 
-// Place adds an order, carried out at the next close. Trading by hand ends
-// the automatic return to the starting mix, which would undo it.
+// Place adds an order, carried out at the next close.
 func (s *Service) Place(ctx context.Context, id int64, o Order) error {
 	if s.o.Data == nil {
 		return ErrUnavailable
@@ -382,7 +381,6 @@ func (s *Service) Place(ctx context.Context, id int64, o Order) error {
 				return input(fmt.Sprintf("at most %d stocks", maxHoldings))
 			}
 		}
-		p.Rebalance = "none"
 		p.add(Order{Symbol: sym, Side: o.Side, Amount: o.Amount, All: o.All}, s.o.Now())
 		return nil
 	})
@@ -499,7 +497,8 @@ func (s *Service) update(ctx context.Context) error {
 				}
 			}
 			if sym := p.missing(px); sym != "" {
-				return fmt.Errorf("%s: the download has no prices for %s; trying again later", p.Name, sym)
+				errs = append(errs, fmt.Errorf("%s: the download has no prices for %s; trying again later", p.Name, sym))
+				return nil // saves since when
 			}
 			// A day is processed once, so the newest one waits until every
 			// stock that still trades has its close.

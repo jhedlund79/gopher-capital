@@ -435,9 +435,47 @@ func TestLeftOutOfADownload(t *testing.T) {
 	if v := s.View(); v.Portfolios[0].LastDate != "2026-02-02" || !strings.Contains(v.LastError, "AAA") {
 		t.Fatalf("sold without a price: %+v %q", v.Portfolios[0], v.LastError)
 	}
-	f.at("2026-02-10", 18) // six trading days without: gone
+	f.at("2026-02-09", 18) // off in between: still only a few failed downloads
+	s.Tick(ctx)
+	if q := s.View().Portfolios[0]; q.LastDate != "2026-02-02" {
+		t.Fatalf("gave up too early: %+v", q)
+	}
+	f.at("2026-02-10", 18) // five trading days after the first
 	s.Tick(ctx)
 	if q := s.View().Portfolios[0]; q.LastDate != "2026-02-10" || len(q.Positions) != 0 {
 		t.Fatalf("never gave up: %+v", q)
+	}
+}
+
+func TestRebalanceLeavesAHaltedHolding(t *testing.T) {
+	ctx := context.Background()
+	halt := func(k int) float64 { // no prices from 2026-03-23 on
+		if k >= 55 {
+			return math.NaN()
+		}
+		return 50
+	}
+	up := func(k int) float64 { return 100 * math.Pow(1.01, float64(k)) }
+	s, f := setup(t, map[string][]market.Bar{"SPY": bars("SPY", 80, flat(500)), "AAA": bars("AAA", 80, halt), "BBB": bars("BBB", 80, up), "CCC": bars("CCC", 80, flat(20))})
+	p, err := s.Create(ctx, "Halt", 1_000_000, []Target{{"AAA", 4000}, {"BBB", 3000}, {"CCC", 3000}}, "quarterly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.at("2026-04-01", 18)
+	s.Tick(ctx)
+	q := s.View().Portfolios[0]
+	if q.Rebalanced != "2026-04-01" || q.position("AAA") == nil || q.position("AAA").Value != 399_600 {
+		t.Fatalf("halted holding: %+v", q)
+	}
+	if r := float64(q.position("BBB").Value) / float64(q.position("CCC").Value); r < 0.99 || r > 1.01 || q.Cash > 1000 {
+		t.Fatalf("the rest is not even: %v, cash %s", r, q.Cash)
+	}
+	// An order that is taken back leaves the automatic return on.
+	if err := s.Place(ctx, p.ID, Order{Symbol: "CCC", Side: "sell", Amount: 1000}); err != nil {
+		t.Fatal(err)
+	}
+	orders := s.View().Portfolios[0].Orders
+	if err := s.Cancel(ctx, p.ID, orders[0].ID); err != nil || s.View().Portfolios[0].Rebalance != "quarterly" {
+		t.Fatalf("return to the mix lost: %v", err)
 	}
 }

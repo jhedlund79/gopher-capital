@@ -49,10 +49,12 @@ type Portfolio struct {
 	BenchCost  money.Cents `json:"benchmark_cost_cents"`
 	BenchSince string      `json:"benchmark_since,omitempty"`
 	LastDate   string      `json:"last_date,omitempty"` // last trading day processed
-	Points     []Point     `json:"points"`
-	Trades     []Trade     `json:"trades"` // oldest first
-	Costs      money.Cents `json:"costs_cents"`
-	Stats      Stats       `json:"stats"`
+	// MissingSince is the day a download first left out a holding.
+	MissingSince string      `json:"missing_since,omitempty"`
+	Points       []Point     `json:"points"`
+	Trades       []Trade     `json:"trades"` // oldest first
+	Costs        money.Cents `json:"costs_cents"`
+	Stats        Stats       `json:"stats"`
 }
 
 // Position is one holding.
@@ -240,29 +242,23 @@ func (p *panel) late(symbols []string) string {
 	return ""
 }
 
-// missing names a stock the download left out although it is held or ordered.
-// Several days in a row mean it is gone, and "" is returned.
+// missing names a holding the download left out. Once it has been missing for
+// several trading days it is gone, and "" is returned.
 func (p *Portfolio) missing(px *panel) string {
 	last := len(px.dates) - 1
-	waited, created := 0, market.ExchangeDate(p.CreatedAt)
-	for _, d := range px.dates {
-		if d > p.LastDate && d >= created {
-			waited++
-		}
-	}
-	if waited == 0 || waited > staleDays {
-		return ""
-	}
 	for _, x := range p.Positions {
-		if _, ok := px.worth(x.Symbol, x.Basis, x.Worth, last); !ok && !x.Stale {
-			return x.Symbol
+		if _, ok := px.worth(x.Symbol, x.Basis, x.Worth, last); ok || x.Stale {
+			continue
 		}
-	}
-	for _, o := range p.Orders {
-		if math.IsNaN(px.last(o.Symbol, last, last+1)) && p.position(o.Symbol) == nil {
-			return o.Symbol
+		if p.MissingSince == "" {
+			p.MissingSince = px.dates[last]
 		}
+		if last >= staleDays && px.dates[last-staleDays] >= p.MissingSince {
+			return ""
+		}
+		return x.Symbol
 	}
+	p.MissingSince = ""
 	return ""
 }
 
@@ -370,6 +366,9 @@ func (p *Portfolio) trade(px *panel, i int, closed time.Time) error {
 	}
 	p.Orders = append([]Order{}, rest...)
 	slices.SortFunc(p.Orders, func(a, b Order) int { return int(a.ID - b.ID) })
+	if slices.ContainsFunc(p.Trades[n:], func(t Trade) bool { return t.Reason == "order" }) {
+		p.Rebalance = "none" // it would undo what the owner did
+	}
 	if len(p.Orders) == 0 && p.Rebalanced != "" && period(p.Rebalance, date) > period(p.Rebalance, p.Rebalanced) {
 		p.rebalance(px, i)
 	}
@@ -449,20 +448,38 @@ func (p *Portfolio) rebalance(px *panel, i int) {
 			return
 		}
 	}
-	total := p.total()
+	// Nobody can trade a holding without prices: it stays, and the rest of the
+	// money is split among the others.
+	total, parts := p.total(), 10_000
+	for _, x := range p.Positions {
+		if gone(x.Symbol) {
+			total -= x.Value
+		}
+	}
+	for _, t := range p.Targets {
+		if gone(t.Symbol) && p.position(t.Symbol) != nil {
+			parts -= t.WeightBps
+		}
+	}
 	want := map[string]money.Cents{}
 	for _, t := range p.Targets {
-		if !gone(t.Symbol) { // its part stays in cash
-			want[t.Symbol] = total * money.Cents(t.WeightBps) / 10_000
+		if !gone(t.Symbol) { // not held and gone: its part stays in cash
+			want[t.Symbol] = total * money.Cents(t.WeightBps) / money.Cents(parts)
 		}
 	}
 	for _, held := range slices.Clone(p.Positions) {
+		if gone(held.Symbol) {
+			continue
+		}
 		x := p.position(held.Symbol)
 		if over := x.Value - want[x.Symbol]; over >= minOrder || want[x.Symbol] == 0 {
 			p.sell(date, x, over, x.Price, "rebalance")
 		}
 	}
 	for _, t := range p.Targets {
+		if gone(t.Symbol) {
+			continue
+		}
 		have := money.Cents(0)
 		if x := p.position(t.Symbol); x != nil {
 			have = x.Value
