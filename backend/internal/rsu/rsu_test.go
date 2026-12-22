@@ -503,6 +503,20 @@ func TestTaxSaleIsTheFirstOfTwoAlike(t *testing.T) {
 	}
 }
 
+func TestAnotherGrantIsNotTheSameVest(t *testing.T) {
+	const head = "Vest Date,Quantity,Price,Grant Number\n"
+	v := Vest{ID: 1, Date: "2026-03-02", Shares: sh(10), Grant: "2024 award", Source: "manual"}
+	if pl := planOf(t, head+"03/05/2026,10,300,2025 award\n", []Vest{v}, nil); pl.Adds != 1 || pl.Changes[0].Reason == "" {
+		t.Errorf("days apart: %+v", pl)
+	}
+	if pl := planOf(t, head+"03/02/2026,10,300,2025 award\n", []Vest{v}, nil); pl.Updates != 1 || !strings.Contains(pl.Changes[0].Reason, "2025 award") {
+		t.Errorf("same day: %+v", pl)
+	}
+	if _, err := parse([]byte("Vest Date,Quantity\n05/02/2026,10\n15/01/2026,10\n"), "AXP"); err == nil || !strings.Contains(err.Error(), "day first") {
+		t.Errorf("day-first dates: %v", err)
+	}
+}
+
 func TestSmallImportTraps(t *testing.T) {
 	if v := planOf(t, "Vest Date,Quantity,Price,Shares Withheld,Shares Sold To Cover\n01/15/2026,100,300,0,35\n", nil, nil).Changes[0].Vest; v.Withheld != sh(35) {
 		t.Errorf("sold to cover: %+v", v)

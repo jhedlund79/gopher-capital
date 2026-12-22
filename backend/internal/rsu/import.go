@@ -151,6 +151,9 @@ func parseTables(tabs []table, symbol string) (parsed, error) {
 			}
 			m := columns(row)
 			if isSales(m) || isVests(m) {
+				if d := dayFirst(t.rows[h+1:], m); d != "" {
+					return parsed{}, fmt.Errorf("the date %q in this file has the day first. Dates are read as month/day/year, so set the report or the spreadsheet to US dates and save it again", clip(d, 30))
+				}
 				if len(all) > 0 && all[0].sales != isSales(m) {
 					other := parsed{sheet: t.name}
 					other.skip(h+1, "this sheet lists "+map[bool]string{true: "sales", false: "vests"}[isSales(m)]+". Save it as its own CSV file to import it")
@@ -430,6 +433,29 @@ var dateFormats = []string{
 	"2006-01-02 15:04:05", "2006-01-02T15:04:05", "1/2/2006 15:04", "1/2/2006 15:04:05", "1/2/2006 3:04:05 PM",
 }
 
+var slashDate = regexp.MustCompile(`^([0-9]{1,2})[/-]([0-9]{1,2})[/-][0-9]{2,4}\b`)
+
+// dayFirst returns a date that only makes sense with the day first. Others in
+// the same file, such as 05/02/2026, would be read wrong without notice.
+func dayFirst(rows [][]string, m map[field]int) string {
+	for _, row := range rows {
+		for _, f := range []field{fVestDate, fSaleDate, fAcquired} {
+			i, ok := m[f]
+			if !ok || i >= len(row) {
+				continue
+			}
+			if p := slashDate.FindStringSubmatch(strings.TrimSpace(row[i])); p != nil {
+				first, _ := strconv.Atoi(p[1])
+				second, _ := strconv.Atoi(p[2])
+				if first > 12 && second <= 12 {
+					return row[i]
+				}
+			}
+		}
+	}
+	return ""
+}
+
 // parseDate reads US dates (month first) and, in Excel files, numbers of days
 // since epoch.
 func parseDate(s string, epoch time.Time) (string, error) {
@@ -559,7 +585,7 @@ func sameVest(r parsedRow, x Vest) bool { return sameLot(x, r.vest) && sameName(
 // moved recognises a scheduled vest that was released a few days earlier or
 // later, such as after a weekend. Only the one of the release has a price.
 func moved(r parsedRow, x Vest) bool {
-	return (x.Price == 0) != (r.vest.Price == 0) && daysApart(r, x)
+	return (x.Price == 0) != (r.vest.Price == 0) && daysApart(r, x) && (r.grant == "" || x.Grant == "" || r.grant == x.Grant)
 }
 
 // daysApart is true for as many shares of the same grant within a few days.
@@ -657,6 +683,9 @@ func planVests(rows []parsedRow, vests []Vest, sales []Sale) []Change {
 			if v.Date != file.Date || v.Shares != file.Shares || v.Price != file.Price || v.Withheld != file.Withheld {
 				c.Reason = "the file has other numbers than you entered. Yours are kept"
 			}
+		}
+		if c.Reason == "" && old.Key != r.vest.Key && old.Grant != "" && r.grant != "" && old.Grant != r.grant {
+			c.Reason = "taken as your vest of " + old.Grant + "; the file says " + r.grant + ". If those are two grants, add this vest by hand"
 		}
 		if c.Action = "update"; vests[at[i]] == v {
 			c.Action = "same"
