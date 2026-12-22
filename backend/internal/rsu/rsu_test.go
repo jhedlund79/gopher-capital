@@ -462,6 +462,19 @@ func TestReleaseImportedBeforeThePlan(t *testing.T) {
 	}
 }
 
+func TestPlaceholdersAreNotNames(t *testing.T) {
+	const head = "Symbol,Vest Date,Quantity,Order Number,Grant Number,Price\n"
+	pl := planOf(t, head+"--,2027-01-15,25,--,N/A,\n", nil, nil)
+	if pl.Adds != 1 || pl.Changes[0].Vest.Grant != "" {
+		t.Fatalf("%+v", pl)
+	}
+	v := *pl.Changes[0].Vest
+	v.ID = 1
+	if pl := planOf(t, head+"AXP,2027-01-15,25,ORD9,G1,300\n", []Vest{v}, nil); pl.Updates != 1 {
+		t.Fatalf("%+v", pl)
+	}
+}
+
 func TestSmallImportTraps(t *testing.T) {
 	if v := planOf(t, "Vest Date,Quantity,Price,Shares Withheld,Net Shares\n01/15/2026,100,300,0,60\n", nil, nil).Changes[0].Vest; v.Withheld != sh(40) || !v.WithheldKnown {
 		t.Errorf("taxes in another column: %+v", v)

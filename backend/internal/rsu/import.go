@@ -247,9 +247,11 @@ func parseRows(t table, header int, m map[field]int, symbol string) parsed {
 	out := parsed{sales: isSales(m), sheet: t.name}
 	for k, row := range t.rows[header+1:] {
 		line := header + k + 2
-		get := func(f field) string {
+		get := func(f field) string { // "--" and "N/A" are empty too
 			if i, ok := m[f]; ok && i < len(row) {
-				return strings.TrimSpace(row[i])
+				if n := normalize(row[i]); n != "" && n != "n a" && n != "na" {
+					return strings.TrimSpace(row[i])
+				}
 			}
 			return ""
 		}
