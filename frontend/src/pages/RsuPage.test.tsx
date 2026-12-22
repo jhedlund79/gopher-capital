@@ -96,3 +96,16 @@ it('adds a vest by hand and keeps the form open when it is refused', async () =>
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   expect(sent('/rsu/vests').at(-1)).toEqual({ date: '2026-08-03', grant: '', shares: 1200, withheld: null, price: 305.25 })
 })
+
+it('offers to sign in where the token is not provided', async () => {
+  let ok = false
+  vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+    if (url.includes('/auth/local-token')) return Promise.resolve(new Response(JSON.stringify({ error: 'not local' }), { status: 403 }))
+    if (url.endsWith('/auth/session')) ok = new Headers(init?.headers).get('Authorization') === 'Bearer secret'
+    return Promise.resolve(new Response(JSON.stringify(ok ? view : { error: 'sign in' }), { status: ok ? 200 : 401 }))
+  }))
+  renderPage()
+  fireEvent.change(await screen.findByLabelText('API token'), { target: { value: 'secret' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+  expect(await screen.findByTestId('rsu-lots')).toBeInTheDocument()
+})

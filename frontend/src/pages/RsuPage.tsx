@@ -18,6 +18,7 @@ import { usePolling } from '@/hooks/usePolling'
 import { longDay, shares, usd } from '@/lib/format'
 import { rememberManualToken, tokenOf, useApiToken } from '@/lib/token'
 import { addSale, deleteSale, deleteVest, fileBase64, getRsu, importRsu, saveRsuSettings, saveVest } from '@/services/rsu'
+import { authed, request } from '@/services/request'
 import type { LiveEventType } from '@/types/api'
 import type { RsuLot, RsuPlan, RsuView } from '@/types/rsu'
 
@@ -500,6 +501,32 @@ function Body({ v, error, reload }: { v: RsuView; error: string; reload: () => v
   )
 }
 
+/** Asks for the token where this computer does not provide it (Docker, another
+ * device): the server shows this page's data only after signing in. */
+function SignIn({ onDone }: { onDone: () => void }) {
+  const [state, setToken] = useApiToken()
+  const [msg, setMsg] = useState('')
+  if (state.kind !== 'manual') return null
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setMsg('')
+    try {
+      await request('/auth/session', authed('POST', state.token))
+      rememberManualToken(state)
+      onDone()
+    } catch (err) {
+      setMsg(friendlyError(err instanceof Error ? err.message : String(err)))
+    }
+  }
+  return (
+    <form className="space-y-3" onSubmit={(e) => void submit(e)}>
+      <ApiTokenField state={state} onChange={setToken} />
+      <Button type="submit" variant="outline" disabled={!state.token}>Sign in</Button>
+      {msg && <p className="text-destructive text-sm" role="alert">{msg}</p>}
+    </form>
+  )
+}
+
 export function RsuPage() {
   const [n, setN] = useState(0)
   const load = useCallback((sig: AbortSignal) => getRsu(sig), [n]) // eslint-disable-line react-hooks/exhaustive-deps -- n forces a reload
@@ -507,11 +534,14 @@ export function RsuPage() {
   if (!data && !error) return <Skeleton className="h-96 w-full" />
   if (!data)
     return (
-      <Alert variant="destructive">
-        <CircleX />
-        <AlertTitle>Company stock unavailable</AlertTitle>
-        <AlertDescription>{friendlyError(error)}</AlertDescription>
-      </Alert>
+      <div className="space-y-6">
+        <Alert variant="destructive">
+          <CircleX />
+          <AlertTitle>Company stock unavailable</AlertTitle>
+          <AlertDescription>{friendlyError(error)}</AlertDescription>
+        </Alert>
+        <SignIn onDone={() => setN((x) => x + 1)} />
+      </div>
     )
   return <Body v={data} error={error} reload={() => setN((x) => x + 1)} />
 }
