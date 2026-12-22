@@ -2,11 +2,11 @@
 
 ![Cartoon gophers working on a trading floor full of stock charts](docs/images/gopher-trading-floor.jpeg)
 
-Gopher Capital is a stock-trading simulator that runs on your own Mac. It starts with $1,000 of virtual money, trades US stocks on its own for 30 days using market data from Alpaca, and shows you in a dashboard what it bought, what it sold and why.
+Gopher Capital is a stock-trading simulator that runs on your own Mac. You give it $1,000 of virtual money and it trades US stocks on its own for 30 days, using market data from Alpaca. A dashboard shows every trade and the reason for it.
 
-Fixed rules written in Go make the trades. A local AI model, running in Ollama, reads each proposed trade and can veto it, but it can't place an order, size a trade or change a risk limit. The AI is optional. No cloud AI is used, and everything the app records stays in a SQLite database on your computer.
+The trading decisions come from fixed rules written in Go. If you run a local AI model in Ollama, it reads each proposed trade and can veto it, but it can't place an order, size a trade or change a risk limit. The app uses no cloud AI, and everything it records stays in a SQLite database on your computer.
 
-It trades virtual money by default. A real-money broker is built in but locked, as described under [Safety](#safety).
+A real-money broker is built in, but it is locked and off by default. [Safety](#safety) explains what it takes to unlock it.
 
 ![The Overview page, with the account value, today's result and the equity chart](docs/screenshots/overview-dark.png)
 
@@ -16,39 +16,39 @@ _The dashboard with sample data._
 
 ### Trading
 
-- Checks a watchlist, plus up to 10 stocks a day from Alpaca's most-active and top-gainer lists, and trades momentum on 5-minute bars. An opening-range breakout strategy is included but off by default.
-- Closes every position before the market does. By default it holds at most two stocks, puts no more than $500 to work, risks up to $5 a trade and stops for the day after losing $10.
-- Stops buying when the S&P 500 looks weak, and skips a stock on the day the news says it reports earnings.
-- Fills orders in its own simulator, or sends them to an Alpaca paper account.
+The app checks a watchlist, plus up to 10 stocks a day from Alpaca's most-active and top-gainer lists, and trades momentum on 5-minute bars. There is also an opening-range breakout strategy, which is off by default. Orders are filled in the app's own simulator or sent to an Alpaca paper account.
+
+With the default limits it holds at most two stocks, puts no more than $500 to work and risks up to $5 a trade. It stops for the day after losing $10, and it closes every position before the market does. It won't buy while the S&P 500 looks weak, and it skips a stock on the day the news says it reports earnings.
 
 ### Research
 
-- **Backtesting** replays the strategies on past prices, with trading costs estimated for each stock.
-- **Autopilot** tests small changes to the strategy settings and keeps one only if it does better on data it wasn't tuned on. It undoes changes that go badly.
-- **Strategy lab** lets the local AI suggest new strategies as a list of rules. The app tests the rules and never runs code the AI writes.
-- **Performance, trade journal and reports** cover every trade, including the reason for it and the AI's opinion.
+- You can backtest the strategies on past prices, with trading costs estimated for each stock.
+- Autopilot tries small changes to the strategy settings. It keeps a change only if it does better on data it wasn't tuned on, and undoes it if it goes badly later.
+- In the strategy lab, the local AI suggests new strategies as lists of rules for the app to test. The app never runs code the AI writes.
+- The performance page, trade journal and reports cover every trade, with the reason for it and the AI's opinion.
 
 ## New in December 2026
 
-- **Paper portfolios:** pick your own stocks or start from a ready-made mix, and run up to 20 portfolios side by side. Each is compared with putting the same money in SPY, an S&P 500 fund. A portfolio can run for a fixed time, such as 30 days.
-- **Daily strategy:** four simple rules that decide once a day, after the close, so they work with Alpaca's free data. One of them just buys the S&P 500 and holds it.
-- **Long-term picks:** a monthly top 10 from about 110 large US stocks, scored on price history and recent news. You can follow the list with virtual money. It's for research and isn't financial advice.
-- **Company stock:** tracks RSU vests, taxes withheld, sales and holding periods. You can import CSV or Excel files downloaded from Morgan Stanley at Work, and the app never asks for that login.
-- **Monthly report:** compares the month's results with the S&P 500 and can be sent to your phone.
-- **Profit check:** the real-money checklist now needs a finished run of at least 30 days that made money after costs, including market data, and beat SPY.
-- **Trade protection:** a stop that rises with the price, and a limit on holding stocks that move together. Both are off until you turn them on in Settings.
-- **New name and gopher icon:** the app was called MicroTrader AI until 2026-12-22. The repo, folder, database, services, logs and settings keep the `microtrader` name so existing installs keep working.
+- You can build paper portfolios from your own picks or a ready-made mix and run up to 20 side by side. Each one is compared with putting the same money in SPY, an S&P 500 fund. A portfolio can also run for a fixed time, such as 30 days.
+- The daily strategy page has four simple rules that decide once a day, after the close, so Alpaca's free data is enough. One of them just buys the S&P 500 and holds it.
+- Long-term picks ranks about 110 large US stocks each month on price history and recent news, and lists the top 10. You can follow the list with virtual money. It's research, not financial advice.
+- The company stock page tracks RSU vests, taxes withheld, sales and holding periods. It imports CSV or Excel files you download from Morgan Stanley at Work and never asks for that login.
+- A monthly report compares your results with the S&P 500 and can be sent to your phone.
+- The real-money checklist has a new profit check. It needs a finished run of at least 30 days that beat SPY and made money after costs, including market data.
+- Two optional protections are in Settings, both off by default: a stop that rises with the price, and a limit on holding stocks that move together.
+- The app has a new name and a gopher icon. It was called MicroTrader AI until 2026-12-22, and the repo, folder, database, services, logs and settings keep the `microtrader` name so existing installs keep working.
 
-## How it has done so far
+## Results so far
 
-Not well enough to trust with real money. In a backtest of 2026, the intraday strategy lost 24.9%, and trading costs were about as large as the loss. From 2017 to 2026 the best of the three daily rules made 9.0% a year, while SPY made 14.2%. The details are in [DECISIONS.md](DECISIONS.md) under D-067. A 30-day run on an Alpaca paper account is in progress and ends on 2027-01-19.
+The results don't justify using real money yet. In a backtest of 2026 the intraday strategy lost 24.9%, and its trading costs were about as large as the loss. The best of the three daily rules tested from 2017 to 2026 made 9.0% a year, while SPY made 14.2%. [DECISIONS.md](DECISIONS.md) has the details under D-067. A 30-day run on an Alpaca paper account is in progress and ends on 2027-01-19.
 
 ## Safety
 
-- Real-money trading is off. It needs two settings in `.env`, live keys in the macOS Keychain, and every item on a readiness checklist met. You then have to switch off a dry-run setting that blocks all orders, and type a phrase to arm it. The money at risk is capped at $100 unless you change it.
-- A kill switch blocks new trades from the dashboard, the terminal or, once set up, your phone. Daily, weekly and total loss limits also stop trading.
-- On an Alpaca account, each open position has a stop order waiting at Alpaca, so it stays protected if the Mac goes offline.
-- The app only listens on `127.0.0.1`, and API keys never reach the dashboard or the AI.
+To trade real money you need two settings in `.env`, live keys in the macOS Keychain and every item on a readiness checklist met. You then have to switch off a dry-run setting that blocks all orders, and type a phrase to arm it. The money at risk is capped at $100 unless you change it.
+
+A kill switch blocks new trades from the dashboard, the terminal or, once you set it up, your phone. Daily, weekly and total loss limits also stop trading. On an Alpaca account, each open position has a stop order waiting at Alpaca, so it stays protected if the Mac goes offline.
+
+The app only listens on `127.0.0.1`, and your API keys never reach the dashboard or the AI.
 
 ## Project documents
 
