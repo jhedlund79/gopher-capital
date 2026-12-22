@@ -43,7 +43,7 @@ func (a *App) MonthlyReport(ctx context.Context, month, lastDay string) (m repor
 		for i, x := range p.Points {
 			pts[i] = reports.ValuePoint{Date: x.Date, Value: x.Value, Benchmark: x.Benchmark}
 		}
-		m.Longterm = reports.HoldingsMonth("Long-term picks", pts, p.Capital, month)
+		m.Longterm = reports.HoldingsMonth("Long-term picks", p.Benchmark, pts, p.Capital, month)
 		upToDate = !p.Active || lastDay != "" && p.LastDate >= lastDay
 	}
 	if p := a.daily.View().Paper; p != nil {
@@ -55,7 +55,7 @@ func (a *App) MonthlyReport(ctx context.Context, month, lastDay string) (m repor
 		if r, ok := daily.RuleByID(p.Rule); ok {
 			name += " (" + r.Name + ")"
 		}
-		m.Daily = reports.HoldingsMonth(name, pts, p.Capital, month)
+		m.Daily = reports.HoldingsMonth(name, "SPY", pts, p.Capital, month)
 		upToDate = upToDate && (!p.Active || lastDay != "" && p.LastDate >= lastDay)
 	}
 	if !m.Compose() {

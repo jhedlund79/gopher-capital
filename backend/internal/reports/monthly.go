@@ -14,7 +14,7 @@ import (
 )
 
 // Monthly is the report of one calendar month (D-068): the trading run and
-// the paper portfolios, each next to SPY. The company stock tracker is left
+// the paper portfolios, each next to its benchmark. The company stock tracker is left
 // out on purpose, because the text goes through a public push service.
 type Monthly struct {
 	Month       string         `json:"month"` // YYYY-MM
@@ -53,6 +53,7 @@ type MonthHoldings struct {
 	Value     money.Cents `json:"value_cents"`
 	Return    float64     `json:"return"`
 	Benchmark float64     `json:"benchmark"`
+	Against   string      `json:"against"` // the benchmark's ticker
 }
 
 // ValuePoint is a paper portfolio's value after one trading day.
@@ -73,7 +74,7 @@ func monthBounds(month string) (time.Time, time.Time, error) {
 // HoldingsMonth works out a portfolio's month from its daily values, or nil
 // when it has none in that month. The month starts from the last value of
 // the month before, or from the capital in the first month.
-func HoldingsMonth(name string, pts []ValuePoint, capital money.Cents, month string) *MonthHoldings {
+func HoldingsMonth(name, against string, pts []ValuePoint, capital money.Cents, month string) *MonthHoldings {
 	v0, b0 := capital, capital
 	var out *MonthHoldings
 	for _, p := range pts {
@@ -82,7 +83,7 @@ func HoldingsMonth(name string, pts []ValuePoint, capital money.Cents, month str
 			v0, b0 = p.Value, p.Benchmark
 		case m == month && v0 > 0 && b0 > 0:
 			if out == nil {
-				out = &MonthHoldings{Name: name, From: p.Date}
+				out = &MonthHoldings{Name: name, Against: against, From: p.Date}
 			}
 			out.To, out.Value = p.Date, p.Value
 			out.Return, out.Benchmark = float64(p.Value)/float64(v0)-1, float64(p.Benchmark)/float64(b0)-1
@@ -209,7 +210,7 @@ func (m *Monthly) Compose() bool {
 	}
 	for _, h := range []*MonthHoldings{m.Longterm, m.Daily} {
 		if h != nil {
-			lines = append(lines, fmt.Sprintf("%s: %s, now %s. SPY %s.", h.Name, signedPct(h.Return), h.Value, signedPct(h.Benchmark)))
+			lines = append(lines, fmt.Sprintf("%s: %s, now %s. %s %s.", h.Name, signedPct(h.Return), h.Value, h.Against, signedPct(h.Benchmark)))
 		}
 	}
 	note := "Virtual money. "

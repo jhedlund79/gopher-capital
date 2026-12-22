@@ -293,7 +293,7 @@ func parseRows(t table, header int, m map[field]int, symbol string) parsed {
 			out.skip(line, "no number of shares")
 			continue
 		}
-		r := parsedRow{sheet: t.name, line: line, order: get(fOrder), grant: clip(get(fGrant), maxGrant)}
+		r := parsedRow{sheet: t.name, line: line, order: plain(get(fOrder)), grant: clip(plain(get(fGrant)), maxGrant)}
 		if out.sales {
 			acq := get(fVestDate)
 			if acq == "" {
@@ -359,6 +359,9 @@ func parseRows(t table, header int, m map[field]int, symbol string) parsed {
 	}
 	return out
 }
+
+// plain keeps the separator of the keys out of a name.
+func plain(s string) string { return strings.ReplaceAll(s, "|", "/") }
 
 // key gives every row a value that is the same in a later download.
 func (p *parsed) key() {
@@ -579,6 +582,8 @@ func planVests(rows []parsedRow, vests []Vest, sales []Sale) []Change {
 				return strings.HasPrefix(x.Key, "v|"+v.Date+"|#"+clip(r.order, 40)+"|")
 			}) {
 				c.Reason = "another vest here has the same date and order number with other shares. Check that this one does not replace it"
+			} else if r.order == "" && slices.ContainsFunc(vests, func(x Vest) bool { return x.Date == v.Date && x.Grant == v.Grant }) {
+				c.Reason = "another vest here has the same date and grant with other shares, as after a stock split. Check that this one does not replace it"
 			} else {
 				c.Reason = r.note
 			}

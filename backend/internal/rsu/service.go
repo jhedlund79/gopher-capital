@@ -62,7 +62,9 @@ type Service struct {
 	mu       sync.Mutex // one change at a time: checks read before they write
 	quoteErr string
 	splits   []market.Split // of the stock, since the oldest vest
-	checked  string         // symbol and New York date of the last price check
+	retry    time.Time      // when to look up splits again after a failure
+	splitErr string
+	checked  string // symbol and New York date of the last price check
 }
 
 // New builds a Service. data may be nil.
@@ -98,6 +100,9 @@ func (s *Service) View(ctx context.Context) (View, error) {
 	}
 	v, err := Compute(set, q, vests, sales, market.ExchangeDate(s.now()))
 	v.QuoteError, v.SplitNote = s.quoteErr, splitNote(s.splits, set.Symbol, v.Lots, v.Today)
+	if s.splitErr != "" && len(v.Lots) > 0 {
+		v.SplitNote = strings.TrimSpace(v.SplitNote + " Stock splits could not be looked up, so the numbers here may miss a recent one. The app keeps trying. (" + s.splitErr + ")")
+	}
 	return v, err
 }
 
@@ -288,7 +293,7 @@ func (s *Service) Tick(ctx context.Context) {
 		}
 	}
 	key += " " + oldest.Format(time.DateOnly) // an older vest needs older splits
-	due := err == nil && verr == nil && len(vests) > 0 && s.checked != key
+	due := err == nil && verr == nil && len(vests) > 0 && s.checked != key && !now.Before(s.retry)
 	s.mu.Unlock()
 	if !due {
 		return
@@ -322,10 +327,11 @@ func (s *Service) Tick(ctx context.Context) {
 			return
 		}
 	}
-	s.quoteErr, s.checked = "", key
-	if splitErr != nil { // the price is what matters; asked again tomorrow
+	s.quoteErr, s.splitErr = "", ""
+	if splitErr != nil {
 		s.log.Warn("company stock splits", "err", splitErr)
-	} else {
-		s.splits = splits
+		s.splitErr, s.retry = splitErr.Error(), now.Add(30*time.Minute)
+		return
 	}
+	s.splits, s.checked = splits, key
 }

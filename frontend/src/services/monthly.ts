@@ -7,6 +7,7 @@ export interface MonthHoldings {
   value_cents: number
   return: number
   benchmark: number
+  against?: string
 }
 
 export interface MonthlyReport {

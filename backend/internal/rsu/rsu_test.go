@@ -3,6 +3,8 @@ package rsu
 import (
 	"archive/zip"
 	"bytes"
+	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -385,7 +387,60 @@ func TestLessThanOneShareForTaxes(t *testing.T) {
 	}
 }
 
+type memStore struct {
+	Store
+	vests []Vest
+	quote Quote
+}
+
+func (m *memStore) Settings(context.Context) (Settings, Quote, bool, error) {
+	return Settings{Symbol: "AXP"}, m.quote, true, nil
+}
+func (m *memStore) SaveSettings(_ context.Context, _ Settings, q Quote, _ time.Time) error {
+	m.quote = q
+	return nil
+}
+func (m *memStore) Vests(context.Context) ([]Vest, error) { return m.vests, nil }
+func (m *memStore) Sales(context.Context) ([]Sale, error) { return nil, nil }
+
+type oneBar struct{}
+
+func (oneBar) AdjustedDaily(_ context.Context, _ []string, _, to time.Time) (map[string][]market.Bar, market.Feed, string, error) {
+	return map[string][]market.Bar{"AXP": {{Symbol: "AXP", Start: to.AddDate(0, 0, -1), Close: 300}}}, "", "", nil
+}
+
+func TestSplitLookupIsRetried(t *testing.T) {
+	at := time.Date(2026, 12, 21, 15, 0, 0, 0, time.UTC)
+	fail, calls := errors.New("timeout"), 0
+	st := &memStore{vests: []Vest{{ID: 1, Date: "2026-01-15", Shares: sh(10), WithheldKnown: true}}}
+	s := New(st, oneBar{}, func() time.Time { return at }, nil)
+	s.Splits = func(context.Context, []string, time.Time, time.Time) ([]market.Split, error) {
+		calls++
+		return nil, fail
+	}
+	s.Tick(context.Background())
+	s.Tick(context.Background())
+	if v, err := s.View(context.Background()); err != nil || calls != 1 || !strings.Contains(v.SplitNote, "timeout") || v.Quote.Price == 0 {
+		t.Fatalf("%d calls, %+v %v", calls, v, err)
+	}
+	fail, at = nil, at.Add(time.Hour)
+	s.Tick(context.Background())
+	s.Tick(context.Background())
+	if v, err := s.View(context.Background()); err != nil || calls != 2 || v.SplitNote != "" {
+		t.Fatalf("%d calls, %q %v", calls, v.SplitNote, err)
+	}
+}
+
 func TestSmallImportTraps(t *testing.T) {
+	old := Vest{ID: 1, Date: "2026-01-15", Grant: "G1", Shares: sh(100), Key: "v|2026-01-15|100|G1"}
+	if pl := planOf(t, "Vest Date,Quantity,Grant Number\n01/15/2026,200,G1\n", []Vest{old}, nil); pl.Changes[0].Reason == "" {
+		t.Errorf("no hint after a split: %+v", pl)
+	}
+	bar := *planOf(t, "Vest Date,Quantity,Grant Number\n08/15/2026,100,2024|RSU\n", nil, nil).Changes[0].Vest
+	bar.ID = 1
+	if pl := planOf(t, "Vest Date,Quantity,Grant Number,Price\n08/17/2026,100,2024|RSU,300\n", []Vest{bar}, nil); pl.Updates != 1 {
+		t.Errorf("grant with a bar: %+v", pl)
+	}
 	if pl := planOf(t, "Vest Date,Quantity,Price,Shares Withheld\n2027-01-15,25,--,N/A\n", nil, nil); pl.Adds != 1 || pl.Changes[0].Vest.Price != 0 || pl.Changes[0].Vest.WithheldKnown {
 		t.Errorf("placeholders: %+v", pl)
 	}

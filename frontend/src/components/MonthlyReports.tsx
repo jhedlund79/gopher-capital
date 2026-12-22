@@ -48,7 +48,7 @@ export function MonthlyReports() {
       <CardHeader>
         <CardTitle>Monthly report</CardTitle>
         <CardDescription>
-          Made on the 1st of each month, 10 AM New York time, and sent to your phone if an ntfy topic is set in Settings: the trading run, the long-term portfolio and the daily strategy, each next to SPY. Your company stock is never in it.
+          Made on the 1st of each month, 10 AM New York time, and sent to your phone if an ntfy topic is set in Settings: the trading run, the long-term portfolio and the daily strategy, each next to its index. Your company stock is never in it.
         </CardDescription>
         <CardAction>
           <Button variant="outline" size="sm" onClick={() => void send()} disabled={busy || !tokenOf(token)}>
