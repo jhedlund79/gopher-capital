@@ -19,6 +19,7 @@ export interface LongtermConfig {
   news_candidates: number
   news_days: number
   holdings: string[]
+  no_auto_refresh?: boolean
 }
 
 export interface LongtermFactors {
@@ -102,9 +103,34 @@ export interface LongtermBacktest {
   caveats: string[]
 }
 
+export interface LongtermPortfolio {
+  active: boolean
+  started_at: string
+  stopped_at?: string
+  capital_cents: number
+  benchmark: string
+  cash_cents: number
+  positions: { symbol: string; cost_cents: number; value_cents: number; stale?: boolean }[]
+  basis_date?: string
+  pending?: { signal_date: string; generated_at: string; picks: string[]; slots: number; news_errors: number }
+  last_date?: string
+  points: { date: string; value_cents: number; benchmark_cents: number }[]
+  trades: { signal_date: string; trade_date: string; bought: string[]; sold: string[]; turnover: number; cost_cents: number; news_errors: number }[]
+  stats: {
+    value_cents: number
+    return: number
+    benchmark_value_cents: number
+    benchmark_return: number
+    max_drawdown: number
+    benchmark_max_drawdown: number
+    trading_days: number
+    costs_cents: number
+  }
+}
+
 export interface LongtermStatus {
   running: boolean
-  kind?: 'ranking' | 'backtest'
+  kind?: 'ranking' | 'backtest' | 'portfolio'
   step?: string
   started_at?: string
   last_error?: string
@@ -117,4 +143,56 @@ export interface LongtermView {
   status: LongtermStatus
   ranking: LongtermRanking | null
   backtest: LongtermBacktest | null
+  portfolio?: LongtermPortfolio | null
+  recommendations?: Recommendations | null
+}
+
+export interface RecommendationCheck {
+  name: 'ranking' | 'method' | 'record' | 'news'
+  state: 'for' | 'neutral' | 'against' | 'unknown'
+  detail: string
+}
+
+export interface Recommendation {
+  symbol: string
+  rank: number
+  close: number
+  action: 'buy' | 'watch'
+  checks: RecommendationCheck[]
+}
+
+/** Past picks over one holding time; returns are fractions. */
+export interface PickHorizon {
+  months: number
+  starts: number
+  separate: number
+  picks: number
+  return: number
+  benchmark: number
+  list: number
+  beat_benchmark: number
+  lost: number
+}
+
+/** A Buy recommendation followed for 6 months. */
+export interface RecommendationCall {
+  symbol: string
+  benchmark: string
+  signal_date: string
+  made_at: string
+  days: number
+  return: number
+  benchmark_return: number
+  done: boolean
+}
+
+export interface Recommendations {
+  as_of: string
+  stale: boolean
+  method: RecommendationCheck
+  items: Recommendation[]
+  owned: string[]
+  horizon?: PickHorizon
+  track: { calls: number; followed: number; finished: number; return: number; benchmark: number; beat: number }
+  calls: RecommendationCall[]
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Safely install new code on the Mac that runs MicroTrader AI unattended.
+# Safely install new code on the Mac that runs Gopher Capital unattended.
 #
 # Usage: scripts/upgrade.sh upgrade|rollback
 #

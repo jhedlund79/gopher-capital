@@ -219,6 +219,8 @@ export interface PositionView {
   mark_source: 'quote' | 'bar_fallback' | 'cost'
   market_value_cents: number
   unrealized_pnl_cents: number
+  /** Bought by hand: the strategy leaves it alone. */
+  manual?: boolean
 }
 
 export interface Valuation {
@@ -430,8 +432,9 @@ export interface BacktestList {
 // --- Comparisons (risk profiles side by side, walk-forward, AI gate) ---
 
 export interface CompareRequest extends BacktestRequest {
-  variants: string[] // current | conservative | balanced | aggressive
+  variants: string[] // current | conservative | balanced | aggressive | rising_stop | limit_similar
   oos_pct?: number // 0 = no split; 10..50
+  folds?: number // held-out periods, 1..4
   ai_compare?: boolean
 }
 
@@ -450,6 +453,30 @@ export interface ComparisonRow {
   full?: ComparisonSegment
   in_sample?: ComparisonSegment
   out_of_sample?: ComparisonSegment
+  /** One entry per window, in the order of Comparison.folds. */
+  folds?: { in_sample: ComparisonSegment; out_of_sample: ComparisonSegment }[]
+  held_out?: HeldOut
+}
+
+/** Results added up over several held-out periods. */
+export interface HeldOut {
+  net_pnl_cents: number
+  trades: number
+  periods: number
+  profitable_periods: number
+  without_best_cents: number
+}
+
+export interface ComparisonSplit {
+  oos_pct: number
+  in_from: string
+  in_to: string
+  out_from: string
+  out_to: string
+  in_sessions: number
+  out_sessions: number
+  selected?: string
+  rule: string
 }
 
 export interface Comparison {
@@ -458,17 +485,9 @@ export interface Comparison {
   created_at: string
   request: CompareRequest
   rows: ComparisonRow[]
-  split?: {
-    oos_pct: number
-    in_from: string
-    in_to: string
-    out_from: string
-    out_to: string
-    in_sessions: number
-    out_sessions: number
-    selected?: string
-    rule: string
-  }
+  split?: ComparisonSplit
+  folds?: ComparisonSplit[]
+  walk_forward?: HeldOut
   ai?: {
     available: boolean
     reason: string
@@ -489,6 +508,7 @@ export interface ComparisonSummary {
   symbols: string[]
   variants: string[]
   oos_pct: number
+  folds?: number
   ai_compare: boolean
   best?: string
 }
@@ -615,6 +635,30 @@ export interface PerfStats {
   generated_at: string
 }
 
+export interface ProfitCheckItem {
+  id: string
+  title: string
+  status: 'met' | 'not_met' | 'info'
+  detail: string
+}
+
+export interface ProfitCheck {
+  session_id?: string
+  interim: boolean
+  passed: boolean
+  summary: string
+  days: number
+  trades: number
+  starting_capital_cents: number
+  net_pnl_cents: number
+  data_cost_cents: number
+  net_after_costs_cents: number
+  benchmark: string
+  benchmark_pnl_cents?: number
+  break_even_monthly_pct: number
+  items: ProfitCheckItem[]
+}
+
 export interface PerformanceView {
   session: SimSession
   stats: PerfStats
@@ -717,6 +761,15 @@ export interface RiskSettings {
   max_trades_per_day: number
 }
 
+/** Optional trade-protection rules, off by default (D-063, D-064). R = entry price minus the first stop. */
+export interface ProtectionSettings {
+  rising_stop: boolean
+  rising_stop_start_r: number
+  rising_stop_distance_r: number
+  limit_similar: boolean
+  max_correlation: number
+}
+
 export interface AIRuntime {
   mode: 'off' | 'advisory' | 'gate'
   model: string
@@ -738,12 +791,13 @@ export interface SettingsValues {
   ai: AIRuntime
   alerts: AlertSettings
   screener: ScreenerConfig
+  protection: ProtectionSettings
 }
 
 export interface SettingsView {
   values: SettingsValues
   defaults: SettingsValues
-  overridden: Record<'symbols' | 'risk' | 'ai' | 'alerts' | 'screener', boolean>
+  overridden: Record<'symbols' | 'risk' | 'ai' | 'alerts' | 'screener' | 'protection', boolean>
   bounds: { MaxExposure: number; MaxSymbols: number; MaxUniverse?: number }
   alert_events: string[]
   live_trading_enabled: boolean

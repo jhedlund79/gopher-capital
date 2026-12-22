@@ -79,6 +79,9 @@ type View struct {
 	Status    Status          `json:"status"`
 	Ranking   *Ranking        `json:"ranking"`
 	Backtest  *BacktestResult `json:"backtest"`
+	Portfolio *Portfolio      `json:"portfolio"`
+	// Recommendations is nil until the first ranking.
+	Recommendations *Recommendations `json:"recommendations"`
 }
 
 // Errors returned by Start*.
@@ -97,11 +100,23 @@ type Service struct {
 	now    func() time.Time
 	log    *slog.Logger
 
+	calendar func(ctx context.Context) (*market.Calendar, error)
+
 	mu       sync.Mutex
 	cfg      Config
 	status   Status
 	ranking  *Ranking
 	backtest *BacktestResult
+	// portfolio is replaced, never changed in place, so View can share it.
+	portfolio *Portfolio
+	calls     []Call // buy recommendations made so far, oldest first; replaced, never changed in place
+	// callsLoaded guards the saved calls: they are never overwritten by a
+	// list that did not start from them.
+	callsLoaded bool
+	// retestAt is when a failed past-price test is tried again (zero: none failed).
+	retestAt    time.Time
+	refreshTurn bool   // the last tick with two jobs due ran the weekly refresh
+	checked     string // New York date of the last successful portfolio update
 }
 
 // Options builds a Service. news and scorer may be nil.
@@ -113,12 +128,16 @@ type Options struct {
 	Store  Store
 	Now    func() time.Time
 	Logger *slog.Logger
+	// Calendar tells the paper portfolio which days traded (optional).
+	Calendar func(ctx context.Context) (*market.Calendar, error)
 }
 
 const (
-	keyConfig   = "config"
-	keyRanking  = "ranking"
-	keyBacktest = "backtest"
+	keyConfig    = "config"
+	keyRanking   = "ranking"
+	keyBacktest  = "backtest"
+	keyPortfolio = "portfolio"
+	keyCalls     = "calls"
 )
 
 // New builds a Service and loads saved state.
@@ -132,7 +151,7 @@ func New(ctx context.Context, o Options) *Service {
 	if o.Base == nil {
 		o.Base = context.Background()
 	}
-	s := &Service{base: o.Base, data: o.Data, news: o.News, scorer: o.Scorer, store: o.Store, now: o.Now, log: o.Logger, cfg: Defaults()}
+	s := &Service{base: o.Base, data: o.Data, news: o.News, scorer: o.Scorer, store: o.Store, now: o.Now, log: o.Logger, calendar: o.Calendar, cfg: Defaults()}
 	if s.store != nil {
 		load := func(key string, v any) {
 			b, ok, err := s.store.LoadLongterm(ctx, key)
@@ -161,6 +180,14 @@ func New(ctx context.Context, o Options) *Service {
 		if b.From != "" {
 			s.backtest = &b
 		}
+		var p Portfolio
+		load(keyPortfolio, &p)
+		if p.Capital > 0 {
+			s.portfolio = &p
+		}
+		if err := s.loadCalls(ctx); err != nil {
+			s.log.Warn("load recorded recommendations", "err", err)
+		}
 	}
 	return s
 }
@@ -169,7 +196,8 @@ func New(ctx context.Context, o Options) *Service {
 func (s *Service) View() View {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return View{Available: s.data != nil, AIReady: s.scorer != nil, Config: s.cfg, Status: s.status, Ranking: s.ranking, Backtest: s.backtest}
+	return View{Available: s.data != nil, AIReady: s.scorer != nil, Config: s.cfg, Status: s.status, Ranking: s.ranking, Backtest: s.backtest, Portfolio: s.portfolio,
+		Recommendations: s.recommendations()}
 }
 
 // SetConfig validates and saves the configuration.
@@ -238,18 +266,94 @@ func (s *Service) step(msg string) {
 	s.mu.Unlock()
 }
 
-// StartRanking refreshes the top list in the background.
+// StartRanking refreshes the top list in the background, and the past-price
+// test behind the recommendations when it is missing, old or was run with
+// other settings.
 func (s *Service) StartRanking() error {
-	return s.start("ranking", func(ctx context.Context, cfg Config) error {
-		r, err := s.rank(ctx, cfg)
+	return s.start("ranking", s.refresh)
+}
+
+func (s *Service) refresh(ctx context.Context, cfg Config) error {
+	r, p, err := s.rank(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	// Published first, so a failed or interrupted test never loses it.
+	if err := s.setRanking(ctx, r, p); err != nil {
+		return err
+	}
+	return s.testAndRecord(ctx, cfg)
+}
+
+// setRanking publishes and saves a new ranking and brings the followed calls
+// up to date.
+func (s *Service) setRanking(ctx context.Context, r *Ranking, p *Panel) error {
+	s.mu.Lock()
+	s.ranking = r
+	s.mu.Unlock()
+	return errors.Join(s.save(ctx, keyRanking, r), s.updateCalls(ctx, func(calls []Call) []Call { return follow(calls, p) }))
+}
+
+// testAndRecord runs the past-price test when it is due and records the buys.
+func (s *Service) testAndRecord(ctx context.Context, cfg Config) error {
+	if due, years := s.evidenceDue(cfg); due {
+		err := s.runBacktest(ctx, cfg, years)
+		s.mu.Lock()
+		s.retestAt = time.Time{}
 		if err != nil {
+			s.retestAt = s.now().Add(retestAfter)
+		}
+		s.mu.Unlock()
+		if err != nil {
+			return errors.Join(fmt.Errorf("the ranking is new, but its test on past prices failed: %w", err), s.recordBuys(ctx))
+		}
+	}
+	return s.recordBuys(ctx)
+}
+
+// recordBuys starts following every stock that is shown as a buy.
+func (s *Service) recordBuys(ctx context.Context) error {
+	return s.updateCalls(ctx, func(calls []Call) []Call {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return record(calls, s.recommendations(), s.ranking, s.now())
+	})
+}
+
+func (s *Service) loadCalls(ctx context.Context) error {
+	var calls []Call
+	b, ok, err := s.store.LoadLongterm(ctx, keyCalls)
+	if err == nil && ok {
+		err = json.Unmarshal(b, &calls)
+	}
+	if err != nil {
+		return fmt.Errorf("the recorded recommendations could not be read: %w", err)
+	}
+	s.mu.Lock()
+	s.calls, s.callsLoaded = calls, true
+	s.mu.Unlock()
+	return nil
+}
+
+// updateCalls changes the calls and saves them. Only the one running job
+// calls it.
+func (s *Service) updateCalls(ctx context.Context, change func([]Call) []Call) error {
+	s.mu.Lock()
+	loaded := s.callsLoaded || s.store == nil
+	s.mu.Unlock()
+	if !loaded {
+		if err := s.loadCalls(ctx); err != nil {
 			return err
 		}
-		s.mu.Lock()
-		s.ranking = r
-		s.mu.Unlock()
-		return s.save(ctx, keyRanking, r)
-	})
+	}
+	s.mu.Lock()
+	calls := s.calls
+	s.mu.Unlock()
+	calls = change(calls)
+	s.mu.Lock()
+	s.calls = calls
+	s.mu.Unlock()
+	return s.save(ctx, keyCalls, calls)
 }
 
 // StartBacktest runs a backtest over the last years in the background.
@@ -258,42 +362,72 @@ func (s *Service) StartBacktest(years int) error {
 		return errors.New("years must be 2-10")
 	}
 	return s.start("backtest", func(ctx context.Context, cfg Config) error {
-		to := s.now()
-		from := to.AddDate(-years, 0, 0)
-		s.step(fmt.Sprintf("downloading %d years of daily prices", years+2))
-		bars, _, _, err := s.data.AdjustedDaily(ctx, append(cfg.Symbols(), cfg.Benchmark), from.AddDate(-1, -2, 0), to)
-		if err != nil {
+		if err := s.runBacktest(ctx, cfg, years); err != nil {
 			return err
 		}
-		p, err := BuildPanel(bars, cfg.Benchmark)
-		if err != nil {
-			return err
-		}
-		s.step("replaying month by month")
-		cfg.Holdings = nil // the backtest ranks the universe only
-		res, err := Backtest(p, cfg, from, to)
-		if err != nil {
-			return err
-		}
-		s.mu.Lock()
-		s.backtest = &res
-		s.mu.Unlock()
-		return s.save(ctx, keyBacktest, res)
+		return s.recordBuys(ctx)
 	})
 }
 
-func (s *Service) rank(ctx context.Context, cfg Config) (*Ranking, error) {
-	now := s.now()
-	s.step("downloading daily prices")
-	bars, feed, note, err := s.data.AdjustedDaily(ctx, append(cfg.Symbols(), cfg.Benchmark), now.AddDate(-1, -3, 0), now)
+func (s *Service) runBacktest(ctx context.Context, cfg Config, years int) error {
+	to := s.now()
+	from := to.AddDate(-years, 0, 0)
+	s.step(fmt.Sprintf("downloading %d years of daily prices", years+2))
+	bars, _, _, err := s.data.AdjustedDaily(ctx, append(cfg.Symbols(), cfg.Benchmark), from.AddDate(-1, -2, 0), to)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	p, err := BuildPanel(bars, cfg.Benchmark)
 	if err != nil {
-		return nil, err
+		return err
+	}
+	s.step("replaying month by month")
+	cfg.Holdings = nil // the backtest ranks the universe only
+	res, err := Backtest(p, cfg, from, to)
+	if err != nil {
+		return err
+	}
+	ev := Study(p, cfg, from, to)
+	ev.GeneratedAt, ev.Years = s.now().UTC(), years
+	res.Evidence = &ev
+	s.mu.Lock()
+	s.backtest = &res
+	s.mu.Unlock()
+	return s.save(ctx, keyBacktest, res)
+}
+
+func (s *Service) rank(ctx context.Context, cfg Config) (*Ranking, *Panel, error) {
+	now := s.now()
+	s.step("downloading daily prices")
+	symbols := append(cfg.Symbols(), cfg.Benchmark)
+	s.mu.Lock()
+	from := now.AddDate(-1, -3, 0)
+	for _, c := range s.calls { // still followed, even if no longer on the list
+		if c.Done {
+			continue
+		}
+		for _, sym := range []string{c.Symbol, c.Benchmark} {
+			if !slices.Contains(symbols, sym) {
+				symbols = append(symbols, sym)
+			}
+		}
+		if d := c.MadeAt.AddDate(0, 0, -10); d.Before(from) {
+			from = d
+		}
+	}
+	s.mu.Unlock()
+	bars, feed, note, err := s.data.AdjustedDaily(ctx, symbols, from, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	p, err := BuildPanel(bars, cfg.Benchmark)
+	if err != nil {
+		return nil, nil, err
 	}
 	i := len(p.Dates) - 1
+	if err := latestDayComplete(p, cfg.Symbols(), i); err != nil {
+		return nil, nil, err
+	}
 	r := &Ranking{AsOf: market.ExchangeDate(p.Dates[i]), Feed: feed, Note: note, Config: cfg, Disclaimer: Disclaimer}
 	if b := p.Closes[cfg.Benchmark]; i >= daysYear && !math.IsNaN(b[i-daysYear]) {
 		r.BenchmarkReturn1Y = b[i]/b[i-daysYear] - 1
@@ -317,7 +451,7 @@ func (s *Service) rank(ctx context.Context, cfg Config) (*Ranking, error) {
 		since := now.AddDate(0, 0, -cfg.NewsDays)
 		for k, sym := range check {
 			if ctx.Err() != nil {
-				return nil, ctx.Err()
+				return nil, nil, ctx.Err()
 			}
 			s.step(fmt.Sprintf("reading news with the local AI (%d of %d: %s)", k+1, len(check), sym))
 			ns := s.scoreOne(ctx, sym, since)
@@ -344,7 +478,28 @@ func (s *Service) rank(ctx context.Context, cfg Config) (*Ranking, error) {
 		}
 	}
 	r.GeneratedAt = s.now()
-	return r, nil
+	return r, p, nil
+}
+
+// latestDayComplete refuses to rank when several stocks that traded this week
+// have no close for the newest day yet: they would count as not eligible, and
+// the paper portfolio would sell them for a month.
+func latestDayComplete(p *Panel, symbols []string, i int) error {
+	trading, missing := 0, 0
+	for _, s := range symbols {
+		if math.IsNaN(lastClose(p.Closes[s], i, staleDays)) {
+			continue // delisted or unknown
+		}
+		trading++
+		if math.IsNaN(lastClose(p.Closes[s], i, 1)) {
+			missing++
+		}
+	}
+	if missing == trading && missing > 0 || missing > 1 && missing*10 > trading {
+		return fmt.Errorf("closing prices for %s are not complete yet (%d of %d stocks missing); trying again later",
+			market.ExchangeDate(p.Dates[i]), missing, trading)
+	}
+	return nil
 }
 
 func (s *Service) scoreOne(ctx context.Context, sym string, since time.Time) NewsScore {

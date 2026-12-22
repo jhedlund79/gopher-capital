@@ -2,12 +2,14 @@ package app
 
 import (
 	"context"
+	"errors"
 	"net"
 	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/alpacapaper"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/reports"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/safeguards"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/simulation"
@@ -95,6 +97,19 @@ func (a *App) buildSafeguards(ctx context.Context) error {
 			}
 			return best
 		},
+		ProfitCheck: func(ctx context.Context) (bool, string, error) {
+			if a.reports == nil {
+				return false, "The profit check is not available.", nil
+			}
+			c, err := a.reports.ProfitCheck(ctx)
+			if errors.Is(err, reports.ErrNoSession) {
+				return false, "No run has started yet.", nil
+			}
+			if err != nil {
+				return false, "", err
+			}
+			return c.Passed, c.Summary + " Details: Performance page.", nil
+		},
 		Static: safeguards.Static{TradingMode: a.cfg.EffectiveTradingMode(), PaperBrokerActive: a.cfg.PaperBrokerActive(),
 			LiveTradingEnabled: a.cfg.LiveTradingEnabled, LiveBrokerActive: a.cfg.LiveBrokerActive(), APITokenSet: a.cfg.APIToken != "",
 			Loopback: a.cfg.Host == "localhost" || (host != nil && host.IsLoopback()), BackupsEnabled: a.cfg.BackupDir != "",
@@ -137,7 +152,7 @@ func (a *App) buildSafeguards(ctx context.Context) error {
 		checks := g.Guard(ctx, r)
 		if a.live != nil {
 			// live_armed and live_capital_cap (only with the live broker).
-			checks = append(checks, a.live.GuardChecks(ctx, r.EstCost)...)
+			checks = append(checks, a.live.GuardChecks(ctx, r.EstCost, r.Manual)...)
 		}
 		return checks
 	})

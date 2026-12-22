@@ -4,15 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/backtest"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/reports"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/screener"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/settings"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/simulation"
@@ -20,20 +23,25 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
 )
 
-// buildSettings loads dashboard overrides on top of .env and applies them.
-func (a *App) buildSettings(ctx context.Context) error {
-	c := a.cfg
+// LoadSettings returns the dashboard's settings saved in db on top of .env.
+func LoadSettings(ctx context.Context, c config.Config, db *storage.DB) (*settings.Manager, []string, error) {
 	defaults := settings.Values{
 		Symbols: c.MarketSymbols,
 		Risk:    settings.RiskFrom(c.RiskLimits()),
 		AI:      ai.Runtime{Mode: ai.Mode(c.AIMode), Model: c.OllamaModel, MinConfidence: c.AIMinConfidence},
 		Alerts:  settings.Alerts{Desktop: c.AlertsDesktop, NtfyServer: c.AlertsNtfyServer, NtfyTopic: c.AlertsNtfyTopic},
 	}
+	defaults.Protection = settings.ProtectionFrom(risk.DefaultLimits())
 	defaults.Screener = screener.Defaults()
 	defaults.Screener.Enabled, defaults.Screener.MaxPicks = c.ScreenerEnabled, c.ScreenerMaxPicks
-	m, warnings, err := settings.NewManager(ctx, a.db.Insights(), defaults, settings.Bounds{
+	return settings.NewManager(ctx, db.Insights(), defaults, settings.Bounds{
 		MaxExposure: money.FromDollars(int64(c.SimulationStartingCapital)), MaxSymbols: 50, MaxUniverse: 60,
 	})
+}
+
+// buildSettings loads the settings and applies them.
+func (a *App) buildSettings(ctx context.Context) error {
+	m, warnings, err := LoadSettings(ctx, a.cfg, a.db)
 	if err != nil {
 		return err
 	}
@@ -57,7 +65,7 @@ func (a *App) buildSettings(ctx context.Context) error {
 func (a *App) applySettings(old, cur settings.Values) error {
 	var errs []error
 	if a.engine != nil {
-		errs = append(errs, a.engine.SetLimits(cur.Risk.Apply(a.engine.Limits())))
+		errs = append(errs, a.applyLimits(cur.Protection.Apply(cur.Risk.Apply(a.engine.Limits())), old.Symbols == nil))
 	}
 	if a.analyzer != nil {
 		errs = append(errs, a.analyzer.SetRuntime(cur.AI))
@@ -69,6 +77,37 @@ func (a *App) applySettings(old, cur settings.Values) error {
 		a.alerts.Configure(cur.Alerts)
 	}
 	return errors.Join(errs...)
+}
+
+// risingSinceKey stores when the rising stop was last switched on or changed
+// in application_settings (outside the settings manager's keys).
+const risingSinceKey = "protection.rising_since"
+
+// applyLimits gives the engine new limits, or at startup the saved ones.
+func (a *App) applyLimits(l risk.Limits, startup bool) error {
+	ctx := context.Background()
+	if startup {
+		kv, err := a.db.Insights().Settings(ctx)
+		if err != nil {
+			return err
+		}
+		var since time.Time
+		if raw := kv[risingSinceKey]; raw != "" {
+			if since, err = time.Parse(time.RFC3339Nano, raw); err != nil {
+				a.log.Warn("settings", "key", risingSinceKey, "err", err)
+			}
+		}
+		return a.engine.RestoreLimits(l, since)
+	}
+	before := a.engine.RisingSince()
+	if err := a.engine.SetLimits(l); err != nil {
+		return err
+	}
+	since := a.engine.RisingSince()
+	if since.Equal(before) {
+		return nil
+	}
+	return a.db.Insights().PutSettings(ctx, map[string]string{risingSinceKey: since.UTC().Format(time.RFC3339Nano)}, since)
 }
 
 // reportsData adapts the stores to reports.Data.
@@ -83,8 +122,24 @@ type reportsData struct {
 func (d reportsData) AccountForSession(ctx context.Context, id string) (broker.Account, error) {
 	return d.sim.AccountForSession(ctx, id)
 }
+
+// AllTrades and AllFills leave out stocks bought by hand: the reports, the
+// profit check and the autopilot judge the strategy (D-072).
+func (d reportsData) AllTrades(ctx context.Context, acct string) ([]broker.Trade, error) {
+	ts, err := d.InsightsStore.AllTrades(ctx, acct)
+	if err != nil {
+		return nil, err
+	}
+	manual, err := d.sim.ManualOrders(ctx, acct)
+	return slices.DeleteFunc(ts, func(t broker.Trade) bool { return manual[t.EntryOrderID] }), err
+}
 func (d reportsData) AllFills(ctx context.Context, acct string) ([]broker.Fill, error) {
-	return d.sim.AllFills(ctx, acct)
+	fs, err := d.sim.AllFills(ctx, acct)
+	if err != nil {
+		return nil, err
+	}
+	manual, err := d.sim.ManualOrders(ctx, acct)
+	return slices.DeleteFunc(fs, func(f broker.Fill) bool { return manual[f.OrderID] }), err
 }
 func (d reportsData) Snapshots(ctx context.Context, acct string, since time.Time, limit int) ([]simulation.Snapshot, error) {
 	return d.sim.Snapshots(ctx, acct, since, limit)
@@ -105,9 +160,14 @@ func (d reportsData) StoredBars(ctx context.Context, sym string, tf market.Timef
 	return d.market.StoredBars(ctx, sym, tf, from, to)
 }
 
+func (d reportsData) StoredBarsFeed(ctx context.Context, feed market.Feed, sym string, tf market.Timeframe, from, to time.Time) ([]market.Bar, error) {
+	return d.market.StoredBarsFeed(ctx, feed, sym, tf, from, to)
+}
+
 func (a *App) buildReports() {
 	data := reportsData{InsightsStore: a.db.Insights(), sim: a.db.Simulation(), strats: a.db.Strategies(), ai: a.db.AI(), market: a.market}
 	a.reports = reports.New(data, a.engine, a.baseline, market.Timeframe(a.cfg.MarketTimeframe))
+	a.reports.SetMonthlyDataCost(money.Nearest(a.cfg.MarketDataMonthlyCost))
 }
 
 // baseline backtests the strategy without AI over the session's dates.

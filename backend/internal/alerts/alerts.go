@@ -29,6 +29,8 @@ type Alert struct {
 	Body     string    `json:"body"`
 	Priority string    `json:"priority"` // default | high
 	Channels []string  `json:"channels"` // where it was delivered
+	// Failed lists wanted channels that did not accept it.
+	Failed []string `json:"failed,omitempty"`
 }
 
 // Recorder persists alerts (audit log). Optional.
@@ -72,15 +74,16 @@ var highPriority = map[string]bool{"risk_halt": true, "emergency": true, "data_s
 // dedupeWindow suppresses the same alert repeating.
 const dedupeWindow = 10 * time.Minute
 
-// Send delivers an alert (best effort; failures are logged, never returned).
-func (n *Notifier) Send(ctx context.Context, kind, title, body string) {
+// Send delivers an alert (best effort: failures are logged). It returns the
+// alert with where it went, or an empty one when it repeats a recent alert.
+func (n *Notifier) Send(ctx context.Context, kind, title, body string) Alert {
 	n.mu.Lock()
 	cfg := n.cfg
 	now := n.now()
 	key := kind + "|" + title + "|" + body
 	if t, ok := n.last[key]; ok && now.Sub(t) < dedupeWindow {
 		n.mu.Unlock()
-		return
+		return Alert{}
 	}
 	n.last[key] = now
 	for k, t := range n.last { // bounded memory
@@ -93,11 +96,11 @@ func (n *Notifier) Send(ctx context.Context, kind, title, body string) {
 	if highPriority[kind] {
 		a.Priority = "high"
 	}
-	wanted := len(cfg.Events) == 0 || slices.Contains(cfg.Events, kind)
+	wanted := wants(cfg, kind)
 	n.mu.Unlock()
 
 	if wanted && cfg.Desktop && n.desktop != nil {
-		if err := n.desktop(ctx, "MicroTrader: "+a.Title, a.Body); err != nil {
+		if err := n.desktop(ctx, "Gopher Capital: "+a.Title, a.Body); err != nil {
 			n.log.Debug("desktop alert failed", "err", err)
 		} else {
 			a.Channels = append(a.Channels, "desktop")
@@ -106,6 +109,7 @@ func (n *Notifier) Send(ctx context.Context, kind, title, body string) {
 	if wanted && cfg.NtfyTopic != "" && cfg.NtfyServer != "" {
 		if err := n.ntfy(ctx, cfg, a); err != nil {
 			n.log.Warn("ntfy alert failed", "err", err)
+			a.Failed = append(a.Failed, "ntfy")
 		} else {
 			a.Channels = append(a.Channels, "ntfy")
 		}
@@ -120,6 +124,25 @@ func (n *Notifier) Send(ctx context.Context, kind, title, body string) {
 		n.record(context.WithoutCancel(ctx), a)
 	}
 	n.log.Info("alert", "kind", kind, "title", a.Title, "channels", a.Channels)
+	return a
+}
+
+// Push sends an alert to the phone alone: a retry for one that Send lists as
+// failed, without showing it on this computer again. It returns false without
+// an error when phone alerts, or this kind, have been switched off since.
+func (n *Notifier) Push(ctx context.Context, kind, title, body string) (bool, error) {
+	n.mu.Lock()
+	cfg := n.cfg
+	n.mu.Unlock()
+	if cfg.NtfyTopic == "" || cfg.NtfyServer == "" || !wants(cfg, kind) {
+		return false, nil
+	}
+	err := n.ntfy(ctx, cfg, Alert{Kind: kind, Title: clip(title, 120), Body: clip(body, 500), Priority: "default"})
+	return err == nil, err
+}
+
+func wants(cfg settings.Alerts, kind string) bool {
+	return len(cfg.Events) == 0 || slices.Contains(cfg.Events, kind)
 }
 
 // Since returns alerts with id > after (oldest first).
@@ -142,7 +165,7 @@ func (n *Notifier) ntfy(ctx context.Context, cfg settings.Alerts, a Alert) error
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Title", headerSafe("MicroTrader: "+a.Title))
+	req.Header.Set("Title", headerSafe("Gopher Capital: "+a.Title))
 	req.Header.Set("Tags", "chart_with_upwards_trend")
 	if a.Priority == "high" {
 		req.Header.Set("Priority", "high")

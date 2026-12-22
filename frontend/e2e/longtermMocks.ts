@@ -44,7 +44,50 @@ const curve = (() => {
   return out
 })()
 
+const forward = curve.slice(-60)
+const portfolio = {
+  active: true, started_at: '2026-09-28T21:00:00Z', capital_cents: 100_000, benchmark: 'SPY', cash_cents: 1, basis_date: '2026-12-02',
+  positions: ['NVDA', 'LLY', 'COST', 'GE'].map((symbol, i) => ({ symbol, cost_cents: 26_000, value_cents: 26_000 + [900, -350, 420, 610][i] })),
+  points: forward.map((p) => ({ date: p.date, value_cents: Math.round((p.strategy / forward[0].strategy) * 99_900), benchmark_cents: Math.round((p.benchmark / forward[0].benchmark) * 99_900) })),
+  trades: [
+    { signal_date: '2026-09-28', trade_date: '2026-09-29', bought: ['NVDA', 'LLY', 'COST', 'WMT'], sold: [], turnover: 1, cost_cents: 100, news_errors: 0 },
+    { signal_date: '2026-12-01', trade_date: '2026-12-02', bought: ['GE'], sold: ['WMT'], turnover: 0.5, cost_cents: 52, news_errors: 0 },
+  ],
+  stats: { value_cents: 105_580, return: 0.0558, benchmark_value_cents: 103_120, benchmark_return: 0.0312, max_drawdown: 0.041, benchmark_max_drawdown: 0.028, trading_days: 60, costs_cents: 152 },
+}
+
+const recOf = (symbol: string, i: number) => {
+  const c = top[i]
+  const against = symbol === 'GE'
+  const mute = symbol === 'NFLX'
+  return {
+    symbol, rank: i + 1, close: c.factors.close, action: against || mute ? 'watch' : 'buy',
+    checks: [
+      { name: 'ranking', state: 'for', detail: `Ranks #${i + 1} of 84 on price: +${(c.factors.momentum_12_1 * 100).toFixed(1)}% over the past year, +${(c.factors.trend * 100).toFixed(1)}% from its 200-day average.` },
+      i === 1 ? { name: 'record', state: 'unknown', detail: 'In the top list only 3 month(s) during the test: too few to judge.' }
+        : { name: 'record', state: 'for', detail: `In the top list ${31 - i} months during the test. The 6 months after averaged +${(16.2 - i).toFixed(1)}%, SPY made +7.1%; it was ahead after ${20 - i} of ${31 - i}.` },
+      mute ? { name: 'news', state: 'unknown', detail: 'The local AI could not read the news: ollama unreachable' }
+        : { name: 'news', state: against ? 'against' : c.news.score >= 0.3 ? 'for' : 'neutral', detail: c.news.summary },
+    ],
+  }
+}
+const recs = syms.map(recOf)
+const recommendations = {
+  as_of: '2026-12-18', stale: false, owned: [],
+  method: { name: 'method', state: 'for', detail: 'Over 6 months, past picks averaged +10.8%. SPY made +7.1% and the average stock on the list +8.9%.' },
+  items: [...recs.filter((x) => x.action === 'buy'), ...recs.filter((x) => x.action === 'watch')],
+  horizon: { months: 6, starts: 54, separate: 9, picks: 540, return: 0.108, benchmark: 0.071, list: 0.089, beat_benchmark: 0.54, lost: 0.31 },
+  track: { calls: 3, followed: 2, finished: 0, return: 0.021, benchmark: 0.014, beat: 1 },
+  calls: [
+    { symbol: 'COST', benchmark: 'SPY', signal_date: '2026-12-18', made_at: '2026-12-19T01:00:00Z', days: 0, return: 0, benchmark_return: 0, done: false },
+    { symbol: 'NVDA', benchmark: 'SPY', signal_date: '2026-11-20', made_at: '2026-11-21T01:00:00Z', days: 19, return: 0.051, benchmark_return: 0.014, done: false },
+    { symbol: 'AVGO', benchmark: 'SPY', signal_date: '2026-11-20', made_at: '2026-11-21T01:00:00Z', days: 19, return: -0.009, benchmark_return: 0.014, done: false },
+  ],
+}
+
 export const longtermView = {
+  recommendations,
+  portfolio,
   available: true, ai_ready: true, config: cfg, status: { running: false },
   ranking: {
     as_of: '2026-12-18', generated_at: new Date(Date.now() - 20 * 60_000).toISOString(), feed: 'sip', config: cfg,

@@ -127,6 +127,23 @@ func (db *DB) RecordAudit(ctx context.Context, e AuditEvent) error {
 	return nil
 }
 
+// RealMoneyBetween reports whether the live broker was armed at any moment
+// from start up to end, going by the audit log, or filled an order then
+// (exits still work after disarming).
+func (db *DB) RealMoneyBetween(ctx context.Context, start, end time.Time) (bool, error) {
+	const layout = "2006-01-02T15:04:05.000Z" // as written by the table's default
+	var armed bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM audit_events a
+		WHERE a.category = 'live' AND a.action = 'live_armed' AND a.occurred_at < ?
+		AND NOT EXISTS (SELECT 1 FROM audit_events d WHERE d.category = 'live' AND d.action = 'live_disarmed' AND d.id > a.id AND d.occurred_at < ?))
+		OR EXISTS (SELECT 1 FROM fills WHERE price_source = 'alpaca_live' AND filled_at >= ? AND filled_at < ?)`,
+		end.UTC().Format(layout), start.UTC().Format(layout), ts(start), ts(end)).Scan(&armed)
+	if err != nil {
+		return false, fmt.Errorf("live periods: %w", err)
+	}
+	return armed, nil
+}
+
 // LatestVersion returns the highest migration version embedded in the binary.
 func LatestVersion() int {
 	entries, _ := migrationsFS.ReadDir("migrations")

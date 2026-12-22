@@ -21,13 +21,16 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/alpacapaper"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/daily"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/events"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/invest"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/lab"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/live"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market/alpaca"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/reports"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/rsu"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/safeguards"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/scanner"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/screener"
@@ -77,10 +80,17 @@ type App struct {
 	autopilot  *autopilot.Autopilot // automatic strategy tuning with guardrails (autopilot.go)
 	aiProvider ai.Provider          // local Ollama runtime (nil if unavailable)
 	longterm   *longterm.Service    // long-term picks (research only, D-058)
-	lab        *lab.Lab             // AI strategy lab (lab.go)
-	ops        *opsState            // heartbeat, phone kill switch, self-check (ops.go)
-	metrics    *api.Metrics         // API request/error/latency counts (ops.go)
-	corp       corpActions          // splits and halt watch (corpactions.go)
+	// monthlyRetry is the month whose report still has to reach the phone.
+	// Used by monthlyLoop only.
+	monthlyRetry string
+	invest       *invest.Service // the owner's paper portfolios (D-070)
+	daily        *daily.Service  // daily strategies on free data (research only, D-067)
+	rsu          *rsu.Service    // company stock tracker (D-069)
+	lab          *lab.Lab        // AI strategy lab (lab.go)
+	ops          *opsState       // heartbeat, phone kill switch, self-check (ops.go)
+	metrics      *api.Metrics    // API request/error/latency counts (ops.go)
+	corp         corpActions     // splits and halt watch (corpactions.go)
+	btSplits     splitCache      // splits for backtests (backtest.go)
 	// tradeStream wakes order processing on Alpaca trade_updates (paper only).
 	tradeStream *alpacapaper.TradeStream
 	orderKick   chan struct{}
@@ -137,6 +147,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.metrics = api.NewMetrics(time.Now())
 	a.buildBacktest()
 	a.buildLongterm(ctx)
+	a.buildDaily(ctx)
+	a.buildRSU()
+	a.buildInvest(ctx)
 	if err := a.buildLab(ctx); err != nil {
 		db.Close()
 		return nil, err
@@ -196,6 +209,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		}},
 		Insights: &api.InsightsOptions{
 			Store: db.Insights(), Reports: a.reports, Settings: a.settings, GenerateFinal: a.GenerateFinal,
+			Monthly: a.MonthlyReports, SendMonth: a.SendMonthNow,
 			Alerts: a.alerts.Since, TestAlert: func(ctx context.Context) {
 				a.alerts.Send(ctx, "health", "Test alert", "Alerts are working. You will be notified about trades, halts and problems.")
 			},
@@ -210,6 +224,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Autopilot:     &api.AutopilotOptions{Service: a.autopilot, Base: a.btCtx},
 		Lab:           &api.LabOptions{Lab: a.lab},
 		Longterm:      a.longterm,
+		Daily:         a.daily,
+		RSU:           a.rsu,
+		Invest:        a.invest,
 		Ops:           a.OpsStatus,
 		Calibration:   a.CalibrationStatus,
 		Stops:         a.StopsStatus,
@@ -222,6 +239,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			Disarm: func(ctx context.Context, reason, source string) (any, error) {
 				return a.DisarmLive(ctx, reason, source)
 			},
+			Limits: func(ctx context.Context, strategy, manual money.Cents) (any, error) {
+				return a.SetLiveLimits(ctx, strategy, manual)
+			},
+			Buy: a.BuyLive, Sell: a.SellLive,
 		},
 	})
 	if handler, err = a.withFrontend(handler); err != nil {
@@ -310,7 +331,7 @@ func (a *App) buildEngine(ctx context.Context) error {
 		EODExitMinutes: c.SimEODExitMinutes, FallbackSpreadBps: c.SimFallbackSpreadBps,
 		Execution: sim.Config{SlippageBps: c.SimSlippageBps, CommissionCents: money.Nearest(c.SimCommission),
 			SellFeeBps: c.SimSellFeeBps, PartialFills: c.SimPartialFills, Fractional: c.SimFractionalShares},
-		Logger: a.log.With("component", "simulation"), NewBroker: newBroker,
+		Logger: a.log.With("component", "simulation"), NewBroker: newBroker, ManualOrders: c.LiveBrokerActive(),
 	})
 	if err != nil {
 		return err
@@ -345,9 +366,9 @@ func (a *App) onSignal(ctx context.Context, sig strategy.Signal, ev strategy.Eva
 		allowed, reason = v.Allowed, v.Reason
 	}
 	out := a.engine.HandleSignal(ctx, sig, allowed, reason)
-	status := out.Status
-	if status == "ignored" && sig.Action == strategy.ActionEnterLong && reason != "" {
-		status, out.Reason = "ai_reviewed", reason+"; "+out.Reason
+	status := signalStatus(out.Status, sig.Action, reason)
+	if status == "ai_reviewed" {
+		out.Reason = reason + "; " + out.Reason
 	}
 	if err := a.db.Strategies().UpdateSignalStatusByUID(ctx, sig.UID, status, out.Reason); err != nil {
 		a.log.Error("update signal status", "err", err)
@@ -358,6 +379,24 @@ func (a *App) onSignal(ctx context.Context, sig strategy.Signal, ev strategy.Eva
 		// was made, asynchronously; they can never change it.
 		a.shadow.Submit(shadowJob{uid: sig.UID, ev: ev, recent: recent, sess: sess, feed: a.market.Feed()})
 	}
+}
+
+// signalStatus maps an engine outcome to a status the signals table accepts
+// (its CHECK constraint refuses the engine's own names). "accepted" means an
+// order was submitted; "expired" means nothing was left to act on, such as an
+// exit signal with no open position.
+func signalStatus(outcome string, action strategy.Action, aiReason string) string {
+	switch outcome {
+	case "order_submitted":
+		return "accepted"
+	case "rejected_risk", "order_rejected":
+		return "rejected"
+	case "ignored":
+		if action == strategy.ActionEnterLong && aiReason != "" {
+			return "ai_reviewed"
+		}
+	}
+	return "expired"
 }
 
 // simLoop ticks the simulation every minute so session end, recovery and
@@ -427,6 +466,13 @@ func (a *App) Run(ctx context.Context) error {
 	go a.shadow.Run(ctx)
 	go a.safeguardLoop(ctx)
 	go a.liveLoop(ctx)
+	go a.longtermLoop(ctx)
+	go a.dailyLoop(ctx)
+	if a.invest != nil {
+		go a.investLoop(ctx)
+	}
+	go a.rsuLoop(ctx)
+	go a.monthlyLoop(ctx)
 	go a.autopilot.Loop(ctx)
 	go a.opsLoop(ctx)
 	if a.tradeStream != nil {

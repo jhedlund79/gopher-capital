@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/longterm"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 )
 
 // registerLongterm serves the long-term picks (research only, D-058):
@@ -14,6 +15,8 @@ import (
 //	PUT  /api/v1/longterm/config    replace the config
 //	POST /api/v1/longterm/refresh   start a ranking refresh (background)
 //	POST /api/v1/longterm/backtest  start a backtest {"years": 5} (background)
+//	POST /api/v1/longterm/portfolio/start  start the paper portfolio {"capital_cents": 100000, "replace": false}
+//	POST /api/v1/longterm/portfolio/stop   stop it (history is kept)
 func (s *server) registerLongterm(mux *http.ServeMux) {
 	lt := s.o.Longterm
 	if lt == nil {
@@ -40,7 +43,7 @@ func (s *server) registerLongterm(mux *http.ServeMux) {
 		switch {
 		case errors.Is(err, longterm.ErrUnavailable):
 			writeError(w, http.StatusServiceUnavailable, err.Error())
-		case errors.Is(err, longterm.ErrBusy):
+		case errors.Is(err, longterm.ErrBusy), errors.Is(err, longterm.ErrPortfolioExists), errors.Is(err, longterm.ErrNoPortfolio):
 			writeError(w, http.StatusConflict, err.Error())
 		case err != nil:
 			writeError(w, http.StatusBadRequest, err.Error())
@@ -62,5 +65,23 @@ func (s *server) registerLongterm(mux *http.ServeMux) {
 			}
 		}
 		start(w, lt.StartBacktest(body.Years))
+	})
+	mux.HandleFunc("POST /api/v1/longterm/portfolio/start", func(w http.ResponseWriter, r *http.Request) {
+		body := struct {
+			CapitalCents money.Cents `json:"capital_cents"`
+			Replace      bool        `json:"replace"`
+		}{CapitalCents: 100_000}
+		if r.ContentLength != 0 {
+			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&body); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+				return
+			}
+		}
+		start(w, lt.StartPortfolio(r.Context(), body.CapitalCents, body.Replace))
+	})
+	mux.HandleFunc("POST /api/v1/longterm/portfolio/stop", func(w http.ResponseWriter, r *http.Request) {
+		start(w, lt.StopPortfolio(r.Context()))
 	})
 }

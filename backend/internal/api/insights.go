@@ -42,6 +42,10 @@ type InsightsOptions struct {
 	// GenerateFinal stores the final report (with the strategy-only
 	// baseline) in the background. Optional.
 	GenerateFinal func(sessionID string) error
+	// Monthly lists the stored monthly reports; SendMonth sends the current
+	// month so far through the alerts (D-068). Optional.
+	Monthly   func(ctx context.Context) ([]storage.MonthlyReport, error)
+	SendMonth func(ctx context.Context) (any, error)
 	// Alerts returns recent alerts with id > after.
 	Alerts    func(after int64) []alerts.Alert
 	TestAlert func(ctx context.Context)
@@ -62,10 +66,29 @@ func (s *server) registerInsights(mux *http.ServeMux) {
 	}
 	if o.Reports != nil {
 		mux.HandleFunc("GET /api/v1/performance", s.performance)
+		mux.HandleFunc("GET /api/v1/performance/profit-check", s.profitCheck)
 		mux.HandleFunc("GET /api/v1/trades/{id}/journal", s.journal)
 		mux.HandleFunc("GET /api/v1/reports/daily", s.dailyReports)
 		mux.HandleFunc("GET /api/v1/reports/final", s.finalReport)
 		mux.HandleFunc("POST /api/v1/reports/final", s.generateFinal)
+		if o.Monthly != nil && o.SendMonth != nil {
+			mux.HandleFunc("GET /api/v1/reports/monthly", func(w http.ResponseWriter, r *http.Request) {
+				list, err := o.Monthly(r.Context())
+				if err != nil {
+					writeError(w, http.StatusInternalServerError, err.Error())
+					return
+				}
+				writeJSON(w, http.StatusOK, map[string]any{"reports": list})
+			})
+			mux.HandleFunc("POST /api/v1/reports/monthly/send", func(w http.ResponseWriter, r *http.Request) {
+				res, err := o.SendMonth(r.Context())
+				if err != nil {
+					writeError(w, http.StatusConflict, err.Error())
+					return
+				}
+				writeJSON(w, http.StatusOK, res)
+			})
+		}
 		mux.HandleFunc("GET /api/v1/export/{what}", s.export)
 	}
 	if o.Alerts != nil {
@@ -130,6 +153,15 @@ func (s *server) performance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"session": sess, "stats": st})
+}
+
+func (s *server) profitCheck(w http.ResponseWriter, r *http.Request) {
+	c, err := s.o.Insights.Reports.ProfitCheck(r.Context())
+	if err != nil {
+		s.reportErr(w, "profit check", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, c)
 }
 
 var activityCategories = map[string]bool{"system": true, "security": true, "simulation": true, "settings": true, "market": true,

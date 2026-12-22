@@ -130,3 +130,27 @@ func TestScreenerEndpoints(t *testing.T) {
 		t.Errorf("bad screener settings accepted: %d", code)
 	}
 }
+
+func TestHasHistory(t *testing.T) {
+	now := time.Date(2026, 12, 21, 15, 0, 0, 0, time.UTC)
+	daily := func(skipFrom, skipTo int) []market.Bar {
+		var out []market.Bar
+		for d := 30; d >= 1; d-- {
+			at := now.AddDate(0, 0, -d)
+			if wd := at.Weekday(); wd == time.Saturday || wd == time.Sunday || d <= skipFrom && d >= skipTo {
+				continue
+			}
+			out = append(out, market.Bar{Start: at})
+		}
+		return out
+	}
+	if !hasHistory(daily(0, 1), now) {
+		t.Error("full history refetched")
+	}
+	if hasHistory(daily(24, 5), now) {
+		t.Error("a symbol that was away for weeks has a hole")
+	}
+	if hasHistory(daily(10, 1), now) || hasHistory(daily(30, 20), now) || hasHistory(nil, now) {
+		t.Error("missing recent or old bars not noticed")
+	}
+}

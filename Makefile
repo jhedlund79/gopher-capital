@@ -1,7 +1,7 @@
 # Run from the repository root. `.env` and `./data/` live here.
 export GOTOOLCHAIN ?= auto
 
-.PHONY: help setup build build-backend run-backend run-frontend dev backtest env-sync test test-backend test-frontend lint fmt docker-up docker-down market-check ai-check sqlc sim-status sim-start sim-pause sim-resume sim-emergency-stop install-agents uninstall-agents agents-status kill-switch kill-switch-release kill-switch-status mac-setup upgrade rollback restore-db backup-drill live-keys live-status arm-live disarm-live
+.PHONY: help setup build build-backend run-backend run-frontend dev backtest daily-backtest env-sync test test-backend test-frontend lint fmt docker-up docker-down market-check ai-check sqlc sim-status sim-start sim-pause sim-resume sim-emergency-stop install-agents uninstall-agents agents-status kill-switch kill-switch-release kill-switch-status mac-setup upgrade rollback restore-db backup-drill live-keys live-status arm-live disarm-live
 
 help:          ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -39,6 +39,10 @@ lint:          ## gofmt check + oxlint
 
 fmt:           ## gofmt
 	cd backend && gofmt -w .
+
+daily-backtest: ## Test the daily strategies on free daily history next to holding SPY (read-only; DB=copy.db also compares with the saved intraday backtests)
+	cd backend && go build -o bin/dailybacktest ./cmd/dailybacktest
+	./backend/bin/dailybacktest $(if $(DB),-db $(DB))
 
 market-check:  ## Check Alpaca market data with the keys in .env (read-only). SYMBOLS=AAPL,SPY STORE=1 optional
 	cd backend && go build -o bin/marketcheck ./cmd/marketcheck

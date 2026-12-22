@@ -1,6 +1,104 @@
-# MicroTrader AI
+# Gopher Capital
 
-A local-first, autonomous **simulated** stock-trading research system. $1,000 virtual capital, 30-day forward simulation, local AI via Ollama, Go backend, React dashboard, SQLite. **No real-money trading.**
+![Cartoon gophers working on a trading floor full of stock charts](docs/images/gopher-trading-floor.jpeg)
+
+Gopher Capital is a stock-trading simulator that runs on your own Mac. You give it $1,000 of virtual money and it trades US stocks on its own for 30 days, using market data from Alpaca. A dashboard shows every trade and the reason for it.
+
+The trading decisions come from fixed rules written in Go. If you run a local AI model in Ollama, it reads each proposed trade and can veto it (or only comment, with `AI_MODE=advisory`). It can't place an order, size a trade or change a risk limit. The app uses no cloud AI, and everything it records stays in a SQLite database on your computer.
+
+A real-money broker is built in, but it is locked and off by default. [Safety](#safety) explains what it takes to unlock it.
+
+![The Overview page, with the account value, today's result and the equity chart](docs/screenshots/overview-dark.png)
+
+_The dashboard with sample data._
+
+## What it does
+
+### Trading
+
+The app checks a watchlist, plus up to 10 stocks a day from Alpaca's most-active and top-gainer lists, and trades momentum on 5-minute bars. There is also an opening-range breakout strategy, which is off by default. Orders are filled in the app's own simulator or sent to an Alpaca paper account.
+
+With the default limits it holds at most two stocks, puts no more than $500 to work and risks up to $5 a trade. It stops for the day after losing $10, and it closes every position before the market does. It won't buy while the S&P 500 looks weak, and it skips a stock on the day the news says it reports earnings.
+
+### Research
+
+- You can backtest the strategies on past prices, with trading costs estimated for each stock.
+- Autopilot tries small changes to the strategy settings. It keeps a change only if it does better on data it wasn't tuned on, and undoes it if it goes badly later.
+- In the strategy lab, the local AI suggests new strategies as lists of rules for the app to test. The app never runs code the AI writes.
+- The performance page, trade journal and reports cover every trade, with the reason for it and the AI's opinion.
+
+## New in December 2026
+
+- You can build paper portfolios from your own picks or a ready-made mix and run up to 20 side by side. Each one is compared with putting the same money in SPY, an S&P 500 fund. A portfolio can also run for a fixed time, such as 30 days.
+- The daily strategy page has four simple rules that decide once a day, after the close, so Alpaca's free data is enough. One of them just buys the S&P 500 and holds it.
+- Long-term picks ranks about 110 large US stocks each month on price history and recent news, and lists the top 10. You can follow the list with virtual money. It's research, not financial advice.
+- The company stock page tracks RSU vests, taxes withheld, sales and holding periods. It imports CSV or Excel files you download from Morgan Stanley at Work and never asks for that login.
+- A monthly report compares your results with the S&P 500 and can be sent to your phone.
+- The real-money checklist has a new profit check. It needs a finished run of at least 30 days that beat SPY and made money after costs, including market data.
+- Two optional protections are in Settings, both off by default: a stop that rises with the price, and a limit on holding stocks that move together.
+- The app has a new name and a gopher icon. It was called MicroTrader AI until 2026-12-22, and the repo, folder, database, services, logs and settings keep the `microtrader` name so existing installs keep working.
+
+## Results so far
+
+The results don't justify using real money yet. In a backtest of 2026 the intraday strategy lost 24.9%, and its trading costs were about as large as the loss. The best of the three daily rules tested from 2017 to 2026 made 9.0% a year, while SPY made 14.2%. [DECISIONS.md](DECISIONS.md) has the details under D-067. A 30-day run on an Alpaca paper account is in progress and ends on 2027-01-19.
+
+## Safety
+
+To trade real money you need two settings in `.env`, live keys in the macOS Keychain and every item on a readiness checklist met. You then have to switch off a dry-run setting that blocks all orders, and type a phrase to arm it. The money at risk is capped, and you can change the limit.
+
+A kill switch blocks new trades from the dashboard, the terminal or, once you set it up, your phone. Trading also stops at a daily or weekly loss limit, or when the account falls too far from its peak. On an Alpaca account, each position the strategy opens has a stop order waiting at Alpaca, so it stays protected if the Mac goes offline.
+
+The app listens only on `127.0.0.1` by default, and your Alpaca keys never reach the dashboard or the AI.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  User[User / operator]
+  Dashboard[React dashboard]
+  Launchd[macOS launchd / CLI]
+
+  subgraph Backend[Go modular monolith]
+    API[REST API<br/>/api/v1]
+    App[Application services<br/>scheduler, research, controls]
+    Trading[Trading core<br/>strategy, risk, execution]
+    Backtest[Backtesting]
+  end
+
+  DB[(SQLite)]
+  AlpacaData[Alpaca market data<br/>read-only]
+  Ollama[Ollama<br/>local AI]
+  Sim[Native simulation broker]
+  Paper[Alpaca paper broker]
+  Live[Locked live broker]
+  Alerts[macOS / ntfy alerts]
+
+  User --> Dashboard
+  User --> Launchd
+  Dashboard -->|HTTP + bearer auth| API
+  Launchd -->|runs and schedules| App
+  API --> App
+  App --> Trading
+  App --> Backtest
+  App --> DB
+  Trading -->|validates and sizes| DB
+  Backtest --> DB
+  App -->|market bars, quotes, calendar| AlpacaData
+  Trading -->|advisory analysis| Ollama
+  Trading --> Sim
+  Trading -->|paper mode| Paper
+  Trading -->|live mode, explicitly armed| Live
+  App --> Alerts
+
+  classDef external fill:#f5f5f5,stroke:#737373,color:#171717;
+  classDef control fill:#e5e5e5,stroke:#525252,color:#171717;
+  class AlpacaData,Ollama,DB,Alerts external;
+  class Live control;
+```
+
+The React dashboard and operator commands both reach the same Go application. The backend owns scheduling, research, strategy, risk, execution, reporting, and persistent state. Alpaca is read-only market-data infrastructure; broker implementations receive orders only after backend risk checks. The locked live broker remains disabled unless Jason explicitly enables and arms it.
+
+## Project documents
 
 - Product requirements: [PROJECT.md](PROJECT.md)
 - Phases and status: [ROADMAP.md](ROADMAP.md) · [PROGRESS.md](PROGRESS.md)
@@ -15,7 +113,7 @@ A local-first, autonomous **simulated** stock-trading research system. $1,000 vi
 | Node.js | 22.12+ (26 LTS recommended) | `brew install node` |
 | pnpm | 12 | `npm install -g pnpm@12` |
 | Docker Desktop | optional, for `docker compose` | docker.com |
-| Ollama | not needed until Phase 4 | `brew install ollama` |
+| Ollama | optional, for the local AI | `brew install ollama` |
 
 ## Development
 
@@ -106,8 +204,8 @@ Settings come from environment variables, optionally loaded from `.env` (real en
 | `DATABASE_PATH` | `./data/microtrader.db` | |
 | `API_TOKEN` | empty | Required for any POST/PUT/PATCH/DELETE. Empty ⇒ those are refused |
 | `LOG_LEVEL` | `info` | debug, info, warn, error |
-| `TRADING_MODE` | `simulation` | Only `simulation` is accepted |
-| `LIVE_TRADING_ENABLED` | `false` | `true` is rejected at startup |
+| `TRADING_MODE` | `simulation` | `simulation`, `paper` or `live`. `paper` sends orders to Alpaca's paper account only with `PAPER_BROKER_ENABLED=true` |
+| `LIVE_TRADING_ENABLED` | `false` | Real money. Only accepted with `TRADING_MODE=live`; see [the runbook](docs/runbook.md) |
 | `FRONTEND_DIR` | empty | Also serve the built dashboard (e.g. `frontend/dist`) from the API server; set by the launchd agent |
 
 Never commit `.env` or real API keys.

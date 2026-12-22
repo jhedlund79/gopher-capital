@@ -24,7 +24,7 @@ func TestSendChannelsDedupeAndFilter(t *testing.T) {
 	ctx := context.Background()
 	n.Send(ctx, "risk_halt", "Halted", "daily loss")
 	n.Send(ctx, "risk_halt", "Halted", "daily loss") // duplicate suppressed
-	if len(got) != 1 || got[0] != "/topic123|MicroTrader: Halted|high|daily loss" || desk != 1 || recorded != 1 {
+	if len(got) != 1 || got[0] != "/topic123|Gopher Capital: Halted|high|daily loss" || desk != 1 || recorded != 1 {
 		t.Fatalf("got %v desk %d rec %d", got, desk, recorded)
 	}
 	n.Configure(settings.Alerts{Desktop: true, Events: []string{"trade"}})

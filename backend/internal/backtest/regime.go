@@ -6,6 +6,7 @@ import (
 	"hash"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
@@ -27,11 +28,14 @@ func (d dailyBars) StoredBars(_ context.Context, sym string, _ market.Timeframe,
 	return out, nil
 }
 
+// regimeHistoryDays is how far before a replay the daily index bars go back.
+func regimeHistoryDays(rc regime.Config) int { return rc.SlowEMA*2 + 40 }
+
 // setupRegime loads the index bars the regime filter needs and returns the
 // entry filter (nil when the filter is off). Index intraday bars are added
 // to the replay so they are only visible once complete; daily bars are
 // filtered by regime.Evaluate to sessions before the simulated date.
-func setupRegime(ctx context.Context, src Source, rp *replay, cfg Config, sessions []market.Session, h hash.Hash) (simulation.EntryFilter, []string, error) {
+func setupRegime(ctx context.Context, src Source, rp *replay, cfg Config, sessions []market.Session, splits []market.Split, h hash.Hash) (simulation.EntryFilter, []string, error) {
 	if cfg.Regime == nil || !cfg.Regime.Enabled {
 		return nil, nil, nil
 	}
@@ -41,11 +45,15 @@ func setupRegime(ctx context.Context, src Source, rp *replay, cfg Config, sessio
 	daily := dailyBars{}
 	var warnings []string
 	for _, sym := range rc.Symbols {
-		db, err := src.StoredBars(ctx, sym, regime.DailyTimeframe, first.Open.AddDate(0, 0, -(rc.SlowEMA*2+40)), last.Close)
+		db, err := src.StoredBars(ctx, sym, regime.DailyTimeframe, first.Open.AddDate(0, 0, -regimeHistoryDays(rc)), last.Close)
 		if err != nil {
 			return nil, nil, err
 		}
 		sort.Slice(db, func(i, j int) bool { return db[i].Start.Before(db[j].Start) })
+		splitAdjust(sym, db, splits, last.Date)
+		if d := suspectSplits(db); len(d) > 0 {
+			warnings = append(warnings, fmt.Sprintf("market regime: %s roughly halved or doubled overnight on %s with no known split.", sym, strings.Join(d, ", ")))
+		}
 		daily[sym] = db
 		before := 0
 		for _, b := range db {
@@ -64,6 +72,7 @@ func setupRegime(ctx context.Context, src Source, rp *replay, cfg Config, sessio
 				return nil, nil, err
 			}
 			sort.Slice(ib, func(i, j int) bool { return ib[i].Start.Before(ib[j].Start) })
+			splitAdjust(sym, ib, splits, last.Date)
 			rp.bars[sym] = ib
 			for _, b := range ib {
 				fmt.Fprintf(h, "%s%d%.4f%.4f", sym, b.Start.Unix(), b.High, b.Close)

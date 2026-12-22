@@ -78,10 +78,13 @@ type Config struct {
 	// valid together with TRADING_MODE=live, and even then real orders
 	// need Jason to arm live trading; nothing in the app sets it.
 	LiveTradingEnabled bool
-	// LiveMaxCapital (dollars) is the hard ceiling on money at risk in the
-	// live account. Arming states it in the typed phrase; a changed value
-	// disarms at startup.
-	LiveMaxCapital float64
+	// LiveMaxCapitalIgnored is a LIVE_MAX_CAPITAL still set in .env. The
+	// real-money limits moved to Settings (D-072); startup says so.
+	LiveMaxCapitalIgnored string
+	// MarketDataMonthlyCost (dollars) is the market-data subscription the
+	// profit check charges against results. Real money needs the paid SIP
+	// feed, so the default is its price even while paper trading on IEX.
+	MarketDataMonthlyCost float64
 	// LiveDryRun (default true) runs against the live account but sends
 	// no order: each one is logged and recorded as "dry run: not sent".
 	LiveDryRun bool
@@ -293,7 +296,8 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		SimulationStartingCapital: atoi("SIMULATION_STARTING_CAPITAL", "1000"),
 		SimulationDurationDays:    atoi("SIMULATION_DURATION_DAYS", "30"),
 		LiveTradingEnabled:        atob("LIVE_TRADING_ENABLED", "false"),
-		LiveMaxCapital:            atof("LIVE_MAX_CAPITAL", "100"),
+		MarketDataMonthlyCost:     atof("MARKET_DATA_MONTHLY_COST", "99"),
+		LiveMaxCapitalIgnored:     get("LIVE_MAX_CAPITAL", ""),
 		LiveDryRun:                atob("LIVE_DRY_RUN", "true"),
 		LiveKeychainService:       get("LIVE_KEYCHAIN_SERVICE", "microtrader-alpaca-live"),
 		PaperBrokerEnabled:        atob("PAPER_BROKER_ENABLED", "false"),
@@ -398,8 +402,8 @@ func (c Config) validate() []error {
 	if c.LiveTradingEnabled && c.TradingMode != "live" {
 		errs = append(errs, errors.New("LIVE_TRADING_ENABLED=true is only valid with TRADING_MODE=live"))
 	}
-	if !(c.LiveMaxCapital >= 1 && c.LiveMaxCapital <= 100000) {
-		errs = append(errs, fmt.Errorf("LIVE_MAX_CAPITAL must be between 1 and 100000 dollars, got %v", c.LiveMaxCapital))
+	if !(c.MarketDataMonthlyCost >= 0 && c.MarketDataMonthlyCost <= 10000) {
+		errs = append(errs, fmt.Errorf("MARKET_DATA_MONTHLY_COST must be between 0 and 10000 dollars, got %v", c.MarketDataMonthlyCost))
 	}
 	if c.SimulationStartingCapital <= 0 {
 		errs = append(errs, errors.New("SIMULATION_STARTING_CAPITAL must be positive"))

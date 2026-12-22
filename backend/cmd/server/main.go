@@ -1,4 +1,4 @@
-// Command server runs the MicroTrader AI backend.
+// Command server runs the Gopher Capital backend.
 package main
 
 import (

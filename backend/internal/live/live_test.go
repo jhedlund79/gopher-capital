@@ -103,7 +103,9 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-var realCfg = Config{Active: true, DryRun: false, MaxCapital: 10000}
+var testLimits = Limits{Strategy: 10000, Manual: 5000}
+
+var realCfg = Config{Active: true, DryRun: false, Limits: testLimits}
 
 func buy() alpacapaper.OrderRequest {
 	return alpacapaper.OrderRequest{Symbol: "AAPL", Qty: "0.2", Side: "buy", Type: "market", ClientOrderID: "mt-1"}
@@ -114,7 +116,7 @@ func sell() alpacapaper.OrderRequest {
 }
 
 func TestPhraseNamesTheCap(t *testing.T) {
-	if p := Phrase(10000); p != "ARM LIVE TRADING WITH $100.00" {
+	if p := Phrase(testLimits); p != "ARM LIVE TRADING WITH $100.00 AND $50.00 FOR MY OWN BUYS" {
 		t.Fatalf("phrase %q", p)
 	}
 }
@@ -122,7 +124,7 @@ func TestPhraseNamesTheCap(t *testing.T) {
 func TestDryRunSendsNothing(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv()
-	m, err := New(ctx, e.deps(Config{Active: true, DryRun: true, MaxCapital: 10000}))
+	m, err := New(ctx, e.deps(Config{Active: true, DryRun: true, Limits: testLimits}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +142,7 @@ func TestDryRunSendsNothing(t *testing.T) {
 	if d := m.DryRunOrders(); len(d) != 2 || d[0].Side != "sell" {
 		t.Fatalf("dry-run log %+v", d)
 	}
-	if _, err := m.Arm(ctx, m.Phrase(), "api"); !errors.Is(err, ErrDryRun) {
+	if _, err := m.Arm(ctx, Phrase(testLimits), "api"); !errors.Is(err, ErrDryRun) {
 		t.Fatalf("arming in dry run: %v", err)
 	}
 	if err := g.CancelOrder(ctx, "x"); err != nil || e.api.cancels != 1 {
@@ -162,7 +164,7 @@ func TestEntriesNeedArmingExitsNever(t *testing.T) {
 	if len(e.api.placed) != 1 || e.api.placed[0].Side != "sell" {
 		t.Fatalf("placed %+v", e.api.placed)
 	}
-	if _, err := m.Arm(ctx, m.Phrase(), "api"); err != nil {
+	if _, err := m.Arm(ctx, Phrase(testLimits), "api"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := g.PlaceOrder(ctx, buy()); err != nil {
@@ -187,29 +189,29 @@ func TestEntriesNeedArmingExitsNever(t *testing.T) {
 func TestArmPreconditions(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv()
-	m, _ := New(ctx, Deps{Store: e.store, Config: Config{Active: false, MaxCapital: 10000}})
-	if _, err := m.Arm(ctx, Phrase(10000), "api"); !errors.Is(err, ErrNotActive) {
+	m, _ := New(ctx, Deps{Store: e.store, Config: Config{Active: false, Limits: testLimits}})
+	if _, err := m.Arm(ctx, Phrase(testLimits), "api"); !errors.Is(err, ErrNotActive) {
 		t.Fatalf("inactive: %v", err)
 	}
 	m, _ = New(ctx, e.deps(realCfg))
-	if _, err := m.Arm(ctx, "ARM LIVE TRADING WITH $250.00", "api"); !errors.Is(err, ErrWrongPhrase) {
+	if _, err := m.Arm(ctx, "ARM LIVE TRADING WITH $250.00 AND $50.00 FOR MY OWN BUYS", "api"); !errors.Is(err, ErrWrongPhrase) {
 		t.Fatalf("wrong phrase: %v", err)
 	}
 	e.blockers = []string{"data_feed: not met"}
-	if _, err := m.Arm(ctx, m.Phrase(), "api"); err == nil || !strings.Contains(err.Error(), "data_feed") {
+	if _, err := m.Arm(ctx, Phrase(testLimits), "api"); err == nil || !strings.Contains(err.Error(), "data_feed") {
 		t.Fatalf("blocker: %v", err)
 	}
 	e.blockers = nil
 	e.tripwires = []string{"reconciliation halted"}
-	if _, err := m.Arm(ctx, m.Phrase(), "api"); err == nil {
+	if _, err := m.Arm(ctx, Phrase(testLimits), "api"); err == nil {
 		t.Fatal("armed with a tripwire")
 	}
 	e.tripwires = nil
-	st, err := m.Arm(ctx, "  arm live trading with $100.00 ", "cli")
+	st, err := m.Arm(ctx, "  arm live trading with $100.00 and $50.00 for my own buys ", "cli")
 	if err == nil {
 		t.Fatal("phrase must be exact case")
 	}
-	st, err = m.Arm(ctx, " ARM  LIVE TRADING WITH $100.00 ", "cli")
+	st, err = m.Arm(ctx, " ARM  LIVE TRADING WITH $100.00 AND $50.00 FOR MY OWN BUYS ", "cli")
 	if err != nil || !st.Armed || st.CapCents != 10000 {
 		t.Fatalf("arm: %+v %v", st, err)
 	}
@@ -225,7 +227,7 @@ func TestRestartWithNewCapDisarms(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv()
 	m, _ := New(ctx, e.deps(realCfg))
-	if _, err := m.Arm(ctx, m.Phrase(), "api"); err != nil {
+	if _, err := m.Arm(ctx, Phrase(testLimits), "api"); err != nil {
 		t.Fatal(err)
 	}
 	// Same cap: stays armed.
@@ -233,7 +235,7 @@ func TestRestartWithNewCapDisarms(t *testing.T) {
 	if st, _ := m.State(ctx); !st.Armed {
 		t.Fatal("restart with the same cap disarmed")
 	}
-	m, _ = New(ctx, e.deps(Config{Active: true, MaxCapital: 25000}))
+	m, _ = New(ctx, e.deps(Config{Active: true, Limits: Limits{Strategy: 25000, Manual: 5000}}))
 	if st, _ := m.State(ctx); st.Armed || st.DisarmSource != "startup" {
 		t.Fatalf("raised cap kept arming: %+v", st)
 	}
@@ -250,14 +252,14 @@ func TestCapitalCap(t *testing.T) {
 		{ID: "m", Symbol: "TSLA", Side: "buy", Qty: "0.1", FilledQty: "0"}, {ID: "s", Symbol: "AAPL", Side: "sell", Qty: "1"}}
 	m, _ := New(ctx, e.deps(realCfg))
 	exp, err := m.Exposure(ctx)
-	if err != nil || exp != 8900 {
-		t.Fatalf("exposure %s %v", exp, err)
+	if err != nil || exp != (Limits{Strategy: 8900}) {
+		t.Fatalf("exposure %+v %v", exp, err)
 	}
-	if _, err := m.Arm(ctx, m.Phrase(), "api"); err != nil {
+	if _, err := m.Arm(ctx, Phrase(testLimits), "api"); err != nil {
 		t.Fatal(err)
 	}
 	find := func(cost money.Cents) bool {
-		for _, c := range m.GuardChecks(ctx, cost) {
+		for _, c := range m.GuardChecks(ctx, cost, false) {
 			if c.Name == "live_capital_cap" {
 				return c.Passed
 			}
@@ -280,7 +282,7 @@ func TestGateEnforcesCapItself(t *testing.T) {
 	e := newEnv()
 	e.api.positions = []alpacapaper.Position{{Symbol: "AAPL", Qty: "0.3", CostBasis: alpacapaper.Amount(6000)}}
 	m, _ := New(ctx, e.deps(realCfg))
-	if _, err := m.Arm(ctx, m.Phrase(), "api"); err != nil {
+	if _, err := m.Arm(ctx, Phrase(testLimits), "api"); err != nil {
 		t.Fatal(err)
 	}
 	g := NewGate(e.api, m, nil)
@@ -290,7 +292,7 @@ func TestGateEnforcesCapItself(t *testing.T) {
 	}
 	big := buy()
 	big.Qty = "0.21"
-	if _, err := g.PlaceOrder(ctx, big); err == nil || !strings.Contains(err.Error(), "capital cap") {
+	if _, err := g.PlaceOrder(ctx, big); err == nil || !strings.Contains(err.Error(), "money limit") {
 		t.Fatalf("over-cap buy: %v", err)
 	}
 	unpriced := buy()
@@ -307,7 +309,7 @@ func TestRestoredDatabaseDoesNotStayArmed(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv()
 	m, _ := New(ctx, e.deps(realCfg))
-	if _, err := m.Arm(ctx, m.Phrase(), "api"); err != nil {
+	if _, err := m.Arm(ctx, Phrase(testLimits), "api"); err != nil {
 		t.Fatal(err)
 	}
 	backup := map[string]string{}
@@ -332,7 +334,7 @@ func TestRestoredDatabaseDoesNotStayArmed(t *testing.T) {
 		t.Fatalf("restored backup re-armed: %+v", st)
 	}
 	// Re-arm, then restore an older armed backup with a different nonce.
-	if _, err := m.Arm(ctx, m.Phrase(), "api"); err != nil {
+	if _, err := m.Arm(ctx, Phrase(testLimits), "api"); err != nil {
 		t.Fatal(err)
 	}
 	restore()
@@ -367,5 +369,86 @@ func TestKeychainKeys(t *testing.T) {
 	vals["key_id"] = "AK1"
 	if _, err := KeychainKeys(ctx, "svc", run); err == nil || strings.Contains(err.Error(), "s3cret") {
 		t.Fatalf("missing secret: %v", err)
+	}
+}
+
+// The strategy and purchases by hand each have their own limit.
+func TestLimitsAreSeparate(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv()
+	e.api.positions = []alpacapaper.Position{{Symbol: "TSLA", Qty: "0.5", CostBasis: 4000}, {Symbol: "AAPL", Qty: "0.3", CostBasis: 9000}}
+	d := e.deps(realCfg)
+	var symErr error
+	d.ManualSymbols = func(context.Context) (map[string]bool, error) { return map[string]bool{"TSLA": true}, symErr }
+	m, err := New(ctx, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x, err := m.Exposure(ctx); err != nil || x != (Limits{Strategy: 9000, Manual: 4000}) {
+		t.Fatalf("exposure %+v %v", x, err)
+	}
+	if _, err := m.Arm(ctx, Phrase(testLimits), "api"); err != nil {
+		t.Fatal(err)
+	}
+	allowed := func(cost money.Cents, manual bool) bool {
+		cs := m.GuardChecks(ctx, cost, manual)
+		return cs[0].Passed && cs[1].Passed
+	}
+	if !allowed(1000, false) || allowed(1001, false) || !allowed(1000, true) || allowed(1001, true) {
+		t.Fatal("a limit is shared or wrong")
+	}
+	g := NewGate(e.api, m, nil)
+	r := buy()
+	r.Symbol, r.Qty = "TSLA", "0.12" // $10.80 on top of $40: over the $50 for purchases by hand
+	if _, err := g.PlaceOrder(ctx, r); err == nil || !strings.Contains(err.Error(), "your own purchases") {
+		t.Fatalf("gate: %v", err)
+	}
+	symErr = errors.New("locked")
+	if allowed(1, false) || allowed(1, true) {
+		t.Fatal("unknown owners must fail closed")
+	}
+}
+
+func TestSetLimits(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv()
+	m, _ := New(ctx, e.deps(realCfg))
+	armed := func() bool { st, _ := m.State(ctx); return st.Armed }
+	if _, err := m.Arm(ctx, Phrase(testLimits), "api"); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []Limits{{Strategy: 99}, {Strategy: 100, Manual: -1}, {Strategy: maxLimit + 1}, {Strategy: 100, Manual: maxLimit + 1}} {
+		if err := m.SetLimits(ctx, bad, "api"); err == nil || !armed() {
+			t.Fatalf("%+v: %v", bad, err)
+		}
+	}
+	// Lowering applies at once and stays armed, also after a restart.
+	low := Limits{Strategy: 6000, Manual: 0}
+	if err := m.SetLimits(ctx, low, "api"); err != nil || !armed() {
+		t.Fatalf("lowering: %v, armed %v", err, armed())
+	}
+	m, _ = New(ctx, e.deps(realCfg))
+	if l, _ := m.Limits(ctx); l != low || !armed() {
+		t.Fatalf("after a restart: %+v, armed %v", l, armed())
+	}
+	if cs := m.GuardChecks(ctx, 1, true); cs[1].Passed {
+		t.Fatal("bought by hand with a limit of $0")
+	}
+	// Raising either one disarms, and the old phrase no longer arms.
+	if err := m.SetLimits(ctx, Limits{Strategy: 5000, Manual: 100}, "api"); err != nil || armed() {
+		t.Fatalf("raising: %v, armed %v", err, armed())
+	}
+	if _, err := m.Arm(ctx, Phrase(low), "api"); !errors.Is(err, ErrWrongPhrase) {
+		t.Fatalf("old phrase: %v", err)
+	}
+	if _, err := m.Arm(ctx, Phrase(Limits{Strategy: 5000, Manual: 100}), "api"); err != nil {
+		t.Fatal(err)
+	}
+	// Limits raised behind its back or unreadable: nothing is bought.
+	for _, raw := range []string{`{"strategy_cents":900000,"manual_cents":100}`, `{"strategy_cents":0}`, `nonsense`} {
+		e.store.kv[KeyLimits] = raw
+		if ok, _ := m.entryAllowed(ctx); ok {
+			t.Fatalf("entry allowed with %s", raw)
+		}
 	}
 }

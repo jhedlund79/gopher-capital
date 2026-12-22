@@ -167,12 +167,13 @@ const final = {
 
 const risk = { max_open_positions: 2, max_exposure_cents: 50000, max_position_value_cents: 25000, risk_per_trade_min_cents: 300, risk_per_trade_max_cents: 500, daily_loss_limit_cents: 1000, max_trades_per_day: 3 }
 const screenerCfg = { enabled: true, max_picks: 10, min_price: 5, max_price: 0, max_change_pct: 40, sources: ['most_active', 'gainers'], exclude: ['TQQQ', 'SOXL'] }
+const protection = { rising_stop: false, rising_stop_start_r: 1, rising_stop_distance_r: 1, limit_similar: false, max_correlation: 0.7 }
 const settings = {
   values: { symbols: ['SPY', 'QQQ', 'IWM', 'AAPL', 'MSFT', 'NVDA', 'AMZN', 'META', 'GOOGL', 'AMD', 'TSLA'], risk, ai: { mode: 'gate', model: 'qwen3.8:27b', min_confidence: 0.6, shadow_models: ['gemma3:12b', 'llama3.2:3b'] },
-    alerts: { desktop: true, ntfy_server: 'https://ntfy.sh', ntfy_topic: '', events: [] }, screener: screenerCfg },
-  defaults: { symbols: ['SPY'], risk, ai: { mode: 'gate', model: 'qwen3.8:27b', min_confidence: 0.6 }, alerts: { desktop: true, ntfy_server: 'https://ntfy.sh', ntfy_topic: '', events: [] }, screener: { ...screenerCfg, exclude: [] } },
-  overridden: { symbols: true, risk: false, ai: false, alerts: false, screener: true }, bounds: { MaxExposure: 100000, MaxSymbols: 50, MaxUniverse: 60 },
-  alert_events: ['trade', 'risk_halt', 'emergency', 'data_stale', 'ai_down', 'session', 'daily_summary', 'health'], live_trading_enabled: false, trading_mode: 'simulation',
+    alerts: { desktop: true, ntfy_server: 'https://ntfy.sh', ntfy_topic: '', events: [] }, screener: screenerCfg, protection },
+  defaults: { symbols: ['SPY'], risk, ai: { mode: 'gate', model: 'qwen3.8:27b', min_confidence: 0.6 }, alerts: { desktop: true, ntfy_server: 'https://ntfy.sh', ntfy_topic: '', events: [] }, screener: { ...screenerCfg, exclude: [] }, protection },
+  overridden: { symbols: true, risk: false, ai: false, alerts: false, screener: true, protection: false }, bounds: { MaxExposure: 100000, MaxSymbols: 50, MaxUniverse: 60 },
+  alert_events: ['trade', 'risk_halt', 'emergency', 'data_stale', 'ai_down', 'session', 'daily_summary', 'monthly_report', 'health'], live_trading_enabled: false, trading_mode: 'simulation',
 }
 
 const strategies = { strategies: [{ id: 'momentum', name: 'Intraday momentum', description: 'Long-only intraday momentum with EMA trend, RSI band, relative volume and VWAP filters.', version: 1, active: true, enabled: true,
@@ -213,10 +214,21 @@ const scan = { ran_at: '2026-12-21T16:55:00Z', live: true, session_date: '2026-1
     { symbol: 'SPY', new_signal: false, evaluation: { symbol: 'SPY', price: 601.3, action: 'HOLD', score: 0.3, indicators: ind(601.3, 55, 0.9, 0.001, 600.9), entry_checks: [{ name: 'relative_volume', passed: false }], exit_checks: [] } },
   ] }
 
+const profitCheck = { session_id: 'sim_1', interim: true, passed: false, summary: 'Not proven yet: the run has to finish first.', days: 12, trades: 24,
+  starting_capital_cents: 100_000, net_pnl_cents: 1_240, data_cost_cents: 3_904, net_after_costs_cents: -2_664, benchmark: 'SPY', benchmark_pnl_cents: 610, break_even_monthly_pct: 9.9,
+  items: [
+    { id: 'finished', title: 'A run of at least 30 days', status: 'not_met', detail: 'No run of 30 days has finished yet. These are interim numbers after 12 days.' },
+    { id: 'enough_trades', title: 'At least 30 closed trades', status: 'not_met', detail: '24 closed trades. Fewer than 30 says little about whether the strategy works.' },
+    { id: 'profit', title: 'Profit after trading costs and market data', status: 'not_met', detail: '$12.40 after spread, slippage and fees, less $39.04 of market data ($99.00 a month) = -$26.64.' },
+    { id: 'beats_benchmark', title: 'Better than holding SPY', status: 'not_met', detail: '-$26.64 after costs, against $6.10 from holding SPY over the same days (dividends left out).' },
+    { id: 'luck', title: 'Could it be luck?', status: 'info', detail: 'A strategy with no edge would average this much per trade or more about 31% of the time. Below 5% is good evidence; most 30-day runs cannot show that.' },
+  ] }
+
 /** Returns a fixture for a product endpoint, or undefined. */
 export function productFixture(p: string, url: URL): unknown {
   if (p === '/sessions') return { sessions: [session, { ...session, id: 'sim_old', name: 'Trial run', status: 'completed', started_at: '2026-11-01T14:00:00Z' }] }
   if (p === '/performance') return { session, stats }
+  if (p === '/performance/profit-check') return profitCheck
   if (/^\/trades\/\d+\/journal$/.test(p)) return journal(Number(p.split('/')[2]))
   if (p === '/trades' && url.searchParams.get('limit') === '1000') return { trades: [...trades].reverse(), fills: [] }
   if (p === '/activity') return { items: activity().filter((i) => !url.searchParams.get('q') || i.summary.toLowerCase().includes(url.searchParams.get('q')!.toLowerCase())) }

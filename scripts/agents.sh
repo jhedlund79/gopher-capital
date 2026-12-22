@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install, remove or inspect the macOS launchd agents that start MicroTrader AI
+# Install, remove or inspect the macOS launchd agents that start Gopher Capital
 # at login:
 #   com.microtrader.server  backend + built dashboard (FRONTEND_DIR) on one port
 #   com.microtrader.ollama  `ollama serve` on 127.0.0.1:11434 (optional, see below)

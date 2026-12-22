@@ -21,7 +21,7 @@ Never leave the only copy of important work in conversation context. When usage 
 
 ## Product in one paragraph
 
-MicroTrader AI is a local-first, autonomous **simulated** stock-trading research system: $1,000 virtual capital, 30 calendar days, Alpaca market data, local AI via Ollama as an advisor only, a native Go simulated broker, SQLite for all state, and a React dashboard. Real money only through the locked live broker that Jason arms himself (D-057). Full requirements: `PROJECT.md`.
+Gopher Capital (called MicroTrader AI until 2026-12-22; internal names keep `microtrader`, see D-032) is a local-first, autonomous **simulated** stock-trading research system: $1,000 virtual capital, 30 calendar days, Alpaca market data, local AI via Ollama as an advisor only, a native Go simulated broker, SQLite for all state, and a React dashboard. Real money only through the locked live broker that Jason arms himself (D-057). Full requirements: `PROJECT.md`.
 
 ## Hard rules (never violate)
 

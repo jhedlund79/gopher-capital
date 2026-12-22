@@ -66,7 +66,8 @@ LIMIT sqlc.arg(max_rows);
 -- name: CountEntriesSince :one
 SELECT COUNT(*) FROM orders
 WHERE account_id = CAST(sqlc.arg(account_id) AS TEXT) AND intent = 'entry' AND created_at >= CAST(sqlc.arg(since) AS TEXT)
-  AND (filled_qty > 0 OR status IN ('accepted', 'partially_filled'));
+  AND (filled_qty > 0 OR status IN ('accepted', 'partially_filled'))
+  AND signal_uid NOT LIKE 'manual|%';
 
 -- name: InsertFill :one
 INSERT INTO fills (order_id, account_id, symbol, side, qty, price_cents, fee_cents, slippage_cents, bid, ask,

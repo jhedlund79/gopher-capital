@@ -48,6 +48,47 @@ func (r Risk) Apply(base risk.Limits) risk.Limits {
 	return base
 }
 
+// Protection is the optional trade protection (off by default).
+type Protection struct {
+	RisingStop          bool    `json:"rising_stop"`
+	RisingStopStartR    float64 `json:"rising_stop_start_r"`
+	RisingStopDistanceR float64 `json:"rising_stop_distance_r"`
+	LimitSimilar        bool    `json:"limit_similar"`
+	MaxCorrelation      float64 `json:"max_correlation"`
+}
+
+// ProtectionFrom extracts the protection part of limits.
+func ProtectionFrom(l risk.Limits) Protection {
+	return Protection{RisingStop: l.RisingStop, RisingStopStartR: l.RisingStopStartR, RisingStopDistanceR: l.RisingStopDistanceR,
+		LimitSimilar: l.LimitSimilar, MaxCorrelation: l.MaxCorrelation}
+}
+
+// Apply overlays p on base.
+func (p Protection) Apply(base risk.Limits) risk.Limits {
+	base.RisingStop, base.RisingStopStartR, base.RisingStopDistanceR = p.RisingStop, p.RisingStopStartR, p.RisingStopDistanceR
+	base.LimitSimilar, base.MaxCorrelation = p.LimitSimilar, p.MaxCorrelation
+	return base
+}
+
+// orDefault fills in a section sent or saved without its numbers: both rules
+// off, with the default numbers for switching them on later.
+func (p Protection) orDefault() Protection {
+	if p == (Protection{}) {
+		return ProtectionFrom(risk.DefaultLimits())
+	}
+	return p
+}
+
+// validate checks every number, also those of a rule that is off, so
+// switching it on later cannot fail.
+func (p Protection) validate() error {
+	if p == (Protection{}) {
+		return nil // not configured: both rules off
+	}
+	p.RisingStop, p.LimitSimilar = true, true
+	return p.Apply(risk.DefaultLimits()).Validate()
+}
+
 // Alerts configures notifications (see internal/alerts).
 type Alerts struct {
 	// Desktop shows macOS notifications on the computer running the server.
@@ -62,7 +103,7 @@ type Alerts struct {
 }
 
 // AlertEvents are the alert kinds the app can raise.
-var AlertEvents = []string{"trade", "risk_halt", "emergency", "data_stale", "ai_down", "session", "daily_summary", "health", "autopilot"}
+var AlertEvents = []string{"trade", "risk_halt", "emergency", "data_stale", "ai_down", "session", "daily_summary", "health", "autopilot", "monthly_report"}
 
 // Values is the full editable configuration.
 type Values struct {
@@ -72,10 +113,12 @@ type Values struct {
 	Alerts  Alerts     `json:"alerts"`
 	// Screener configures the daily screener that adds extra symbols.
 	Screener screener.Config `json:"screener"`
+	// Protection holds the optional trade-protection rules.
+	Protection Protection `json:"protection"`
 }
 
 // Sections names the independently overridable sections.
-var Sections = []string{"symbols", "risk", "ai", "alerts", "screener"}
+var Sections = []string{"symbols", "risk", "ai", "alerts", "screener", "protection"}
 
 // Store persists overrides.
 type Store interface {
@@ -119,6 +162,9 @@ func (v Values) Validate(b Bounds) error {
 	}
 	if err := v.Risk.Apply(risk.DefaultLimits()).Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("risk: %w", err))
+	}
+	if err := v.Protection.validate(); err != nil {
+		errs = append(errs, fmt.Errorf("protection: %w", err))
 	}
 	if b.MaxExposure > 0 && v.Risk.MaxExposureCents > b.MaxExposure {
 		errs = append(errs, fmt.Errorf("risk: max exposure cannot exceed the starting capital %s (no leverage)", b.MaxExposure))
@@ -251,6 +297,12 @@ func decodeSection(v *Values, sec, raw string) error {
 			return err
 		}
 		v.Screener = c
+	case "protection":
+		var p Protection
+		if err := d.Decode(&p); err != nil {
+			return err
+		}
+		v.Protection = p.orDefault()
 	default:
 		return fmt.Errorf("unknown section %q", sec)
 	}
@@ -304,6 +356,8 @@ type Patch struct {
 	AI       *ai.Runtime      `json:"ai,omitempty"`
 	Alerts   *Alerts          `json:"alerts,omitempty"`
 	Screener *screener.Config `json:"screener,omitempty"`
+
+	Protection *Protection `json:"protection,omitempty"`
 }
 
 // Update validates, persists and applies a patch. It returns the changed
@@ -326,6 +380,9 @@ func (m *Manager) Update(ctx context.Context, p Patch) (Values, []string, error)
 	}
 	if p.Screener != nil {
 		next.Screener, changed = *p.Screener, append(changed, "screener")
+	}
+	if p.Protection != nil {
+		next.Protection, changed = p.Protection.orDefault(), append(changed, "protection")
 	}
 	if len(changed) == 0 {
 		m.mu.Unlock()
@@ -350,6 +407,8 @@ func (m *Manager) Update(ctx context.Context, p Patch) (Values, []string, error)
 			val = next.Alerts
 		case "screener":
 			val = next.Screener
+		case "protection":
+			val = next.Protection
 		}
 		b, _ := json.Marshal(val)
 		kv[keyPrefix+sec] = string(b)
@@ -388,6 +447,8 @@ func (m *Manager) Reset(ctx context.Context, sections []string) (Values, error) 
 			next.Alerts = m.defaults.Alerts
 		case "screener":
 			next.Screener = m.defaults.Screener
+		case "protection":
+			next.Protection = m.defaults.Protection
 		default:
 			m.mu.Unlock()
 			return m.Get(), fmt.Errorf("unknown section %q", sec)

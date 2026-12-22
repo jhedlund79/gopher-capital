@@ -59,6 +59,9 @@ func (e *fakeEngine) EmergencyStop(context.Context, string) error {
 	e.stops++
 	return nil
 }
+func (e *fakeEngine) StopStrategy(ctx context.Context, reason string) error {
+	return e.EmergencyStop(ctx, reason)
+}
 func (e *fakeEngine) AccountID(context.Context) string { return "acct1" }
 
 type fakeRemote struct {
@@ -311,6 +314,34 @@ func TestReadinessWithoutLiveConfigNeverAllowsLive(t *testing.T) {
 	}
 }
 
+func TestReadinessNeedsAProfitableRun(t *testing.T) {
+	f := newFixture(t, nil)
+	for name, tc := range map[string]struct {
+		check func(context.Context) (bool, string, error)
+		want  string
+	}{
+		"missing": {nil, "not_met"},
+		"error":   {func(context.Context) (bool, string, error) { return true, "", errors.New("db") }, "not_met"},
+		"failed":  {func(context.Context) (bool, string, error) { return false, "lost money", nil }, "not_met"},
+		"passed":  {func(context.Context) (bool, string, error) { return true, "ok", nil }, "met"},
+	} {
+		f.m.d.ProfitCheck = tc.check
+		r, err := f.m.Readiness(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		for _, it := range r.Items {
+			if it.ID == "profit_check" {
+				got = it.Status
+			}
+		}
+		if got != tc.want {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
 func TestTripwires(t *testing.T) {
 	f := newFixture(t, nil)
 	ctx := context.Background()
@@ -413,5 +444,65 @@ func TestLiveBlockersIncludeInfoStandIns(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("simulator stand-in for the broker account must block in live mode: %v", b)
+	}
+}
+
+// Money other buys already use cannot pay for a new one.
+func TestPendingBuysUseSettledCashAndBuyingPower(t *testing.T) {
+	ctx := context.Background()
+	r := &fakeRemote{acct: alpacapaper.Account{Status: "ACTIVE", Cash: 40000, BuyingPower: 40000, NonMarginableBuyingPower: 40000, Multiplier: 1}}
+	f := newFixture(t, r)
+	req := goodReq() // $200.12
+	if bad := failed(f.m.Guard(ctx, req)); len(bad) != 0 {
+		t.Fatalf("alone: %v", bad)
+	}
+	// Placed after the snapshot: the broker's figures do not show it.
+	req.OpenBuys = []simulation.OpenBuy{{Symbol: "MSFT", Cost: 25000, SubmittedAt: now.Add(time.Second)}}
+	if bad := failed(f.m.Guard(ctx, req)); len(bad) != 2 {
+		t.Errorf("new pending buy: %v", bad)
+	}
+	// Placed before it: already out of buying power, but not out of cash.
+	req.OpenBuys[0].SubmittedAt = now.Add(-time.Minute)
+	if bad := failed(f.m.Guard(ctx, req)); len(bad) != 1 || bad[0] != "settled_funds" {
+		t.Errorf("old pending buy: %v", bad)
+	}
+	req.OpenBuys[0].Cost = 0
+	if bad := failed(f.m.Guard(ctx, req)); len(bad) != 1 || bad[0] != "buying_power" {
+		t.Errorf("unpriced pending buy: %v", bad)
+	}
+	// Filled since the snapshot.
+	req.OpenBuys = nil
+	f.fills = []broker.Fill{{Side: broker.Buy, Qty: money.WholeShares(2), Price: 12500, FilledAt: now.Add(time.Second)}}
+	if bad := failed(f.m.Guard(ctx, req)); len(bad) != 2 {
+		t.Errorf("filled buy: %v", bad)
+	}
+	f.fills[0].FilledAt = now.Add(-time.Minute) // already in the snapshot
+	if bad := failed(f.m.Guard(ctx, req)); len(bad) != 0 {
+		t.Errorf("older fill: %v", bad)
+	}
+}
+
+// A buy booked after the account was read is not counted twice: the account
+// is read again first.
+func TestBuyBookedAfterTheAccountWasRead(t *testing.T) {
+	ctx := context.Background()
+	r := &fakeRemote{acct: alpacapaper.Account{Status: "ACTIVE", Cash: 25000, BuyingPower: 25000, NonMarginableBuyingPower: 25000, Multiplier: 1}}
+	f := newFixture(t, r)
+	clock := now
+	f.m.d.Now = func() time.Time { return clock }
+	if bad := failed(f.m.Guard(ctx, goodReq())); len(bad) != 0 {
+		t.Fatalf("before: %v", bad)
+	}
+	// Alpaca filled it before the read above; the app books it now.
+	f.fills = []broker.Fill{{Side: broker.Buy, Qty: money.WholeShares(2), Price: 12500, FilledAt: now.Add(25 * time.Second)}}
+	clock = now.Add(30 * time.Second)
+	if bad := failed(f.m.Guard(ctx, goodReq())); len(bad) != 0 {
+		t.Errorf("booked buy counted twice: %v", bad)
+	}
+	r.err = errors.New("boom")
+	f.fills[0].FilledAt = clock.Add(time.Second)
+	clock = clock.Add(5 * time.Second)
+	if bad := failed(f.m.Guard(ctx, goodReq())); len(bad) != 1 || bad[0] != "buying_power" {
+		t.Errorf("must fail closed: %v", bad)
 	}
 }

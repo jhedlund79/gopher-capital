@@ -17,6 +17,13 @@ describe('trading components', () => {
     expect(screen.getByText('2 / 3')).toBeInTheDocument()
   })
 
+  it('leaves stocks bought by hand out of the strategy limits', () => {
+    const [p] = v.valuation!.positions
+    render(<KpiStrip v={{ ...v, valuation: { ...v.valuation!, positions: [p, { ...p, symbol: 'KO', manual: true }] } }} />)
+    expect(screen.getByText('1 / 2')).toBeInTheDocument()
+    expect(screen.getByText(/1 by hand/)).toBeInTheDocument()
+  })
+
   it('renders positions, trades, orders and risk events', () => {
     render(<PositionsTable items={v.valuation!.positions} />)
     expect(screen.getByText('AAPL')).toBeInTheDocument()

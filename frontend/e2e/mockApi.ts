@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 
 import { autopilotFixture } from './autopilotMocks'
 import { longtermView } from './longtermMocks'
+import { dailyView, mixSimulation, monthlyReports, portfoliosView, rsuView } from './researchMocks'
 import { labFixture } from './labMocks'
 import { presetFixture, type ProfileId } from './presetMocks'
 import { marketContextFixture } from './marketContextMocks'
@@ -102,6 +103,7 @@ export async function mockApi(page: Page, opts: { autoToken?: boolean } = {}) {
       activeProfile = applied[1] as ProfileId
       return json(presetFixture('/profiles', activeProfile))
     }
+    if (p === '/portfolios/simulate' && route.request().headers()['authorization'] === 'Bearer test-token') return json(mixSimulation)
     if (route.request().method() === 'POST') return json({ error: 'invalid or missing API token' }, 401)
     const ap = autopilotFixture(p)
     if (ap !== undefined) return json(ap)
@@ -115,6 +117,7 @@ export async function mockApi(page: Page, opts: { autoToken?: boolean } = {}) {
     if (live !== undefined) return json(live)
     const guards = safeguardsFixture(p)
     if (guards !== undefined) return json(guards)
+    if (p === '/reports/monthly') return json(monthlyReports)
     const product = productFixture(p, url)
     if (product !== undefined) return json(product)
     switch (true) {
@@ -122,6 +125,9 @@ export async function mockApi(page: Page, opts: { autoToken?: boolean } = {}) {
         return autoToken ? json({ token: 'test-token', configured: true })
           : json({ error: 'the API token is only provided to the dashboard on this computer' }, 403)
       case p === '/longterm': return json(longtermView)
+      case p === '/daily': return json(dailyView)
+      case p === '/portfolios': return json(portfoliosView)
+      case p === '/rsu': return json(rsuView)
       case p === '/health': return json(health)
       case p === '/setup/status': return json(setupStatus())
       case p === '/simulation': return json(simView)

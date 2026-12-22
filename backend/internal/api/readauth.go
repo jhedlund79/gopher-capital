@@ -30,6 +30,19 @@ func setSessionCookie(w http.ResponseWriter, token string) {
 // check (heartbeat tools, launchd scripts) and the local token handshake.
 var readAuthOpen = map[string]bool{"/api/v1/health": true, "/api/v1/auth/local-token": true}
 
+// signedIn checks the bearer token or the session cookie.
+func signedIn(r *http.Request, token string) bool {
+	if token == "" {
+		return false
+	}
+	if got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok &&
+		subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1 {
+		return true
+	}
+	c, err := r.Cookie(SessionCookie)
+	return err == nil && subtle.ConstantTimeCompare([]byte(c.Value), []byte(sessionValue(token))) == 1
+}
+
 // requireReadAuth guards GET/HEAD requests under /api/ when enabled.
 // State-changing requests are already guarded by RequireToken.
 func requireReadAuth(enabled bool, token string, auditor Auditor, log *slog.Logger) func(http.Handler) http.Handler {
@@ -37,7 +50,6 @@ func requireReadAuth(enabled bool, token string, auditor Auditor, log *slog.Logg
 		if !enabled {
 			return next
 		}
-		want := sessionValue(token)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if (r.Method != http.MethodGet && r.Method != http.MethodHead) || !strings.HasPrefix(r.URL.Path, "/api/") || readAuthOpen[r.URL.Path] {
 				next.ServeHTTP(w, r)
@@ -47,12 +59,7 @@ func requireReadAuth(enabled bool, token string, auditor Auditor, log *slog.Logg
 				deny(w, r, auditor, log, http.StatusForbidden, "API_READ_AUTH needs API_TOKEN to be set", "no_token_configured")
 				return
 			}
-			if got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok &&
-				subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1 {
-				next.ServeHTTP(w, r)
-				return
-			}
-			if c, err := r.Cookie(SessionCookie); err == nil && subtle.ConstantTimeCompare([]byte(c.Value), []byte(want)) == 1 {
+			if signedIn(r, token) {
 				next.ServeHTTP(w, r)
 				return
 			}

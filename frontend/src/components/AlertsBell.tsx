@@ -27,7 +27,7 @@ export function AlertsBell() {
     if (!browserNotifyEnabled()) return
     for (const a of alerts) {
       if (a.id <= notified.current && newest >= notified.current) continue
-      new Notification(`MicroTrader: ${a.title}`, { body: a.body, tag: `mt-${a.id}` })
+      new Notification(`Gopher Capital: ${a.title}`, { body: a.body, tag: `mt-${a.id}` })
     }
     notified.current = newest
   }, [alerts, newest])

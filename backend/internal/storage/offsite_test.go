@@ -57,3 +57,37 @@ func TestOffsiteCopyAndDrill(t *testing.T) {
 		t.Fatalf("missing passed: %+v", r)
 	}
 }
+
+// The default BACKUP_DIR is relative (data/backups). A relative path in a
+// file:// URI makes SQLite read its first segment as a host and refuse it.
+func TestVerifyBackupPaths(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	t.Chdir(root)
+	db, err := Open(ctx, filepath.Join("data", "app.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ver, _, err := db.SchemaVersion(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 21, 22, 0, 0, 0, time.UTC)
+	for _, dir := range []string{
+		filepath.Join("data", "backups"),
+		"./data/backups2",
+		filepath.Join("data", "Mobile Documents #1 50%"),
+		filepath.Join(root, "absolute"),
+	} {
+		t.Run(dir, func(t *testing.T) {
+			b, err := db.Backup(ctx, dir, 5, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r := VerifyBackup(ctx, filepath.Join(dir, b.Name), ver, now); !r.OK {
+				t.Fatalf("drill %+v", r)
+			}
+		})
+	}
+}
