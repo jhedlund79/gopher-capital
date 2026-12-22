@@ -31,6 +31,9 @@ domain="gui/$(id -u)"
 server_label="com.gophercapital.server"
 ollama_label="com.gophercapital.ollama"
 
+# From before the app was called Gopher Capital; make upgrade replaces them.
+old_labels="com.microtrader.server com.microtrader.ollama"
+
 say() { printf '%s\n' "$*"; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -147,7 +150,8 @@ cmd_install() {
 
 cmd_uninstall() {
   local label
-  for label in "$server_label" "$ollama_label"; do
+  for label in "$server_label" "$ollama_label" $old_labels; do
+    case " $old_labels " in *" $label "*) [[ -f "$agents_dir/$label.plist" ]] || continue ;; esac
     unload "$label"
     if [[ -f "$agents_dir/$label.plist" ]]; then
       rm -f "$agents_dir/$label.plist"
@@ -182,6 +186,12 @@ cmd_status() {
   say "launchd agents:"
   agent_state "$server_label"
   agent_state "$ollama_label"
+  local label
+  for label in $old_labels; do
+    [[ -f "$agents_dir/$label.plist" ]] || continue
+    agent_state "$label"
+    say "    (old name; make upgrade replaces it)"
+  done
   say "services:"
   if curl -fsS --max-time 3 "http://127.0.0.1:$port/api/v1/health" >/dev/null 2>&1; then
     say "  backend:  up at http://127.0.0.1:$port"

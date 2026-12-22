@@ -34,6 +34,10 @@ api="http://$host:$port/api/v1"
 label="com.gophercapital.server"
 domain="gui/$(id -u)"
 
+# Exists from the moment an upgrade that moves the installation to the new name
+# swaps the binary until the server is back up.
+unfinished="data/rename-unfinished"
+
 running() { curl -fsS -m 3 "$api/health" >/dev/null 2>&1; }
 agent_loaded() { [[ "$(uname -s)" == Darwin ]] && launchctl print "$domain/$label" >/dev/null 2>&1; }
 
@@ -55,6 +59,11 @@ restart() {
   done
   echo "error: the server did not come back within 60 s. See ~/Library/Logs/GopherCapital/server.err.log; 'make rollback' restores the previous binary." >&2
   return 1
+}
+
+finish_move() {
+  ./scripts/rename-move.sh run
+  if agent_loaded; then restart started; else restart; fi
 }
 
 upgrade() {
@@ -89,15 +98,18 @@ upgrade() {
       curl -fsS -X POST -H "Authorization: Bearer $token" "$api/backups" >/dev/null || echo "warning: backup through the API failed; the server still copies the database before any migration" >&2
     fi
   fi
-  [[ -x backend/bin/server ]] && cp -p backend/bin/server backend/bin/server.prev
+  # After a move that stopped part-way, bin/server is already the new code and
+  # server.prev the version to go back to: keep it.
+  if [[ -f "$unfinished" && -x backend/bin/server.prev ]]; then
+    echo "Finishing an earlier upgrade: backend/bin/server.prev is kept."
+  elif [[ -x backend/bin/server ]]; then
+    cp -p backend/bin/server backend/bin/server.prev
+  fi
+  if [[ $move == 1 ]]; then mkdir -p data && : >"$unfinished"; fi
   mv backend/bin/server.new backend/bin/server
   echo "Installed. Previous binary kept as backend/bin/server.prev."
-  if [[ $move == 1 ]]; then
-    ./scripts/rename-move.sh run
-    if agent_loaded; then restart started; else restart; fi
-  else
-    restart
-  fi
+  if [[ $move == 1 ]]; then finish_move; else restart; fi
+  rm -f data/rename-unfinished
 }
 
 rollback() {
@@ -113,7 +125,14 @@ rollback() {
     echo "If the server now refuses a newer database schema, restore the copy taken before the upgrade:"
     echo "  make restore-db FILE=$latest"
   fi
-  restart
+  if [[ -f "$unfinished" ]] && ./scripts/rename-move.sh needed; then
+    # Half-moved: the restored server would look for the database under a name
+    # it does not have yet. .env names it, so the old server works after the move.
+    finish_move
+  else
+    restart
+  fi
+  rm -f data/rename-unfinished
 }
 
 case "${1:-}" in

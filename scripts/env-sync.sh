@@ -13,11 +13,17 @@ if [[ ! -f $env ]]; then
   echo "created .env from .env.example"
 fi
 
+# Before the move to the new app name (make upgrade), the suggested names for
+# these two would point to a database and a Keychain entry that do not exist.
+moving=0
+if ./scripts/rename-move.sh needed; then moving=1; fi
+
 added=()
 while IFS= read -r line; do
   [[ $line =~ ^([A-Z][A-Z0-9_]*)=(.+)$ ]] || continue
   key=${BASH_REMATCH[1]}
   grep -qE "^[[:space:]]*(export[[:space:]]+)?${key}=" "$env" && continue
+  if [[ $moving == 1 && ( $key == DATABASE_PATH || $key == LIVE_KEYCHAIN_SERVICE ) ]]; then continue; fi
   if [[ ${#added[@]} -eq 0 ]]; then
     printf '\n# Added by make env-sync on %s (suggested values from .env.example)\n' "$(date +%Y-%m-%d)" >>"$env"
   fi
