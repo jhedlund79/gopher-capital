@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/safeguards"
+	"github.com/jhedlund79/gopher-capital/backend/internal/safeguards"
 )
 
 // SafeguardsOptions serves the kill switch, reconciliation, pre-trade

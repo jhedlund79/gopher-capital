@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 )
 
 // The fixtures in testdata follow the response schemas in Alpaca's published

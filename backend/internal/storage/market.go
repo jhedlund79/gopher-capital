@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/storage/sqlcdb"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/storage/sqlcdb"
 )
 
 // Fixed-width UTC timestamp formats so TEXT columns sort chronologically.

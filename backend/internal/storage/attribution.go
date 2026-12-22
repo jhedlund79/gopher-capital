@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
+	"github.com/jhedlund79/gopher-capital/backend/internal/broker"
+	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
 )
 
 // attachStrategies fills Trade.Strategy from each trade's entry order

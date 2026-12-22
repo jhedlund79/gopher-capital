@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/leaderboard"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/ai"
+	"github.com/jhedlund79/gopher-capital/backend/internal/leaderboard"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 )
 
 const leaderboardMaxVerdicts = 20_000

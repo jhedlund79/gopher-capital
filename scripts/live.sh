@@ -11,7 +11,7 @@ val() {
   if [[ -z "$v" && -f .env ]]; then v="$(grep -E "^$1=" .env | tail -1 | cut -d= -f2- || true)"; fi
   printf '%s' "$v"
 }
-service="$(val LIVE_KEYCHAIN_SERVICE)"; service="${service:-microtrader-alpaca-live}"
+service="$(val LIVE_KEYCHAIN_SERVICE)"; service="${service:-gopher-capital-alpaca-live}"
 host="$(val APP_HOST)"; host="${host:-127.0.0.1}"
 port="$(val APP_PORT)"; port="${port:-8080}"
 token="$(val API_TOKEN)"

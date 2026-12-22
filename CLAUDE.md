@@ -21,7 +21,7 @@ Never leave the only copy of important work in conversation context. When usage 
 
 ## Product in one paragraph
 
-Gopher Capital (called MicroTrader AI until 2026-12-22; internal names keep `microtrader`, see D-032) is a local-first, autonomous **simulated** stock-trading research system: $1,000 virtual capital, 30 calendar days, Alpaca market data, local AI via Ollama as an advisor only, a native Go simulated broker, SQLite for all state, and a React dashboard. Real money only through the locked live broker that Jason arms himself (D-057). Full requirements: `PROJECT.md`.
+Gopher Capital is a local-first, autonomous **simulated** stock-trading research system: $1,000 virtual capital, 30 calendar days, Alpaca market data, local AI via Ollama as an advisor only, a native Go simulated broker, SQLite for all state, and a React dashboard. Real money only through the locked live broker that Jason arms himself (D-057). Full requirements: `PROJECT.md`.
 
 ## Hard rules (never violate)
 
@@ -42,7 +42,7 @@ Gopher Capital (called MicroTrader AI until 2026-12-22; internal names keep `mic
 | DB | SQLite via pure-Go `modernc.org/sqlite` (no cgo), WAL mode, foreign keys on |
 | Migrations | `golang-migrate` with embedded SQL files in `backend/internal/storage/migrations` |
 | Queries | sqlc (introduced when real query volume arrives; see DECISIONS.md) |
-| Frontend | React + TypeScript + Vite, Tailwind CSS, shadcn/ui with a **monochrome** (neutral grayscale) theme, pnpm. Lightweight Charts arrives in Phase 6 |
+| Frontend | React + TypeScript + Vite, Tailwind CSS, shadcn/ui on a neutral grayscale base with subtle colour (D-074), pnpm. Lightweight Charts arrives in Phase 6 |
 | AI | Ollama running natively on macOS (not in Docker) |
 | Deploy | Docker Compose for backend + frontend only |
 | Tests | `go test`, Vitest, Playwright (Playwright from Phase 6) |

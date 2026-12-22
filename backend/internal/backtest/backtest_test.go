@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
+	"github.com/jhedlund79/gopher-capital/backend/internal/broker/sim"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/risk"
+	"github.com/jhedlund79/gopher-capital/backend/internal/storage"
+	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
 )
 
 // fakeSource is synthetic history: weekdays, 5-minute bars, a seeded random

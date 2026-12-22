@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 )
 
 // Buy recommendations (D-071) turn the ranking into "buy" or "watch" by

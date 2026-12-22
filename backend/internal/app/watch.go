@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/alerts"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/events"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
+	"github.com/jhedlund79/gopher-capital/backend/internal/alerts"
+	"github.com/jhedlund79/gopher-capital/backend/internal/events"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/storage"
 )
 
 func (a *App) buildAlerts() {

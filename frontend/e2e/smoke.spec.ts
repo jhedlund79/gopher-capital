@@ -83,3 +83,16 @@ test('no page or tab is wider than a phone', async ({ page }) => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(390)
   }
 })
+
+test('settings this browser saved under the old app name carry over', async ({ page }) => {
+  await page.goto('/')
+  await page.evaluate(() => {
+    localStorage.clear()
+    localStorage.setItem('microtrader.theme', 'dark')
+    localStorage.setItem('microtrader.setupDismissed', '1')
+  })
+  await page.reload()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  expect(await page.evaluate(() => ({ ...localStorage }))).toMatchObject({ 'gopher-capital.theme': 'dark', 'gopher-capital.setupDismissed': '1' })
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('microtrader')))).toEqual([])
+})

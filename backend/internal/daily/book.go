@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
 )
 
 // Book is the ledger of one rule. The backtest and the paper run use the same

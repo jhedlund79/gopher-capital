@@ -4,9 +4,9 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/profiles"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/settings"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
+	"github.com/jhedlund79/gopher-capital/backend/internal/profiles"
+	"github.com/jhedlund79/gopher-capital/backend/internal/settings"
+	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
 )
 
 // ProfilesOptions configures the risk-profile endpoints.

@@ -16,10 +16,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/screener"
+	"github.com/jhedlund79/gopher-capital/backend/internal/ai"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/risk"
+	"github.com/jhedlund79/gopher-capital/backend/internal/screener"
 )
 
 // Risk is the editable subset of risk.Limits (integer cents).

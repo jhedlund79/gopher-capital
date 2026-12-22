@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/news"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/news"
+	"github.com/jhedlund79/gopher-capital/backend/internal/storage"
 )
 
 // Tuesday 2026-12-22 11:00 ET.

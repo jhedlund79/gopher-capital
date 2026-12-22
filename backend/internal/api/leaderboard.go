@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/leaderboard"
+	"github.com/jhedlund79/gopher-capital/backend/internal/leaderboard"
 )
 
 // LeaderboardOptions configures GET /api/v1/ai/leaderboard.

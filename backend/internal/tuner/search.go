@@ -8,7 +8,7 @@ import (
 	"math/rand/v2"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/candidates"
+	"github.com/jhedlund79/gopher-capital/backend/internal/candidates"
 )
 
 // SearchName is the source name of the bounded parameter search.

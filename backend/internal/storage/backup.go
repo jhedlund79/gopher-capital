@@ -17,7 +17,7 @@ type BackupInfo struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-const backupPrefix = "microtrader-"
+const backupPrefix = "gopher-capital-"
 
 // Backup writes a consistent copy of the database into dir (VACUUM INTO,
 // safe while the app is running) and keeps the newest keep files.

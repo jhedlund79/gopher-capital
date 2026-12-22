@@ -17,9 +17,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/safeguards"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
+	"github.com/jhedlund79/gopher-capital/backend/internal/config"
+	"github.com/jhedlund79/gopher-capital/backend/internal/safeguards"
+	"github.com/jhedlund79/gopher-capital/backend/internal/storage"
 )
 
 func main() {

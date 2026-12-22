@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/autopilot"
+	"github.com/jhedlund79/gopher-capital/backend/internal/autopilot"
 )
 
 // AutopilotService is what the autopilot endpoints need.

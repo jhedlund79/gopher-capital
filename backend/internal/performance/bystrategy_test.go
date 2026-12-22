@@ -3,7 +3,7 @@ package performance
 import (
 	"testing"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
+	"github.com/jhedlund79/gopher-capital/backend/internal/broker"
 )
 
 func TestComputeGroupsByStrategy(t *testing.T) {

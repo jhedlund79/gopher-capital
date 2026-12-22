@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/candidates"
+	"github.com/jhedlund79/gopher-capital/backend/internal/candidates"
 )
 
 // SQLStore persists autopilot decisions, runs and state in the main

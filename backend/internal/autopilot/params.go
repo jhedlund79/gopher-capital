@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/backtest"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/candidates"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/tuner"
+	"github.com/jhedlund79/gopher-capital/backend/internal/backtest"
+	"github.com/jhedlund79/gopher-capital/backend/internal/candidates"
+	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
+	"github.com/jhedlund79/gopher-capital/backend/internal/tuner"
 )
 
 // Replayer runs backtests for evaluators: the same backtest.Run the

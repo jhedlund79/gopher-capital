@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/autopilot"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/backtest"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/candidates"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/lab"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/rules"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
+	"github.com/jhedlund79/gopher-capital/backend/internal/autopilot"
+	"github.com/jhedlund79/gopher-capital/backend/internal/backtest"
+	"github.com/jhedlund79/gopher-capital/backend/internal/candidates"
+	"github.com/jhedlund79/gopher-capital/backend/internal/lab"
+	"github.com/jhedlund79/gopher-capital/backend/internal/rules"
+	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
 )
 
 // The AI strategy lab plugged into the autopilot: rule strategies the local

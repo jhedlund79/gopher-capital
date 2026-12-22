@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/settings"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
+	"github.com/jhedlund79/gopher-capital/backend/internal/risk"
+	"github.com/jhedlund79/gopher-capital/backend/internal/settings"
+	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
 )
 
 var bounds = settings.Bounds{MaxExposure: DesignCapital, MaxSymbols: 50}

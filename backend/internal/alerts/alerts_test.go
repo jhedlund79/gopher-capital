@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/settings"
+	"github.com/jhedlund79/gopher-capital/backend/internal/settings"
 )
 
 func TestSendChannelsDedupeAndFilter(t *testing.T) {

@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/events"
+	"github.com/jhedlund79/gopher-capital/backend/internal/events"
 )
 
 // EventsOptions configures GET /api/v1/events/stream.

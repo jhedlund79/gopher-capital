@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/longterm"
+	"github.com/jhedlund79/gopher-capital/backend/internal/longterm"
 )
 
 // LongtermStore keeps the long-term picks state (hand-written SQL: one

@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 )
 
 // DefaultUniverse is about 110 large, liquid US stocks (roughly the S&P 100

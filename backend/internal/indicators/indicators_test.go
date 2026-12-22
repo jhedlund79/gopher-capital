@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 )
 
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }

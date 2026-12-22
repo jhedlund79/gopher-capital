@@ -15,8 +15,8 @@ val() {
   if [[ -z "$v" && -f .env ]]; then v="$(grep -E "^$1=" .env | tail -1 | cut -d= -f2- || true)"; fi
   printf '%s' "$v"
 }
-db="$(val DATABASE_PATH)"; db="${db:-./data/microtrader.db}"
-label="com.microtrader.server"
+db="$(val DATABASE_PATH)"; db="${db:-./data/gopher-capital.db}"
+label="com.gophercapital.server"
 domain="gui/$(id -u)"
 agent=0
 if [[ "$(uname -s)" == Darwin ]] && launchctl print "$domain/$label" >/dev/null 2>&1; then agent=1; fi

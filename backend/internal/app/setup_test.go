@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/api"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
+	"github.com/jhedlund79/gopher-capital/backend/internal/ai"
+	"github.com/jhedlund79/gopher-capital/backend/internal/api"
+	"github.com/jhedlund79/gopher-capital/backend/internal/config"
 )
 
 func stepByID(t *testing.T, steps []api.SetupStep, id string) api.SetupStep {
@@ -128,7 +128,7 @@ func TestSetupEndpointNoSecrets(t *testing.T) {
 
 func TestFrontendDir(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<title>MicroTrader</title>"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<title>Gopher Capital</title>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := config.FromLookup(func(k string) (string, bool) {
@@ -148,7 +148,7 @@ func TestFrontendDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { a.db.Close() })
-	for path, want := range map[string]string{"/": "MicroTrader", "/api/v1/health": `"status"`} {
+	for path, want := range map[string]string{"/": "Gopher Capital", "/api/v1/health": `"status"`} {
 		rr := httptest.NewRecorder()
 		a.server.Handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, path, nil))
 		if !strings.Contains(rr.Body.String(), want) {

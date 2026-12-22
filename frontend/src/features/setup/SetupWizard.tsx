@@ -247,7 +247,7 @@ export function SetupWizard() {
                 ? status.data.all_ok
                   ? 'Everything is ready. The simulation can run unattended.'
                   : 'Required steps are done. The recommended ones make the app more useful.'
-                : 'A few things are needed before the simulation can run. Commands run in Terminal from the microtrader-ai folder.'
+                : 'A few things are needed before the simulation can run. Commands run in Terminal from the gopher-capital folder.'
               : 'Checking keys, market data, the local AI and alerts…'}
           </DialogDescription>
         </DialogHeader>
@@ -261,7 +261,7 @@ export function SetupWizard() {
           <div role="alert" className="rounded-md border p-4 text-sm">
             <p className="font-medium">Could not run the setup checks</p>
             <p className="text-muted-foreground mt-1 text-xs">{status.message}</p>
-            <p className="mt-3 text-xs">Is the server running? Start it from the microtrader-ai folder:</p>
+            <p className="mt-3 text-xs">Is the server running? Start it from the gopher-capital folder:</p>
             <div className="mt-2"><Command cmd="make dev" /></div>
           </div>
         )}

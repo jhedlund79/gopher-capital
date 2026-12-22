@@ -1,6 +1,6 @@
 /** Browser notifications for alerts (opt-in, remembered per browser). */
-export const BROWSER_NOTIFY_KEY = 'microtrader.browserNotify'
-export const LAST_ALERT_KEY = 'microtrader.lastAlertSeen'
+export const BROWSER_NOTIFY_KEY = 'gopher-capital.browserNotify'
+export const LAST_ALERT_KEY = 'gopher-capital.lastAlertSeen'
 
 export const browserNotifySupported = () => typeof window !== 'undefined' && 'Notification' in window
 

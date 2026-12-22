@@ -9,8 +9,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/broker"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
 )
 
 // WashWindow is the wash-sale window on each side of a loss sale.

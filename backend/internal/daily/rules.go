@@ -18,7 +18,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 )
 
 // Benchmark is what every rule is compared with.

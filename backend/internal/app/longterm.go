@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/longterm"
+	"github.com/jhedlund79/gopher-capital/backend/internal/longterm"
 )
 
 // buildLongterm wires the long-term picks (D-058): adjusted daily history

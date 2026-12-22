@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/invest"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/invest"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
 )
 
 // registerInvest serves the owner's paper portfolios (virtual money, D-070):

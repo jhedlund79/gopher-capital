@@ -7,8 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/simulation"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
+	"github.com/jhedlund79/gopher-capital/backend/internal/simulation"
+	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
 )
 
 // Scratch is a throwaway, fully migrated SQLite database in a temporary
@@ -20,7 +20,7 @@ type Scratch struct {
 
 // OpenScratch creates an empty scratch database. Close removes it.
 func OpenScratch(ctx context.Context) (*Scratch, error) {
-	dir, err := os.MkdirTemp("", "microtrader-backtest-*")
+	dir, err := os.MkdirTemp("", "gopher-capital-backtest-*")
 	if err != nil {
 		return nil, fmt.Errorf("scratch dir: %w", err)
 	}
