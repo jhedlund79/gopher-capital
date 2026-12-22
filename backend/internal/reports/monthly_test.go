@@ -39,7 +39,7 @@ func TestComposeFitsAnAlert(t *testing.T) {
 		t.Fatalf("%d bytes: %s", len(m.Text), m.Text)
 	}
 	m.RealMoney = true
-	if m.Compose(); !strings.Contains(m.Text, "on the live account; the rest is virtual money") || len(m.Text) > 500 {
+	if m.Compose(); !strings.Contains(m.Text, "for the trading run this month; the rest is virtual money") || len(m.Text) > 500 {
 		t.Fatalf("%d bytes: %s", len(m.Text), m.Text)
 	}
 	empty := Monthly{Month: "2026-12"}

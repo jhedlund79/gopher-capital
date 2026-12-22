@@ -23,7 +23,7 @@ type Monthly struct {
 	Trading     *MonthTrading  `json:"trading,omitempty"`
 	Longterm    *MonthHoldings `json:"longterm,omitempty"`
 	Daily       *MonthHoldings `json:"daily,omitempty"`
-	RealMoney   bool           `json:"real_money"` // the live broker is on, so the trading run may not be virtual
+	RealMoney   bool           `json:"real_money"` // the live broker was armed in this month
 	Title       string         `json:"title"`
 	Text        string         `json:"text"` // what goes to the phone
 }
@@ -214,7 +214,7 @@ func (m *Monthly) Compose() bool {
 	}
 	note := "Virtual money. "
 	if m.RealMoney && m.Trading != nil {
-		note = "The trading run is on the live account"
+		note = "Real money was switched on for the trading run this month"
 		if m.Longterm != nil || m.Daily != nil {
 			note += "; the rest is virtual money"
 		}

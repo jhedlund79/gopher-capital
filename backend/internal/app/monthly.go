@@ -26,11 +26,14 @@ const (
 var ErrNothingToReport = errors.New("nothing to report for this month yet")
 
 // MonthlyReport builds the report of one month. upToDate is false while a
-// running paper portfolio has not been valued through lastDay.
+// running paper portfolio has not been valued through lastDay, or lastDay is
+// not known.
 func (a *App) MonthlyReport(ctx context.Context, month, lastDay string) (m reports.Monthly, upToDate bool, err error) {
 	now := time.Now()
-	m = reports.Monthly{Month: month, Complete: market.ExchangeDate(now)[:7] > month, GeneratedAt: now.UTC(),
-		RealMoney: a.cfg.LiveBrokerActive() && !a.cfg.LiveDryRun}
+	m = reports.Monthly{Month: month, Complete: market.ExchangeDate(now)[:7] > month, GeneratedAt: now.UTC()}
+	if m.RealMoney, err = a.liveIn(ctx, month); err != nil {
+		return m, false, err
+	}
 	if m.Trading, err = a.reports.MonthTrading(ctx, month); err != nil {
 		return m, false, err
 	}
@@ -41,7 +44,7 @@ func (a *App) MonthlyReport(ctx context.Context, month, lastDay string) (m repor
 			pts[i] = reports.ValuePoint{Date: x.Date, Value: x.Value, Benchmark: x.Benchmark}
 		}
 		m.Longterm = reports.HoldingsMonth("Long-term picks", pts, p.Capital, month)
-		upToDate = !p.Active || p.LastDate >= lastDay
+		upToDate = !p.Active || lastDay != "" && p.LastDate >= lastDay
 	}
 	if p := a.daily.View().Paper; p != nil {
 		pts := make([]reports.ValuePoint, len(p.Points))
@@ -53,12 +56,25 @@ func (a *App) MonthlyReport(ctx context.Context, month, lastDay string) (m repor
 			name += " (" + r.Name + ")"
 		}
 		m.Daily = reports.HoldingsMonth(name, pts, p.Capital, month)
-		upToDate = upToDate && (!p.Active || p.LastDate >= lastDay)
+		upToDate = upToDate && (!p.Active || lastDay != "" && p.LastDate >= lastDay)
 	}
 	if !m.Compose() {
 		return m, upToDate, ErrNothingToReport
 	}
 	return m, upToDate, nil
+}
+
+// liveIn reports whether real orders were possible in the month: the live
+// broker was armed during it, which needs dry run off.
+func (a *App) liveIn(ctx context.Context, month string) (bool, error) {
+	if a.live == nil {
+		return false, nil
+	}
+	st, err := a.live.State(ctx)
+	if err != nil || st.ArmedAt == nil || market.ExchangeDate(*st.ArmedAt)[:7] > month {
+		return false, err
+	}
+	return st.Armed || st.DisarmedAt != nil && market.ExchangeDate(*st.DisarmedAt)[:7] >= month, nil
 }
 
 // SendMonthNow sends the current month so far, for a look before month end.

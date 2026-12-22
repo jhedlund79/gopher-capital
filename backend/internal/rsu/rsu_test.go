@@ -197,7 +197,7 @@ func TestImportKeepsCorrectionsMadeByHand(t *testing.T) {
 }
 
 func TestImportAndTheWithheldCount(t *testing.T) {
-	const file = "Vest Date,Order Number,Quantity,Net Share Proceeds\n01/15/2026,1,20,"
+	const file = "Vest Date,Order Number,Price,Quantity,Net Share Proceeds\n01/15/2026,1,300,20,"
 	v := *planOf(t, file+"0\n", nil, nil).Changes[0].Vest // before the release
 	if v.ID = 1; v.Withheld != 0 {
 		t.Fatalf("not known yet: %+v", v)
@@ -305,7 +305,7 @@ func TestSalesWaitForTheWithheldCountAndStayDeleted(t *testing.T) {
 	if pl := plan(p, []Vest{v}, nil); pl.Adds != 1 {
 		t.Fatalf("%+v", pl)
 	}
-	p.deleted = map[string]bool{p.rows[0].sale.Key: true}
+	p.deleted = map[string]bool{p.rows[0].sale.Key + "G1": true} // deleted from a report with grants
 	if pl := plan(p, []Vest{v}, nil); pl.Skips != 1 || !strings.Contains(pl.Changes[0].Reason, "deleted") {
 		t.Fatalf("%+v", pl)
 	}
@@ -332,6 +332,24 @@ func TestOverviewSheetNextToDetails(t *testing.T) {
 		if pl := plan(p, nil, nil); pl.Adds != 2 || pl.Skips != 2 || p.rows[0].grant != "G1" || p.rows[1].grant != "G2" {
 			t.Fatalf("%+v", pl)
 		}
+	}
+}
+
+func TestScheduledVestReleasedOnAnotherDay(t *testing.T) {
+	v := *planOf(t, "Vest Date,Quantity,Grant Number\n08/15/2026,100,G1\n", nil, nil).Changes[0].Vest
+	v.ID = 1
+	const head = "Vest Date,Order Number,Grant Number,Quantity,Price,Shares Withheld\n"
+	pl := planOf(t, head+"08/17/2026,7,G1,100,300,40\n", []Vest{v}, nil)
+	if got := pl.Changes[0]; pl.Updates != 1 || got.Vest.ID != 1 || got.Vest.Date != "2026-08-17" || got.Reason == "" {
+		t.Fatalf("%+v", pl)
+	}
+	stored := *pl.Changes[0].Vest
+	if pl := planOf(t, head+"08/17/2026,7,G1,100,300,40\n", []Vest{stored}, nil); pl.Same != 1 {
+		t.Fatalf("again: %+v", pl)
+	}
+	// An older download, from before the release, takes nothing back.
+	if pl := planOf(t, "Vest Date,Quantity,Grant Number,Shares Withheld\n08/17/2026,100,G1,0\n", []Vest{stored}, nil); pl.Same != 1 {
+		t.Fatalf("older file: %+v", pl.Changes[0].Vest)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -348,6 +349,9 @@ func parseRows(t table, header int, m map[field]int, symbol string) parsed {
 					v.Withheld, v.WithheldKnown = v.Shares-microShares(n), true
 				}
 			}
+			if v.Withheld == 0 && v.Price == 0 { // without a price it may be from before the release
+				v.WithheldKnown = false
+			}
 			if err := v.Validate(); err != nil {
 				out.skip(line, err.Error())
 				continue
@@ -526,10 +530,19 @@ func sameLot(a, b Vest) bool { return a.Date == b.Date && a.Shares == b.Shares }
 // sameVest recognises a vest typed in by hand or taken from another report:
 // the same day and number of shares, unless both name a different order or
 // grant.
-func sameVest(r parsedRow, x Vest) bool {
-	if !sameLot(x, r.vest) {
-		return false
-	}
+func sameVest(r parsedRow, x Vest) bool { return sameLot(x, r.vest) && sameName(r, x) }
+
+// moved recognises a scheduled vest that was released a few days earlier or
+// later, such as after a weekend. It has no price yet, the file does.
+func moved(r parsedRow, x Vest) bool {
+	a, err1 := checkDate(x.Date)
+	b, err2 := checkDate(r.vest.Date)
+	return err1 == nil && err2 == nil && x.Price == 0 && r.vest.Price > 0 && x.Shares == r.vest.Shares &&
+		b.Sub(a).Abs() <= 5*24*time.Hour && sameName(r, x)
+}
+
+// sameName is false when both name a different order or grant.
+func sameName(r parsedRow, x Vest) bool {
 	if x.Key == "" {
 		return true
 	}
@@ -546,14 +559,16 @@ func sameVest(r parsedRow, x Vest) bool {
 }
 
 func planVests(rows []parsedRow, vests []Vest, sales []Sale) []Change {
-	at := pair(rows, vests, 3, func(r parsedRow, x Vest, rank int) bool {
+	at := pair(rows, vests, 4, func(r parsedRow, x Vest, rank int) bool {
 		switch rank {
 		case 0:
 			return x.Key == r.vest.Key
 		case 1:
 			return sameVest(r, x) && x.Grant == r.grant
-		default:
+		case 2:
 			return sameVest(r, x)
+		default:
+			return moved(r, x)
 		}
 	})
 	var out []Change
@@ -575,6 +590,13 @@ func planVests(rows []parsedRow, vests []Vest, sales []Sale) []Change {
 		}
 		old := vests[at[i]]
 		v.ID = old.ID
+		if old.Price == 0 && moved(r, old) && old.Date != v.Date {
+			c.Reason = "planned for " + old.Date
+			old.Date = v.Date
+		}
+		if old.WithheldKnown && old.Withheld > 0 && v.WithheldKnown && v.Withheld == 0 {
+			c.Reason = "the file says no shares were withheld, before it was " + old.Withheld.String()
+		}
 		if old.Key != "" { // stays recognisable in the report it came from
 			v.Key = old.Key
 		}
@@ -600,7 +622,7 @@ func planVests(rows []parsedRow, vests []Vest, sales []Sale) []Change {
 				c.Reason = "the file has other numbers than you entered. Yours are kept"
 			}
 		}
-		if c.Action = "update"; old == v {
+		if c.Action = "update"; vests[at[i]] == v {
 			c.Action = "same"
 		}
 		if err := v.Validate(); err != nil {
@@ -679,6 +701,36 @@ func soldForTaxes(rows []parsedRow, at []int, vests []Vest) map[int]bool {
 	return out
 }
 
+// deletedBefore finds the new sales that were deleted here, also when they
+// come from another report that names a grant or leaves it out.
+func deletedBefore(rows []parsedRow, at []int, deleted map[string]bool) map[int]bool {
+	var open []parsedRow
+	var index []int
+	for i, r := range rows {
+		if at[i] < 0 {
+			open, index = append(open, r), append(index, i)
+		}
+	}
+	split := func(key string) (numbers, grant string) { // as made by key: s, acquired, sold, shares, proceeds, grant
+		if parts := strings.Split(key, "|"); len(parts) > 5 {
+			return strings.Join(parts[:5], "|"), parts[5]
+		}
+		return key, ""
+	}
+	out := map[int]bool{}
+	for i, j := range pair(open, slices.Sorted(maps.Keys(deleted)), 2, func(r parsedRow, key string, rank int) bool {
+		if rank == 0 {
+			return key == r.sale.Key
+		}
+		a, g := split(r.sale.Key)
+		b, h := split(key)
+		return a == b && (g == "" || h == "" || g == h)
+	}) {
+		out[index[i]] = j >= 0
+	}
+	return out
+}
+
 func planSales(rows []parsedRow, vests []Vest, sales []Sale, deleted map[string]bool) []Change {
 	lot := map[int64]Vest{}
 	for _, v := range vests {
@@ -693,6 +745,7 @@ func planSales(rows []parsedRow, vests []Vest, sales []Sale, deleted map[string]
 	})
 	all := slices.Clone(sales)
 	taxes := soldForTaxes(rows, at, vests)
+	gone := deletedBefore(rows, at, deleted)
 	var out []Change
 	for i, r := range rows {
 		s := r.sale
@@ -704,7 +757,7 @@ func planSales(rows []parsedRow, vests []Vest, sales []Sale, deleted map[string]
 			out = append(out, c)
 			continue
 		}
-		if deleted[s.Key] {
+		if gone[i] {
 			c.Reason = "you deleted this sale before. To bring it back, record it by hand"
 			out = append(out, c)
 			continue

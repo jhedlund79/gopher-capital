@@ -277,12 +277,13 @@ func (s *Service) Tick(ctx context.Context) {
 	vests, verr := s.store.Vests(ctx)
 	now := s.now()
 	key := set.Symbol + " " + market.ExchangeDate(now)
-	oldest := now
+	oldest := now.UTC().Truncate(24 * time.Hour)
 	if len(vests) > 0 { // oldest first
 		if d, err := checkDate(vests[0].Date); err == nil && d.Before(now) {
 			oldest = d
 		}
 	}
+	key += " " + oldest.Format(time.DateOnly) // an older vest needs older splits
 	due := err == nil && verr == nil && len(vests) > 0 && s.checked != key
 	s.mu.Unlock()
 	if !due {
