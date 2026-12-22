@@ -156,9 +156,7 @@ export function AppShell({ route, children }: { route: string; children: ReactNo
             <SidebarMenuItem>
               <SidebarMenuButton size="lg" asChild>
                 <a href="#/">
-                  <div className="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
-                    <AppLogo className="size-5" />
-                  </div>
+                  <AppLogo className="size-8 shrink-0 rounded-lg" />
                   <div className="grid flex-1 text-left text-sm leading-tight">
                     <span className="truncate font-semibold">Gopher Capital</span>
                     <span className="text-muted-foreground truncate text-xs">Autonomous simulation</span>

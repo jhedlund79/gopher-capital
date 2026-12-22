@@ -138,6 +138,7 @@ Architecture decision log. Newest last. Entries marked **[DEFAULT — confirm wi
 
 ## D-032 App icon "Chip chart" — 2026-12-20 (Jason picked it)
 - The mark is a chip outline with pins and a rising line (24 x 24 grid, round caps). `src/components/AppLogo.tsx` draws it in currentColor for the sidebar header (inverts with the theme); `scripts/gen-icons.py` draws the favicon, PWA and Apple touch icons from the same coordinates, white on #0a0a0a. Regenerate with `python3 scripts/gen-icons.py` after any change.
+- **Replaced 2026-12-22 (Jason):** the icon is now his gopher picture (`docs/images/app-icon-source.png`), on a white tile. `scripts/gen-icons.py` makes the installed-app icons from the whole picture, and the browser tab icon and sidebar logo from a close-up of the face, which stays readable when small.
 - **App name (2026-12-22, Jason picked it):** shown as "Gopher Capital", formerly MicroTrader AI. Only text people see changed. Repo, folder, Go module, database, launchd labels, log folder, Keychain service, browser storage keys and the `X-MicroTrader-Dashboard` header keep the old name because the paper run is live and renaming them would break or reset it.
 
 ## D-033 Full-product features beyond the plan — 2026-12-20 (Jason asked for all 21)
