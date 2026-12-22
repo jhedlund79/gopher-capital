@@ -1,6 +1,6 @@
 # NEXT_SESSION
 
-**README (2026-12-22, branch `claude/project-thread-ehrz7f`, from main):** now describes Gopher Capital, its features, the December 2026 additions, results so far and safety; stale Ollama, `TRADING_MODE` and `LIVE_TRADING_ENABLED` rows corrected. Text only, no tests run. Jason asked for a humanize skill pass; it was not available in the thread, so that pass is NOT done. No PR yet (ask Jason).
+**README (2026-12-22, branch `claude/project-thread-ehrz7f`, from main):** now describes Gopher Capital, its features, the December 2026 additions, results so far and safety; dashboard screenshot in dark mode (`docs/screenshots/overview-dark.png`, Jason asked); stale Ollama, `TRADING_MODE` and `LIVE_TRADING_ENABLED` rows corrected. Text only, no tests run. Jason asked for a humanize skill pass; it was not available in the thread, so that pass is NOT done. No PR yet (ask Jason).
 
 **Newest work (branch `claude/project-thread-65s02f`, 2026-12-22, D-070):** the owner's paper portfolios (`internal/invest`, page `#/portfolios`, migration 000026). PR 10 is open; merge only on Jason's yes. After the install: start two 30-day portfolios of $1,000 each for Jason, "S&P 500" (100% SPY) and "ARKK" (100% ARKK), on `#/portfolios`; check that "Test on past prices" and the first evening fill work with real Alpaca prices.
 

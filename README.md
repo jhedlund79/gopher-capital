@@ -8,7 +8,7 @@ Fixed rules written in Go make the trades. A local AI model, running in Ollama, 
 
 It trades virtual money by default. A real-money broker is built in but locked, as described under [Safety](#safety).
 
-![The Overview page, with the account value, today's result and the equity chart](docs/screenshots/gopher-light.png)
+![The Overview page, with the account value, today's result and the equity chart](docs/screenshots/overview-dark.png)
 
 _The dashboard with sample data._
 
