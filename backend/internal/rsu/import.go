@@ -192,7 +192,8 @@ func merge(all []parsed) (parsed, error) {
 				if used[k] || !r.sameNumbers(x) {
 					continue
 				}
-				if x.vest.Key == base || twin < 0 {
+				// The same line first, then one that only one side names.
+				if x.vest.Key == base || twin < 0 || out.rows[twin].named() == r.named() && x.named() != r.named() {
 					twin = k
 				}
 				if x.vest.Key == base {
@@ -651,8 +652,8 @@ func soonAfter(vest, sale string) bool {
 // in one or several parts. They are already left out of the vest as withheld.
 func soldForTaxes(rows []parsedRow, at []int, vests []Vest) map[int]bool {
 	out := map[int]bool{}
-	about := func(a, b money.Shares) bool { return b > 0 && max(a-b, b-a) < money.ShareUnit }
-	early := map[string][]int{} // open lines by vest date
+	about := func(a, b money.Shares) bool { return max(a-b, b-a) < min(money.ShareUnit, b/2) } // b/2: none is not about a few
+	early := map[string][]int{}                                                                // open lines by vest date
 	for i, r := range rows {
 		if at[i] < 0 && soonAfter(r.acquired, r.sale.Date) {
 			early[r.acquired] = append(early[r.acquired], i)

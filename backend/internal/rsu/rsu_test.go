@@ -332,7 +332,8 @@ func TestCorrectedSharesMatchANewerFile(t *testing.T) {
 func TestOverviewSheetNextToDetails(t *testing.T) {
 	over := table{name: "sheet 1", rows: [][]string{{"Vest Date", "Quantity"}, {"01/15/2026", "20"}, {"01/15/2026", "20"}}}
 	det := table{name: "sheet 2", rows: [][]string{{"Vest Date", "Quantity", "Grant Number"}, {"01/15/2026", "20", "G1"}, {"01/15/2026", "20", "G2"}}}
-	for _, tabs := range [][]table{{over, det}, {det, over}} {
+	g1, g2 := table{name: "sheet 2", rows: det.rows[:2]}, table{name: "sheet 3", rows: [][]string{det.rows[0], det.rows[2]}}
+	for _, tabs := range [][]table{{over, det}, {det, over}, {over, g1, g2}, {g1, g2, over}, {g1, over, g2}} {
 		p, err := parseTables(tabs, "AXP")
 		if err != nil {
 			t.Fatal(err)
@@ -361,6 +362,14 @@ func TestScheduledVestReleasedOnAnotherDay(t *testing.T) {
 	// An older download, from before the release, takes nothing back.
 	if pl := planOf(t, "Vest Date,Quantity,Grant Number,Shares Withheld\n08/17/2026,100,G1,0\n", []Vest{stored}, nil); pl.Same != 1 {
 		t.Fatalf("older file: %+v", pl.Changes[0].Vest)
+	}
+}
+
+func TestLessThanOneShareForTaxes(t *testing.T) {
+	v := Vest{ID: 1, Date: "2026-01-15", Grant: "G", Shares: sh(1), Withheld: sh(1) * 4 / 10, WithheldKnown: true}
+	pl := planOf(t, "Date Acquired,Date Sold,Quantity,Total Proceeds\n01/15/2026,01/16/2026,0.4,120\n", []Vest{v}, nil)
+	if pl.Adds != 0 || !strings.Contains(pl.Changes[0].Reason, "taxes") {
+		t.Fatalf("%+v", pl)
 	}
 }
 
