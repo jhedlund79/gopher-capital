@@ -580,3 +580,22 @@ func TestCalendarIsLoadedFirst(t *testing.T) {
 		t.Fatalf("missed the close: %+v", q)
 	}
 }
+
+func TestDeleteClearsItsError(t *testing.T) {
+	ctx := context.Background()
+	all := map[string][]market.Bar{"SPY": bars("SPY", 80, flat(500)), "AAA": bars("AAA", 80, flat(50))}
+	s, f := setup(t, all)
+	p, err := s.Create(ctx, "Gap", 100_000, []Target{{"AAA", 5000}}, "none", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delete(all, "AAA")
+	f.at("2026-02-02", 18)
+	s.Tick(ctx)
+	if s.View().LastError == "" {
+		t.Fatal("no error to clear")
+	}
+	if err := s.Delete(ctx, p.ID); err != nil || s.View().LastError != "" {
+		t.Fatalf("still shows %q (%v)", s.View().LastError, err)
+	}
+}

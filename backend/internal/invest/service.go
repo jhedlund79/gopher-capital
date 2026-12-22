@@ -280,6 +280,7 @@ func (s *Service) Delete(ctx context.Context, id int64) error {
 		return err
 	}
 	s.all = slices.Delete(slices.Clone(s.all), i, i+1)
+	s.lastErr, s.checked = "", "" // it may have been about this one; the next update tells
 	return nil
 }
 
