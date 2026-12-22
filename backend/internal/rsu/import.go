@@ -537,11 +537,16 @@ func sameLot(a, b Vest) bool { return a.Date == b.Date && a.Shares == b.Shares }
 func sameVest(r parsedRow, x Vest) bool { return sameLot(x, r.vest) && sameName(r, x) }
 
 // moved recognises a scheduled vest that was released a few days earlier or
-// later, such as after a weekend. It has no price yet, the file does.
+// later, such as after a weekend. Only the one of the release has a price.
 func moved(r parsedRow, x Vest) bool {
+	return (x.Price == 0) != (r.vest.Price == 0) && daysApart(r, x)
+}
+
+// daysApart is true for as many shares of the same grant within a few days.
+func daysApart(r parsedRow, x Vest) bool {
 	a, err1 := checkDate(x.Date)
 	b, err2 := checkDate(r.vest.Date)
-	return err1 == nil && err2 == nil && x.Price == 0 && r.vest.Price > 0 && x.Shares == r.vest.Shares &&
+	return err1 == nil && err2 == nil && x.Shares == r.vest.Shares &&
 		b.Sub(a).Abs() <= 5*24*time.Hour && sameName(r, x)
 }
 
@@ -588,6 +593,8 @@ func planVests(rows []parsedRow, vests []Vest, sales []Sale) []Change {
 				c.Reason = "another vest here has the same date and order number with other shares. Check that this one does not replace it"
 			} else if r.order == "" && slices.ContainsFunc(vests, func(x Vest) bool { return x.Date == v.Date && x.Grant == v.Grant }) {
 				c.Reason = "another vest here has the same date and grant with other shares, as after a stock split. Check that this one does not replace it"
+			} else if slices.ContainsFunc(vests, func(x Vest) bool { return daysApart(r, x) }) {
+				c.Reason = "a vest of as many shares a few days earlier or later is already here. Check that it is not the same one"
 			} else {
 				c.Reason = r.note
 			}

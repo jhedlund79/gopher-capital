@@ -451,6 +451,17 @@ func TestSameSaleWithOtherProceeds(t *testing.T) {
 	}
 }
 
+func TestReleaseImportedBeforeThePlan(t *testing.T) {
+	v := *planOf(t, "Vest Date,Order Number,Quantity,Price\n02/03/2026,7,10,300\n", nil, nil).Changes[0].Vest
+	v.ID = 1
+	if pl := planOf(t, "Vest Date,Quantity,Grant Number\n02/01/2026,10,G1\n", []Vest{v}, nil); pl.Adds != 0 || pl.Changes[0].Vest.Date != "2026-02-03" {
+		t.Errorf("without a price: %+v", pl)
+	}
+	if pl := planOf(t, "Vest Date,Quantity,Grant Number,Price\n02/01/2026,10,G1,299\n", []Vest{v}, nil); pl.Adds != 1 || pl.Changes[0].Reason == "" {
+		t.Errorf("with a price: %+v", pl)
+	}
+}
+
 func TestSmallImportTraps(t *testing.T) {
 	if v := planOf(t, "Vest Date,Quantity,Price,Shares Withheld,Net Shares\n01/15/2026,100,300,0,60\n", nil, nil).Changes[0].Vest; v.Withheld != sh(40) || !v.WithheldKnown {
 		t.Errorf("taxes in another column: %+v", v)

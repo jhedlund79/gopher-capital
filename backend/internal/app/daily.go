@@ -22,12 +22,12 @@ func (a *App) buildDaily(ctx context.Context) {
 	o := daily.Options{Base: a.btCtx, Store: a.db.Daily(), MonthlyData: monthly, Logger: a.log.With("component", "daily"),
 		Intraday: func(ctx context.Context) (*daily.Intraday, error) {
 			cfg := a.backtestConfig()
-			limits := cfg.Limits
+			rules := RunRules{Limits: cfg.Limits, Regime: backtest.DescribeRegime(cfg.Regime)}
 			id, hash, err := backtest.Identity(cfg)
 			if err != nil {
 				return nil, err
 			}
-			return LongestIntraday(ctx, a.db.Backtests(), a.settings.Symbols(), id, hash, &limits, money.FromDollars(int64(a.cfg.SimulationStartingCapital)), monthly)
+			return LongestIntraday(ctx, a.db.Backtests(), a.settings.Symbols(), id, hash, &rules, money.FromDollars(int64(a.cfg.SimulationStartingCapital)), monthly)
 		}}
 	if a.cfg.AlpacaConfigured() {
 		o.Data, o.Calendar = a.market, a.market.Calendar
@@ -35,15 +35,21 @@ func (a *App) buildDaily(ctx context.Context) {
 	a.daily = daily.New(ctx, o)
 }
 
+// RunRules are the settings a backtest ran under besides its strategies.
+type RunRules struct {
+	Limits risk.Limits
+	Regime string // the market filter, as in the run's assumptions
+}
+
 // LongestIntraday picks the saved backtest of the current strategies that
 // covers the most trading days (the newest of equals), or nil. Only runs on
 // exactly the configured symbols and with the strategies and parameters named
 // by id and hash count, with the configured capital (the limits are in dollars)
 // and with prices for the whole range, and without the AI review: anything else says nothing about the
-// strategy as it trades. So do runs under other limits, and those from before
-// the cost model of D-065. An empty id or nil limits take those of the newest
+// strategy as it trades. So do runs under other rules, and those from before
+// the cost model of D-065. An empty id or nil rules take those of the newest
 // such run.
-func LongestIntraday(ctx context.Context, st *storage.BacktestStore, symbols []string, id, hash string, limits *risk.Limits, capital, monthly money.Cents) (*daily.Intraday, error) {
+func LongestIntraday(ctx context.Context, st *storage.BacktestStore, symbols []string, id, hash string, rules *RunRules, capital, monthly money.Cents) (*daily.Intraday, error) {
 	list, err := st.List(ctx, 500) // newest first
 	if err != nil {
 		return nil, err
@@ -74,10 +80,11 @@ func LongestIntraday(ctx context.Context, st *storage.BacktestStore, symbols []s
 		if !r.usable() {
 			continue
 		}
-		if limits == nil {
-			limits = &r.Limits
+		regime, _ := r.Assumptions["market_regime"].(string)
+		if rules == nil {
+			rules = &RunRules{Limits: r.Limits, Regime: regime}
 		}
-		if activeLimits(r.Limits) == activeLimits(*limits) && (best == nil || fits[i].Metrics.Sessions > best.Metrics.Sessions) {
+		if activeLimits(r.Limits) == activeLimits(rules.Limits) && regime == rules.Regime && (best == nil || fits[i].Metrics.Sessions > best.Metrics.Sessions) {
 			best = &fits[i]
 		}
 	}

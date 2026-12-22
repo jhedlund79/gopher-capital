@@ -447,12 +447,7 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 	}
 	res.Warnings = append(res.Warnings, regimeWarnings...)
 	res.dataWarnings = slices.Clone(res.Warnings)
-	if cfg.Regime != nil && cfg.Regime.Enabled {
-		res.Assumptions["market_regime"] = fmt.Sprintf("on: %s %d/%d-day EMA, risk-off drawdown %.2f%%, risk-off %s",
-			strings.Join(cfg.Regime.Symbols, "+"), cfg.Regime.FastEMA, cfg.Regime.SlowEMA, cfg.Regime.RiskOffDrawdownPct, cfg.Regime.RiskOffAction)
-	} else {
-		res.Assumptions["market_regime"] = "off"
-	}
+	res.Assumptions["market_regime"] = DescribeRegime(cfg.Regime)
 	res.Assumptions["splits"] = describeSplits(applied)
 	res.Assumptions["news"] = "not replayed: no earnings-day or headline filter in backtests"
 	res.Fingerprint = hex.EncodeToString(h.Sum(nil))[:16]
@@ -625,6 +620,15 @@ func aiAssumption(gated bool) string {
 		return "stored local-AI reviews replayed as a gate (no model is called); signals without a stored review are decided by strategy and risk rules"
 	}
 	return "not replayed: entries decided by strategy and risk rules only"
+}
+
+// DescribeRegime is a run's "market_regime" assumption under c.
+func DescribeRegime(c *regime.Config) string {
+	if c == nil || !c.Enabled {
+		return "off"
+	}
+	return fmt.Sprintf("on: %s %d/%d-day EMA, risk-off drawdown %.2f%%, risk-off %s",
+		strings.Join(c.Symbols, "+"), c.FastEMA, c.SlowEMA, c.RiskOffDrawdownPct, c.RiskOffAction)
 }
 
 // Identity returns the StrategyID and ParamsHash a run with cfg's enabled
