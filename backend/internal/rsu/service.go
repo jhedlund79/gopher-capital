@@ -15,7 +15,7 @@ import (
 
 // Data is the source of closing prices (market.Service).
 type Data interface {
-	AdjustedDaily(ctx context.Context, symbols []string, from, to time.Time) (map[string][]market.Bar, market.Feed, string, error)
+	RawDaily(ctx context.Context, symbols []string, from, to time.Time) (map[string][]market.Bar, market.Feed, string, error)
 }
 
 // Store keeps the tracker. SaveBatch writes everything or nothing.
@@ -298,7 +298,7 @@ func (s *Service) Tick(ctx context.Context) {
 	if !due {
 		return
 	}
-	bars, _, _, err := s.data.AdjustedDaily(ctx, []string{set.Symbol}, now.AddDate(0, 0, -14), now)
+	bars, _, _, err := s.data.RawDaily(ctx, []string{set.Symbol}, now.AddDate(0, 0, -14), now)
 	var splits []market.Split
 	var splitErr error
 	if err == nil && s.Splits != nil {

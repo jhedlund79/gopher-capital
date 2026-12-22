@@ -143,10 +143,11 @@ function SaleDialog({ lot, today, token, onDone, onClose }: { lot: RsuLot; today
 
 const ACTIONS = { add: 'New', update: 'Update', same: 'Already here', skip: 'Skipped' } as const
 
-function ImportCard({ symbol, token, onDone }: { symbol: string; token: string; onDone: () => void }) {
+function ImportCard({ symbol, version, token, onDone }: { symbol: string; version: string; token: string; onDone: () => void }) {
   const input = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<{ name: string; content: string } | null>(null)
   const [plan, setPlan] = useState<RsuPlan | null>(null)
+  const [planned, setPlanned] = useState('') // the version of the entries it was made for
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
   const run = async (fn: () => Promise<void>) => {
@@ -167,6 +168,12 @@ function ImportCard({ symbol, token, onDone }: { symbol: string; token: string; 
       const content = await fileBase64(f)
       setFile({ name: f.name, content })
       setPlan(await importRsu(content, false, token))
+      setPlanned(version)
+    })
+  const again = () =>
+    run(async () => {
+      setPlan(await importRsu(file!.content, false, token))
+      setPlanned(version)
     })
   const apply = () =>
     run(async () => {
@@ -234,7 +241,11 @@ function ImportCard({ symbol, token, onDone }: { symbol: string; token: string; 
               </Table>
             </div>
             <div className="flex gap-2">
+              {planned !== version ? (
+                <Button disabled={busy} onClick={() => void again()}>Your entries changed: check the file again</Button>
+              ) : (
               <Button disabled={busy || changes === 0} onClick={() => void apply()}>{changes === 0 ? 'Nothing new to import' : `Import ${changes} line${changes === 1 ? '' : 's'}`}</Button>
+              )}
               <Button variant="outline" onClick={() => { setPlan(null); setFile(null) }}>Cancel</Button>
             </div>
           </div>
@@ -459,7 +470,7 @@ function Body({ v, error, reload }: { v: RsuView; error: string; reload: () => v
           <AlertDescription>{friendlyError(v.quote_error)}</AlertDescription>
         </Alert>
       )}
-      <ImportCard symbol={v.settings.symbol} token={token} onDone={done} />
+      <ImportCard symbol={v.settings.symbol} version={JSON.stringify([v.settings.symbol, v.lots.map((l) => [l.id, l.date, l.shares, l.withheld, l.withheld_known, l.price, l.grant, l.sales])])} token={token} onDone={done} />
       <LotsCard v={v} locked={!token} open={setOpen} />
       <SavingsCard key={`${v.settings.symbol}-${v.settings.other_savings_cents}`} v={v} token={token} onDone={done} />
       <Alert>

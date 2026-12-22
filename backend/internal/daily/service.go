@@ -208,6 +208,11 @@ func (s *Service) runBacktest(ctx context.Context) (Backtest, error) {
 	if err != nil {
 		return Backtest{}, err
 	}
+	for _, sym := range AllSymbols() {
+		if p.Closes[sym] == nil { // the rules would quietly choose from fewer funds
+			return Backtest{}, fmt.Errorf("no prices for %s; try again later", sym)
+		}
+	}
 	res, err := RunBacktest(p)
 	if err != nil {
 		return Backtest{}, err

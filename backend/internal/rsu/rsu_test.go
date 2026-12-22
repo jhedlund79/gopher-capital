@@ -413,7 +413,7 @@ func (m *memStore) Sales(context.Context) ([]Sale, error) { return nil, nil }
 
 type oneBar struct{}
 
-func (oneBar) AdjustedDaily(_ context.Context, _ []string, _, to time.Time) (map[string][]market.Bar, market.Feed, string, error) {
+func (oneBar) RawDaily(_ context.Context, _ []string, _, to time.Time) (map[string][]market.Bar, market.Feed, string, error) {
 	return map[string][]market.Bar{"AXP": {{Symbol: "AXP", Start: to.AddDate(0, 0, -1), Close: 300}}}, "", "", nil
 }
 

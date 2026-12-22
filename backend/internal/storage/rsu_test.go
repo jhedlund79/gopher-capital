@@ -14,7 +14,7 @@ import (
 
 type closes struct{ price float64 }
 
-func (c closes) AdjustedDaily(_ context.Context, syms []string, _, to time.Time) (map[string][]market.Bar, market.Feed, string, error) {
+func (c closes) RawDaily(_ context.Context, syms []string, _, to time.Time) (map[string][]market.Bar, market.Feed, string, error) {
 	return map[string][]market.Bar{syms[0]: {{Symbol: syms[0], Timeframe: "1Day", Start: to.AddDate(0, 0, -1), Close: c.price}}}, market.FeedSIP, "", nil
 }
 
