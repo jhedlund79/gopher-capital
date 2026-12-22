@@ -488,9 +488,18 @@ func TestThirtyDayRun(t *testing.T) {
 	if err != nil || p.Ends != "2026-03-04" {
 		t.Fatalf("%+v %v", p, err)
 	}
+	f.at("2026-03-03", 18)
+	s.Tick(ctx)
+	if q := s.View().Portfolios[0]; q.Finished {
+		t.Fatalf("a day early: %+v", q)
+	}
+	f.at("2026-03-04", 17) // after the last close, before the update
+	if err := s.Place(ctx, p.ID, Order{Symbol: "ARKK", Side: "sell", All: true}); err == nil {
+		t.Fatal("no close is left for it")
+	}
 	f.at("2026-03-04", 18)
 	s.Tick(ctx)
-	if q := s.View().Portfolios[0]; q.LastDate != "2026-03-04" {
+	if q := s.View().Portfolios[0]; q.LastDate != "2026-03-04" || !q.Finished {
 		t.Fatalf("last day: %+v", q)
 	}
 	f.at("2026-03-10", 18)
@@ -544,5 +553,30 @@ func TestOrderLeftOutOfADownload(t *testing.T) {
 	}
 	if err := s.Cancel(ctx, p.ID, s.View().Portfolios[0].Orders[0].ID); err != nil {
 		t.Fatalf("no price is known: %v", err)
+	}
+}
+
+func TestCalendarIsLoadedFirst(t *testing.T) {
+	ctx := context.Background()
+	s, f := setup(t, map[string][]market.Bar{"SPY": bars("SPY", 80, flat(500)), "AAA": bars("AAA", 80, flat(50))})
+	full, synced := s.o.Calendar, false
+	s.o.Calendar = func(ctx context.Context, from, to time.Time) (*market.Calendar, error) {
+		if synced {
+			return full(ctx, from, to)
+		}
+		return market.NewCalendar(nil, "", ""), nil
+	}
+	s.o.Sync = func(ctx context.Context) (*market.Calendar, error) {
+		synced = true
+		return full(ctx, time.Time{}, time.Time{})
+	}
+	f.at("2026-02-02", 14)
+	if _, err := s.Create(ctx, "Afternoon", 100_000, []Target{{"AAA", 10_000}}, "none", 0); err != nil {
+		t.Fatal(err)
+	}
+	f.at("2026-02-02", 18)
+	s.Tick(ctx)
+	if q := s.View().Portfolios[0]; len(q.Positions) != 1 || q.Positions[0].Since != "2026-02-02" {
+		t.Fatalf("missed the close: %+v", q)
 	}
 }

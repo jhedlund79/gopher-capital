@@ -9,7 +9,8 @@ import (
 
 // buildInvest wires the owner's paper portfolios (D-070). Virtual money with
 // their own ledger: no broker, no orders, nothing shared with the 30-day run.
-func (a *App) buildInvest(ctx context.Context) (err error) {
+// When they cannot be loaded, trading goes on without them.
+func (a *App) buildInvest(ctx context.Context) {
 	o := invest.Options{Store: a.db.Invest(), Logger: a.log.With("component", "portfolios"), Calendar: a.market.StoredCalendar,
 		Picks: func() (out []string) {
 			if r := a.longterm.View().Ranking; r != nil {
@@ -22,8 +23,12 @@ func (a *App) buildInvest(ctx context.Context) (err error) {
 	if a.cfg.AlpacaConfigured() {
 		o.Data, o.Sync = a.market, a.market.Calendar
 	}
-	a.invest, err = invest.New(ctx, o)
-	return err
+	s, err := invest.New(ctx, o)
+	if err != nil {
+		a.log.Error("paper portfolios are off", "err", err)
+		return
+	}
+	a.invest = s
 }
 
 func (a *App) investLoop(ctx context.Context) {

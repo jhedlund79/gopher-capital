@@ -366,8 +366,10 @@ func (s *Service) Place(ctx context.Context, id int64, o Order) error {
 			return err
 		}
 	}
+	now := s.o.Now()
+	cal := s.today(ctx, now)
 	return s.change(ctx, id, func(p *Portfolio) error {
-		if p.Finished {
+		if p.Finished || p.over(cal, now) {
 			return input("this run is over")
 		}
 		if len(p.Orders) >= maxOrders {
@@ -397,7 +399,7 @@ func (s *Service) Place(ctx context.Context, id int64, o Order) error {
 // Cancel removes a waiting order, until the close that carries it out.
 func (s *Service) Cancel(ctx context.Context, id, order int64) error {
 	now := s.o.Now()
-	cal := s.calendar(ctx, now.AddDate(0, 0, -30), now)
+	cal := s.today(ctx, now)
 	return s.change(ctx, id, func(p *Portfolio) error {
 		i := slices.IndexFunc(p.Orders, func(o Order) bool { return o.ID == order })
 		if i < 0 {
@@ -419,6 +421,19 @@ func (s *Service) Cancel(ctx context.Context, id, order int64) error {
 		}
 		return nil
 	})
+}
+
+// over tells whether a run with a fixed length has no close left after t.
+func (p *Portfolio) over(cal *market.Calendar, t time.Time) bool {
+	if p.Ends == "" {
+		return false
+	}
+	for d := t.In(market.Exchange); market.ExchangeDate(d) <= p.Ends; d = d.AddDate(0, 0, 1) {
+		if end, ok := sessionClose(cal, market.ExchangeDate(d)); ok && end.After(t) {
+			return false
+		}
+	}
+	return true
 }
 
 // closedSince tells whether trading ended between placed and now on a day
@@ -493,6 +508,13 @@ func (s *Service) update(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// First, so orders are held to the real closing times.
+	var synced *market.Calendar
+	if s.o.Sync != nil {
+		if synced, err = s.o.Sync(ctx); err != nil {
+			return fmt.Errorf("trading calendar: %w", err)
+		}
+	}
 	cal := s.calendar(ctx, from, now)
 	closing := func(date string) time.Time {
 		end, _ := sessionClose(cal, date)
@@ -522,6 +544,9 @@ func (s *Service) update(ctx context.Context) error {
 			if err := p.advance(view, closing); err != nil {
 				return fmt.Errorf("%s: %w", p.Name, err)
 			}
+			if p.LastDate != "" && p.over(cal, closing(p.LastDate)) {
+				p.finish()
+			}
 			if late != "" {
 				errs = append(errs, fmt.Errorf("the newest closing price of %s is not in yet; trying again later", late))
 			}
@@ -531,15 +556,26 @@ func (s *Service) update(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 	}
-	if s.o.Sync != nil {
-		cal, err := s.o.Sync(ctx)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("trading calendar: %w", err))
-		} else if d := longterm.LastSessionBefore(cal, closingDay(now)); d > px.dates[len(px.dates)-1] {
+	if synced != nil {
+		if d := longterm.LastSessionBefore(synced, closingDay(now)); d > px.dates[len(px.dates)-1] {
 			errs = append(errs, fmt.Errorf("the %s closing prices are not in yet; trying again later", d))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// today returns the recent trading days, downloaded when today is not stored.
+func (s *Service) today(ctx context.Context, now time.Time) *market.Calendar {
+	from := now.AddDate(0, 0, -30)
+	cal := s.calendar(ctx, from, now)
+	if s.o.Sync == nil || cal != nil && cal.Covers(market.ExchangeDate(now)) {
+		return cal
+	}
+	if _, err := s.o.Sync(ctx); err != nil {
+		s.o.Logger.Warn("paper portfolios: trading calendar", "err", err)
+		return cal
+	}
+	return s.calendar(ctx, from, now)
 }
 
 // calendar returns the stored trading days, or nil.

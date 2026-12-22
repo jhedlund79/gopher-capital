@@ -149,10 +149,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.buildLongterm(ctx)
 	a.buildDaily(ctx)
 	a.buildRSU()
-	if err := a.buildInvest(ctx); err != nil {
-		db.Close()
-		return nil, err
-	}
+	a.buildInvest(ctx)
 	if err := a.buildLab(ctx); err != nil {
 		db.Close()
 		return nil, err
@@ -467,7 +464,9 @@ func (a *App) Run(ctx context.Context) error {
 	go a.liveLoop(ctx)
 	go a.longtermLoop(ctx)
 	go a.dailyLoop(ctx)
-	go a.investLoop(ctx)
+	if a.invest != nil {
+		go a.investLoop(ctx)
+	}
 	go a.rsuLoop(ctx)
 	go a.monthlyLoop(ctx)
 	go a.autopilot.Loop(ctx)
