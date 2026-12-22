@@ -30,7 +30,7 @@ With the default limits it holds at most two stocks, puts no more than $500 to w
 ## New in December 2026
 
 - You can build paper portfolios from your own picks or a ready-made mix and run up to 20 side by side. Each one is compared with putting the same money in SPY, an S&P 500 fund. A portfolio can also run for a fixed time, such as 30 days.
-- Buy now buys for a paper portfolio at the current price while the market is open, so you don't have to wait for the close. Once you trade real money, you can also buy and sell stocks yourself from the Trading page.
+- Buy now buys for a paper portfolio at the current price while the market is open, so you don't have to wait for the close. Once you trade real money, you can also buy and sell stocks yourself under Positions & orders.
 - The daily strategy page has four simple rules that decide once a day, after the close, so Alpaca's free data is enough. One of them just buys the S&P 500 and holds it.
 - Long-term picks ranks about 110 large US stocks each month on price history and recent news, and lists the top 10. You can follow the list with virtual money. It's research, not financial advice.
 - Each stock on that list is now marked Buy or Watch, with the reasons. A Buy needs a ranking that has beaten SPY and the average stock on the list in tests on past prices, plus recent news that the local AI rates as good or neutral. If the test or the news check is missing, the stock stays on Watch. The app follows every Buy for six months to see how it did against SPY.
@@ -38,6 +38,7 @@ With the default limits it holds at most two stocks, puts no more than $500 to w
 - A monthly report compares your results with the S&P 500 and can be sent to your phone.
 - The real-money checklist has a new profit check. It needs a finished run of at least 30 days that beat SPY and made money after costs, including market data.
 - Two optional protections are under Risk & controls → Limits, both off by default: a stop that rises with the price, and a limit on holding stocks that move together.
+- The dashboard has been reorganized so each section is on one page. Long pages are split into tabs, and real-money trading has its own page.
 - The app is now called Gopher Capital and has a gopher icon.
 
 ## Results so far
@@ -46,7 +47,7 @@ The results don't justify using real money yet. In a backtest of 2026 the intrad
 
 ## Safety
 
-To trade real money you need two settings in `.env`, live keys in the macOS Keychain and every item on a readiness checklist met. You then have to switch off a dry-run setting that blocks all orders, and type a phrase to arm it. The money at risk is capped at $1,000 for the strategy and another $1,000 for stocks you buy yourself. You can change both limits in Settings, and raising either one means arming again.
+To trade real money you need two settings in `.env`, live keys in the macOS Keychain and every item on a readiness checklist met. You then have to switch off a dry-run setting that blocks all orders, and type a phrase to arm it. The money at risk is capped at $1,000 for the strategy and another $1,000 for stocks you buy yourself. You can change both limits on the Real money page, and raising either one means arming again.
 
 A kill switch blocks new trades from the dashboard, the terminal or, once you set it up, your phone. Trading also stops at a daily or weekly loss limit, or when the account falls too far from its peak. On an Alpaca account, each position the strategy opens has a stop order waiting at Alpaca, so it stays protected if the Mac goes offline.
 
@@ -188,7 +189,7 @@ make uninstall-agents # stops and removes the agents (logs are kept)
 See [docs/runbook.md](docs/runbook.md) for the full operator guide. In short: `make mac-setup APPLY=1` (no sleep, restart after
 power loss), set `HEARTBEAT_URL` (outside dead-man check) and `REMOTE_KILL_TOPIC`/`REMOTE_KILL_SECRET` (kill switch from your phone),
 upgrade with `make upgrade` (backup, tests, restart, health wait) and undo with `make rollback`. Settings → System → Unattended operation shows
-the heartbeat, phone kill switch, self-checks and paper-vs-sim fill calibration; Risk & controls → Safeguards shows the account loss limits,
+the heartbeat, phone kill switch and self-checks; Risk & controls → Costs & fills shows how paper fills compare with the simulator, and → Safeguards shows the account loss limits,
 order-rate breaker and broker-held stops. `CONTINUOUS=1 make sim-start` (or the dashboard switch) starts a session with no planned end.
 
 ### First-run setup
