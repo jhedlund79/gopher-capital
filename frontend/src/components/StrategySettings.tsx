@@ -109,7 +109,7 @@ function StrategyCard({ st, token, canDisable, onChanged }: { st: StrategyInfo; 
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2">
           {st.name}
-          <Badge variant={on ? 'default' : 'outline'}>{on ? 'Enabled' : 'Off'}</Badge>
+          <Badge variant={on ? 'success' : 'outline'}>{on ? 'Enabled' : 'Off'}</Badge>
           <Badge variant="outline" className="text-muted-foreground font-mono font-normal">v{st.version} · {st.params_hash?.slice(0, 8)}</Badge>
         </CardTitle>
         <CardDescription className="max-w-3xl">{st.description}</CardDescription>

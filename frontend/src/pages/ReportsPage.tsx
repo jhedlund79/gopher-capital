@@ -1,12 +1,13 @@
-import { Download, FileText, Loader2, Printer, RefreshCw } from 'lucide-react'
+import { ChevronsDownUp, ChevronsUpDown, Download, FileText, Loader2, Printer, RefreshCw } from 'lucide-react'
 import { friendlyError } from '@/components/LoadState'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { flushSync } from 'react-dom'
 
 import { DailyPnlChart } from '@/components/charts'
 import { EquityCurve } from '@/components/EquityCurve'
 import { MonthlyReports } from '@/components/MonthlyReports'
 import { SessionPicker } from '@/components/SessionPicker'
-import { Empty, Kpi, Pnl } from '@/components/sim'
+import { Empty, Kpi, KpiGroup, Pnl } from '@/components/sim'
 import { StrategyResultsTable } from '@/components/StrategyResults'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -15,9 +16,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { navigate } from '@/hooks/useHashRoute'
+import { navigate, useHashParams } from '@/hooks/useHashRoute'
 import { usePolling } from '@/hooks/usePolling'
-import { etShort, exchangeTime, human, usd } from '@/lib/format'
+import { etShort, exchangeTime, human, sessionDay, usd } from '@/lib/format'
 import { strategyLabel } from '@/lib/strategies'
 import { tokenOf, useApiToken } from '@/lib/token'
 import { exportUrl, generateFinalReport, getDailyReports, getFinalReport } from '@/services/api'
@@ -30,19 +31,20 @@ function DayCard({ d }: { d: DailySummary }) {
     <Card className="gap-3 py-4">
       <CardHeader className="px-4">
         <div className="flex items-baseline justify-between gap-3">
-          <CardTitle className="font-mono text-sm">{d.date}</CardTitle>
+          <CardTitle className="text-sm" title={d.date}>{sessionDay(d.date)}</CardTitle>
           <Pnl cents={d.day.pnl_cents} className="text-lg font-semibold" />
         </div>
         <CardDescription>{d.headline}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3 px-4">
         <div className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
-          <span>Equity {usd(d.day.end_equity_cents)}</span>
+          <span>Equity {usd(d.day.start_equity_cents)} → {usd(d.day.end_equity_cents)}</span>
+          <span>Fees {usd(d.day.fees_cents)}</span>
           <span>Cumulative {usd(d.cumulative_pnl_cents, true)}</span>
           <span>{d.signals} entry signals</span>
           <span>{d.ai_vetoes} AI vetoes</span>
           <span>{d.risk_rejections} risk rejections</span>
-          {d.halted && <Badge variant="destructive" className="text-[10px]">Halted</Badge>}
+          {d.halted && <Badge variant="danger" className="text-[10px]">Halted</Badge>}
         </div>
         {d.trades.length > 0 && (
           <ul className="divide-y rounded-md border">
@@ -88,14 +90,17 @@ function Rows({ rows }: { rows: [string, React.ReactNode][] }) {
   )
 }
 
-function Final({ r, stored, storedAt }: { r: FinalReport; stored: boolean; storedAt?: string }) {
+/** The 30-day report. On screen it shows what no other page has (the AI against
+ * the strategy alone, signals, rejections, data quality); full adds the
+ * headline numbers and charts from Performance, for a report that stands alone. */
+function Final({ r, stored, storedAt, full }: { r: FinalReport; stored: boolean; storedAt?: string; full: boolean }) {
   const st = r.stats
   const sess = r.session
   return (
     <div className="space-y-6" id="final-report">
       <div className="space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-xl font-semibold tracking-tight">{sess.name || 'Simulation'}: {r.complete ? 'final report' : 'interim report'}</h2>
+          <h2 className="text-lg font-semibold tracking-tight">{sess.name || 'Simulation'}: {r.complete ? 'final report' : 'interim report'}</h2>
           <Badge variant="outline">SIMULATION</Badge>
           {!r.complete && <Badge variant="secondary">Session still {sess.status}</Badge>}
         </div>
@@ -104,84 +109,88 @@ function Final({ r, stored, storedAt }: { r: FinalReport; stored: boolean; store
           {stored ? `stored ${etShort(storedAt ?? r.generated_at)}` : `computed ${etShort(r.generated_at)}`}
         </p>
       </div>
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+      {(full || !r.baseline) && <KpiGroup className="md:grid-cols-4">
         <Kpi label="Ending value" value={usd(st.current_equity_cents)} sub={`Started ${usd(st.starting_capital_cents)}`} />
         <Kpi label="Net return" value={<Pnl cents={st.net_pnl_cents} />} sub={pct(st.return_pct)} />
         <Kpi label="Trades" value={st.trades} sub={`${st.wins} won · ${st.losses} lost · ${Math.round(st.win_rate * 100)}%`} />
         <Kpi label="Max drawdown" value={usd(-st.max_drawdown_cents)} sub={`${st.max_drawdown_pct.toFixed(2)}%`} />
-      </div>
-      {st.equity.length > 1 && (
+      </KpiGroup>}
+      {full && st.equity.length > 1 && (
         <Section title="Equity curve">
           <EquityCurve points={st.equity.map((p) => ({ time: p.time, cents: p.equity_cents }))} baselineCents={st.starting_capital_cents} />
         </Section>
       )}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Section title="Results">
-          <Rows rows={[
-            ['Realized P&L', <Pnl key="r" cents={st.realized_pnl_cents} />],
-            ['Unrealized P&L', <Pnl key="u" cents={st.unrealized_pnl_cents} />],
-            ['Average winning trade', usd(st.avg_win_cents)],
-            ['Average losing trade', usd(st.avg_loss_cents)],
-            ['Profit factor', st.profit_factor ? st.profit_factor.toFixed(2) : '—'],
-            ['Trading costs (fees)', usd(st.fees_cents)],
-            ['Estimated slippage', usd(st.slippage_cents)],
-            ['Best trade', st.best_trade ? `${st.best_trade.symbol} ${usd(st.best_trade.net_pnl_cents, true)}` : '—'],
-            ['Worst trade', st.worst_trade ? `${st.worst_trade.symbol} ${usd(st.worst_trade.net_pnl_cents, true)}` : '—'],
-          ]} />
-        </Section>
-        <Section title="AI-assisted vs strategy only" desc="Same strategy, limits and costs replayed over the same dates with no AI review.">
-          {r.baseline ? (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead />
-                  <TableHead className="text-right">With AI (actual)</TableHead>
-                  <TableHead className="text-right">Strategy only</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                <TableRow><TableCell>Net P&amp;L</TableCell><TableCell className="text-right"><Pnl cents={st.net_pnl_cents} /></TableCell><TableCell className="text-right"><Pnl cents={r.baseline.net_pnl_cents} /></TableCell></TableRow>
-                <TableRow><TableCell>Return</TableCell><TableCell className="text-right tabular-nums">{pct(st.return_pct)}</TableCell><TableCell className="text-right tabular-nums">{pct(r.baseline.return_pct)}</TableCell></TableRow>
-                <TableRow><TableCell>Trades</TableCell><TableCell className="text-right tabular-nums">{st.trades}</TableCell><TableCell className="text-right tabular-nums">{r.baseline.trades}</TableCell></TableRow>
-                <TableRow><TableCell>Win rate</TableCell><TableCell className="text-right tabular-nums">{Math.round(st.win_rate * 100)}%</TableCell><TableCell className="text-right tabular-nums">{Math.round(r.baseline.win_rate * 100)}%</TableCell></TableRow>
-                <TableRow><TableCell>Max drawdown</TableCell><TableCell className="text-right tabular-nums">{usd(-st.max_drawdown_cents)}</TableCell><TableCell className="text-right tabular-nums">{usd(-r.baseline.max_drawdown_cents)}</TableCell></TableRow>
-              </TableBody>
-            </Table>
-          ) : (
-            <p className="text-muted-foreground text-sm">
-              {r.baseline_error ? `Comparison unavailable: ${r.baseline_error}` : 'Generate the report to run the strategy-only comparison (it replays stored bars and takes a minute).'}
-            </p>
-          )}
-          <div className="mt-4" />
-          <Rows rows={[
-            ['AI analyses (invalid)', `${r.ai.analyses} (${r.ai.invalid})`],
-            ['Entries vetoed by AI', String(r.ai.vetoes)],
-            ['Trades the AI approved', `${r.ai.approved_trades} · ${r.ai.approved_trades_wins} won · ${usd(r.ai.approved_trades_pnl_cents, true)}`],
-            ...(r.ai.models ?? []).map((m): [string, string] => [m.model, `${Math.round(m.valid_rate * 100)}% valid · ${Math.round(m.avg_latency_ms)} ms · ${m.buys} BUY`]),
-          ]} />
-        </Section>
-        <Section title="Strategy">
-          <Rows rows={[
-            ['Configurations used', (r.strategy.strategies ?? []).join(', ') || '—'],
-            ['Entry / exit signals', `${r.strategy.entry_signals} / ${r.strategy.exit_signals}`],
-            ...Object.entries(r.strategy.signal_outcomes).map(([k, v]): [string, string] => [`Signals ${human(k).toLowerCase()}`, String(v)]),
-          ]} />
-        </Section>
-        <Section title="Risk">
-          <Rows rows={[
-            ['Rejected entries', String(r.risk.rejections)],
-            ...Object.entries(r.risk.rejections_by_rule).map(([k, v]): [string, string] => [`· ${human(k)}`, String(v)]),
-            ['Days halted by the loss limit', String(r.risk.halted_days)],
-            ['Shutdown events', String(r.risk.halts.length)],
-          ]} />
-        </Section>
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <div className="space-y-6">
+          {full && <Section title="Results">
+            <Rows rows={[
+              ['Realized P&L', <Pnl key="r" cents={st.realized_pnl_cents} />],
+              ['Unrealized P&L', <Pnl key="u" cents={st.unrealized_pnl_cents} />],
+              ['Average winning trade', usd(st.avg_win_cents)],
+              ['Average losing trade', usd(st.avg_loss_cents)],
+              ['Profit factor', st.profit_factor ? st.profit_factor.toFixed(2) : '—'],
+              ['Trading costs (fees)', usd(st.fees_cents)],
+              ['Estimated slippage', usd(st.slippage_cents)],
+              ['Best trade', st.best_trade ? `${st.best_trade.symbol} ${usd(st.best_trade.net_pnl_cents, true)}` : '—'],
+              ['Worst trade', st.worst_trade ? `${st.worst_trade.symbol} ${usd(st.worst_trade.net_pnl_cents, true)}` : '—'],
+            ]} />
+          </Section>}
+          <Section title="AI-assisted vs strategy only" desc="Same strategy, limits and costs replayed over the same dates with no AI review.">
+            {r.baseline ? (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead />
+                    <TableHead className="text-right">With AI (actual)</TableHead>
+                    <TableHead className="text-right">Strategy only</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  <TableRow><TableCell>Net P&amp;L</TableCell><TableCell className="text-right"><Pnl cents={st.net_pnl_cents} /></TableCell><TableCell className="text-right"><Pnl cents={r.baseline.net_pnl_cents} /></TableCell></TableRow>
+                  <TableRow><TableCell>Return</TableCell><TableCell className="text-right tabular-nums">{pct(st.return_pct)}</TableCell><TableCell className="text-right tabular-nums">{pct(r.baseline.return_pct)}</TableCell></TableRow>
+                  <TableRow><TableCell>Trades</TableCell><TableCell className="text-right tabular-nums">{st.trades}</TableCell><TableCell className="text-right tabular-nums">{r.baseline.trades}</TableCell></TableRow>
+                  <TableRow><TableCell>Win rate</TableCell><TableCell className="text-right tabular-nums">{Math.round(st.win_rate * 100)}%</TableCell><TableCell className="text-right tabular-nums">{Math.round(r.baseline.win_rate * 100)}%</TableCell></TableRow>
+                  <TableRow><TableCell>Max drawdown</TableCell><TableCell className="text-right tabular-nums">{usd(-st.max_drawdown_cents)}</TableCell><TableCell className="text-right tabular-nums">{usd(-r.baseline.max_drawdown_cents)}</TableCell></TableRow>
+                </TableBody>
+              </Table>
+            ) : (
+              <p className="text-muted-foreground text-sm">
+                {r.baseline_error ? `Comparison unavailable: ${r.baseline_error}` : 'Generate the report to run the strategy-only comparison (it replays stored bars and takes a minute).'}
+              </p>
+            )}
+            <div className="mt-4" />
+            <Rows rows={[
+              ['AI analyses (invalid)', `${r.ai.analyses} (${r.ai.invalid})`],
+              ['Entries vetoed by AI', String(r.ai.vetoes)],
+              ['Trades the AI approved', `${r.ai.approved_trades} · ${r.ai.approved_trades_wins} won · ${usd(r.ai.approved_trades_pnl_cents, true)}`],
+              ...(r.ai.models ?? []).map((m): [string, string] => [m.model, `${Math.round(m.valid_rate * 100)}% valid · ${Math.round(m.avg_latency_ms)} ms · ${m.buys} BUY`]),
+            ]} />
+          </Section>
+        </div>
+        <div className="space-y-6">
+          <Section title="Signals">
+            <Rows rows={[
+              ['Configurations used', (r.strategy.strategies ?? []).join(', ') || '—'],
+              ['Entry / exit signals', `${r.strategy.entry_signals} / ${r.strategy.exit_signals}`],
+              ...Object.entries(r.strategy.signal_outcomes).map(([k, v]): [string, string] => [`· ${human(k)}`, String(v)]),
+            ]} />
+          </Section>
+          <Section title="Risk">
+            <Rows rows={[
+              ['Rejected entries', String(r.risk.rejections)],
+              ...Object.entries(r.risk.rejections_by_rule).map(([k, v]): [string, string] => [`· ${human(k)}`, String(v)]),
+              ['Days halted by the loss limit', String(r.risk.halted_days)],
+              ['Shutdown events', String(r.risk.halts.length)],
+            ]} />
+          </Section>
+        </div>
       </div>
-      {r.strategy.by_strategy && r.strategy.by_strategy.length > 0 && (
+      {full && r.strategy.by_strategy && r.strategy.by_strategy.length > 0 && (
         <Section title="Results by strategy" desc="Signals and closed trades per strategy. All entries went through the same risk engine and, when enabled, the same AI review.">
           <StrategyResultsTable rows={r.strategy.by_strategy} signals />
         </Section>
       )}
-      {st.days.length > 0 && (
+      {full && st.days.length > 0 && (
         <Section title="Daily performance">
           <DailyPnlChart days={st.days} height={180} />
         </Section>
@@ -206,7 +215,9 @@ function Final({ r, stored, storedAt }: { r: FinalReport; stored: boolean; store
 
 export function ReportsPage() {
   const [session, setSession] = useState('')
-  const [tab, setTab] = useState('final')
+  const wanted = useHashParams().get('tab') ?? ''
+  const tab = ['final', 'daily', 'monthly'].includes(wanted) ? wanted : 'final'
+  const [full, setFull] = useState(false)
   const loadDaily = useMemo(() => (s: AbortSignal) => getDailyReports(session, s), [session])
   const loadFinal = useMemo(() => (s: AbortSignal) => getFinalReport(session, s), [session])
   const daily = usePolling(loadDaily, 60_000)
@@ -215,6 +226,18 @@ export function ReportsPage() {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const sessId = final.kind === 'ready' ? final.data.report.session.id : ''
+
+  // Printed pages stand alone, so they always carry the full report.
+  useEffect(() => {
+    const before = () => flushSync(() => setFull(true))
+    window.addEventListener('beforeprint', before)
+    return () => window.removeEventListener('beforeprint', before)
+  }, [])
+  const print = () => {
+    flushSync(() => setFull(true))
+    // Two frames let the charts draw before the dialog freezes the page.
+    requestAnimationFrame(() => requestAnimationFrame(() => window.print()))
+  }
 
   const generate = async () => {
     setBusy(true)
@@ -238,7 +261,7 @@ export function ReportsPage() {
     )
 
   return (
-    <Tabs value={tab} onValueChange={setTab} className="gap-4">
+    <Tabs value={tab} onValueChange={(v) => navigate(`/reports?tab=${v}`)} className="gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <TabsList>
           <TabsTrigger value="final">30-day report</TabsTrigger>
@@ -249,15 +272,18 @@ export function ReportsPage() {
           {tab !== 'monthly' && <SessionPicker value={session} onChange={setSession} />}
           {tab === 'final' && (
             <>
+              <Button variant="ghost" size="sm" aria-pressed={full} onClick={() => setFull(!full)}>
+                {full ? <ChevronsDownUp /> : <ChevronsUpDown />} {full ? 'Short report' : 'Full report'}
+              </Button>
               <Button variant="outline" size="sm" onClick={generate} disabled={busy || !tokenOf(tokenState) || !sessId}>
                 {busy ? <Loader2 className="animate-spin" /> : <RefreshCw />} Generate with comparison
               </Button>
-              <Button variant="outline" size="sm" onClick={() => window.print()}>
+              <Button variant="outline" size="sm" onClick={print}>
                 <Printer /> Print / PDF
               </Button>
             </>
           )}
-          {tab !== 'monthly' && (
+          {tab === 'daily' && (
             <Button variant="outline" size="sm" asChild>
               <a href={exportUrl('daily.csv', session || sessId)}><Download /> Daily CSV</a>
             </Button>
@@ -268,7 +294,7 @@ export function ReportsPage() {
       <TabsContent value="final">
         {final.kind === 'loading' && <Skeleton className="h-96" />}
         {final.kind === 'error' && <p className="text-muted-foreground text-sm">{friendlyError(final.message)}</p>}
-        {final.kind === 'ready' && <Final r={final.data.report} stored={final.data.stored} storedAt={final.data.stored_at} />}
+        {final.kind === 'ready' && <Final r={final.data.report} stored={final.data.stored} storedAt={final.data.stored_at} full={full} />}
       </TabsContent>
       <TabsContent value="daily" className="space-y-4">
         {daily.kind === 'loading' && <Skeleton className="h-64" />}

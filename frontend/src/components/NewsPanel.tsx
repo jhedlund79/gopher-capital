@@ -21,7 +21,7 @@ export function NewsFlagBadges({ flags, className }: { flags?: NewsFlags; classN
   const why = flags.reasons.join('\n')
   return (
     <span className={cn('inline-flex flex-wrap items-center gap-1 font-sans', className)} title={`${why}\n${HEURISTIC_NOTE}`}>
-      {flags.earnings_today && <Badge><CalendarClock /> Earnings today</Badge>}
+      {flags.earnings_today && <Badge variant="warning"><CalendarClock /> Earnings today</Badge>}
       {flags.earnings_soon && <Badge variant="outline"><CalendarClock /> Earnings soon</Badge>}
       {flags.major_news && <Badge variant="secondary"><Newspaper /> Major news</Badge>}
     </span>
@@ -122,7 +122,7 @@ export function NewsPanel({ initial }: { initial?: string }) {
         <CardTitle>News and earnings</CardTitle>
         <CardDescription>
           {!config.enabled
-            ? 'News filter is off in Settings.'
+            ? 'News filter is off in Risk & controls.'
             : `Alpaca headlines from the last ${config.lookback_hours} h, refreshed every ${config.refresh_minutes} min. ${config.skip_earnings_day ? 'New entries skip earnings days.' : 'Earnings days are flagged only.'} ${HEURISTIC_NOTE}`}
         </CardDescription>
         <CardAction className="flex items-center gap-2">

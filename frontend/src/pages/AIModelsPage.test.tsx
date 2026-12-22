@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { AIModelsPage } from '@/pages/AIModelsPage'
+import { ModelLeaderboard } from '@/pages/AIModelsPage'
 import { leaderboardFixture } from '@/test/leaderboard'
 
 let fetchMock: ReturnType<typeof vi.fn>
@@ -16,9 +16,9 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-const page = () => render(<TooltipProvider><AIModelsPage /></TooltipProvider>)
+const page = () => render(<TooltipProvider><ModelLeaderboard /></TooltipProvider>)
 
-describe('AIModelsPage', () => {
+describe('ModelLeaderboard', () => {
   it('ranks models and shows the strategy baseline', async () => {
     page()
     await screen.findByText('Leaderboard')

@@ -1,5 +1,9 @@
 # NEXT_SESSION
 
+**Dashboard redesign (branch `claude/project-thread-1nk27q`, 2026-12-22, D-074):** done and tested. Tribunal is done and its findings are fixed on PR 18. Next: wait for Jason's yes to merge, then `make upgrade`. Before adding a section, find its one home in D-074.
+
+**Documentation update (2026-12-22):** the level-1 Mermaid architecture diagram is in `README.md`; review its rendering and tribunal feedback on the open PR before merging.
+
 **Newest work (branch `claude/project-thread-rutggb`, 2026-12-22, D-071):** buy recommendations on `#/longterm` (`internal/longterm/recommend.go`, migration 000027). The ranking passed its test on real prices (numbers in D-071); the news part has not run with Ollama yet. After the install: press Refresh ranking (outside trading hours, it uses the local AI), check that the first card says whether the ranking passed its test and that Buy and Watch look sensible. If a later test fails, everything is Watch: that is the intended answer, do not loosen the rules. Migration 000027 has not been tried on a copy of the real database.
 **Known test problem (also on main):** `TestAutopilotAPIEndToEnd` has a data race and times out under `go test -race`; it passes without `-race`.
 
@@ -32,14 +36,14 @@
 **Feeds (D-031, done):** backtests/history use ALPACA_HISTORY_FEED=sip (ends 16 min before now; IEX fallback with a note if refused). Live feed is ALPACA_DATA_FEED (iex|sip, restart to apply). Jason should run `make env-sync` then `make market-check` to confirm SIP history works on his keys.
 **Backtesting (done):** dashboard #/backtest or `make backtest FROM= TO= SYMBOLS= FETCH=1`. Results in table backtest_runs. AI not replayed (D-027). A 20-session, 2-symbol run takes ~4.5 s here (scanner re-evaluates history every bar; optimise if long runs feel slow).
 **Waiting on Jason:** `make mac-setup APPLY=1` (sudo: restart after power failure, Power Nap off), turning off automatic macOS updates, and optional HEARTBEAT_URL / ALERTS_NTFY_TOPIC / REMOTE_KILL_* in `.env`.
-**Standing goals:** monochrome shadcn/ui UI (D-019). Real money exists only behind the D-057 lock; Jason alone switches it on and arms it.
+**Standing goals:** shadcn/ui on a neutral base with subtle colour (D-074). Real money exists only behind the D-057 lock; Jason alone switches it on and arms it.
 **Watch out for:**
 - Cards placed in half-width grid columns (Risk & controls) must use container queries (`@container`, `@2xl:`), not viewport breakpoints like `md:`; the risk tolerance card overlapped text before (fixed 2026-12-21).
 - UI must look professional (Jason). Check visuals with `SCREENS=/tmp/s pnpm e2e e2e/screens.spec.ts` and read the PNGs before pushing UI work.
 - Alpaca bars default to feed=sip; we always send an explicit feed (live: ALPACA_DATA_FEED, history: ALPACA_HISTORY_FEED). IEX gaps are warnings.
 - sqlc: `make sqlc` (~/go/bin/sqlc v1.31.1). Use `CAST(sqlc.arg(x) AS TEXT)` to avoid interface{} params. Generated code is committed.
 - Locally Go is 1.24: run with `GOTOOLCHAIN=go1.27.5`.
-- shadcn: `cd frontend && pnpm dlx shadcn@latest add <component>`; keep colours grayscale (destructive uses `text-destructive-foreground`).
+- shadcn: `cd frontend && pnpm dlx shadcn@latest add <component>`; use the colour tokens as D-074 says (destructive uses `text-destructive-foreground`).
 - AI gate fails safe: no/invalid AI output blocks entries, never exits.
 - Run the server from the repo root (`make run-backend`). Docker uses the `gopher-capital-data` volume.
 

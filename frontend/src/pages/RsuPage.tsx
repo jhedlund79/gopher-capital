@@ -4,7 +4,7 @@ import { Fragment, useCallback, useRef, useState, type FormEvent } from 'react'
 import { ApiTokenField } from '@/components/ApiTokenField'
 import { Field, FormDialog } from '@/components/FormDialog'
 import { friendlyError } from '@/components/LoadState'
-import { Empty, Kpi, Pnl } from '@/components/sim'
+import { Empty, Kpi, KpiGroup, Pnl } from '@/components/sim'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -225,7 +225,7 @@ function SavingsCard({ v, token, onDone }: { v: RsuView; token: string; onDone: 
               <span className="text-muted-foreground text-sm">{usd(v.totals.value_cents)} of {usd(v.totals.value_cents + (saved ?? 0))}</span>
             </div>
             <div className="bg-muted h-2.5 overflow-hidden rounded-sm" role="img" aria-label={`${pct(share)} of savings`}>
-              <div className="bg-foreground h-full" style={{ width: pct(share) }} />
+              <div className="bg-info h-full" style={{ width: pct(share) }} />
             </div>
             <p className="text-sm">
               If {v.settings.symbol} fell 30%, your savings would fall {pct(share * 0.3)}, or {usd(Math.round(v.totals.value_cents * 0.3))}.
@@ -370,13 +370,13 @@ function Body({ v, error, reload }: { v: RsuView; error: string; reload: () => v
   const priced = v.quote.date !== ''
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <KpiGroup className="lg:grid-cols-4">
         <Kpi label={`${v.settings.symbol} held`} value={priced ? usd(t.value_cents) : `${shares(t.held)} sh`}
           sub={priced ? `${shares(t.held)} shares at ${priceFmt.format(v.quote.price)}, ${longDay(v.quote.date)} close` : 'Latest price not in yet'} />
         <Kpi label="Gain since vest" value={priced ? <Pnl cents={gain} /> : '—'} sub={t.missing_price ? `${t.missing_price} vest${t.missing_price === 1 ? '' : 's'} without a price left out` : `Cost basis ${usd(t.basis_cents)}`} />
         <Kpi label="Long-term shares" value={shares(t.long_term_held)} sub={`${shares(t.short_term_held)} still short-term`} />
         <Kpi label="Next vest" value={t.next_vest ? longDay(t.next_vest) : '—'} sub={t.upcoming_shares ? `${shares(t.upcoming_shares)} shares still to vest` : 'None entered'} />
-      </div>
+      </KpiGroup>
       {error && (
         <Alert>
           <CircleAlert />
@@ -458,7 +458,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
     <form className="space-y-3" onSubmit={(e) => void submit(e)}>
       <ApiTokenField state={state} onChange={setToken} />
       <Button type="submit" variant="outline" disabled={!state.token}>Sign in</Button>
-      {msg && <p className="text-destructive text-sm" role="alert">{msg}</p>}
+      {msg && <p className="text-negative text-sm" role="alert">{msg}</p>}
     </form>
   )
 }

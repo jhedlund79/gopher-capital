@@ -93,7 +93,7 @@ describe('AutopilotPage', () => {
     const card = await screen.findByTestId('autopilot-proposal')
     expect(card).toHaveTextContent('Proposed change #9')
     expect(screen.getByTestId('overfit-guards')).toHaveTextContent('12 / 40')
-    expect(screen.getByTestId('overfit-guards')).toHaveTextContent('Required')
+    expect(screen.getByText('Winners wait for you (72 h)')).toBeInTheDocument()
     fireEvent.click(within(card).getByRole('button', { name: /Approve and apply/ }))
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/autopilot/approve/9') && c.init?.method === 'POST')).toBe(true))
     const call = calls.find((c) => c.url.endsWith('/autopilot/approve/9'))

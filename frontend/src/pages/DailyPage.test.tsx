@@ -37,7 +37,10 @@ beforeEach(() => {
     return Promise.resolve(new Response(JSON.stringify(url.includes('/auth/local-token') ? { token: 'tok', configured: true } : current), { status: 200 }))
   }))
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  window.location.hash = ''
+})
 const renderPage = () => render(<TooltipProvider><DailyPage /></TooltipProvider>)
 
 it('shows a losing rule as losing, next to SPY and the current strategy', async () => {
@@ -52,6 +55,7 @@ it('shows a losing rule as losing, next to SPY and the current strategy', async 
 })
 
 it('starts a paper run with virtual money', async () => {
+  window.location.hash = '#/daily?tab=paper'
   renderPage()
   const start = await screen.findByRole('button', { name: 'Start paper run' })
   await waitFor(() => expect(start).toBeEnabled())
@@ -64,6 +68,7 @@ it('starts a paper run with virtual money', async () => {
 })
 
 it('asks before replacing a stopped run', async () => {
+  window.location.hash = '#/daily?tab=paper'
   current = view({ paper: { rule: 'rotation', active: false, started_at: '', capital_cents: 100_000, cash_cents: 100_000, positions: [], points: [], trades: [], costs_cents: 0, missed: 0 } })
   renderPage()
   const start = await screen.findByRole('button', { name: 'Start a new one' })

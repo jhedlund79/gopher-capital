@@ -4,18 +4,16 @@ import { useMemo, useState } from 'react'
 
 import { BarList, DailyPnlChart, DrawdownChart } from '@/components/charts'
 import { EquityCurve } from '@/components/EquityCurve'
-import { ProfitCheckCard } from '@/components/ProfitCheckCard'
 import { SessionPicker } from '@/components/SessionPicker'
 import { StrategyResultsTable } from '@/components/StrategyResults'
-import { Empty, Kpi, Pnl } from '@/components/sim'
+import { Empty, Kpi, KpiGroup, Pnl } from '@/components/sim'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { navigate } from '@/hooks/useHashRoute'
 import { usePolling } from '@/hooks/usePolling'
-import { etShort, human, usd, sessionDay } from '@/lib/format'
+import { etShort, human, usd } from '@/lib/format'
 import { rowsFromGroups, strategyLabel } from '@/lib/strategies'
 import { exportUrl, getPerformance } from '@/services/api'
 import type { PerfStats, Trade } from '@/types/api'
@@ -25,14 +23,14 @@ const ratio = (v: number) => (v === 0 ? '—' : v.toFixed(2))
 
 function KpiGrid({ st }: { st: PerfStats }) {
   return (
-    <div className="grid grid-cols-2 gap-4 md:grid-cols-4 xl:grid-cols-6">
+    <KpiGroup className="md:grid-cols-4 xl:grid-cols-6">
       <Kpi label="Net P&L" value={<Pnl cents={st.net_pnl_cents} />} sub={pct(st.return_pct)} />
       <Kpi label="Win rate" value={st.trades ? `${Math.round(st.win_rate * 100)}%` : '—'} sub={`${st.wins} won · ${st.losses} lost`} />
       <Kpi label="Profit factor" value={ratio(st.profit_factor)} sub={`Payoff ${ratio(st.payoff_ratio)}`} />
       <Kpi label="Expectancy" value={<Pnl cents={st.expectancy_cents} />} sub="per trade" />
       <Kpi label="Max drawdown" value={usd(-st.max_drawdown_cents)} sub={`${st.max_drawdown_pct.toFixed(2)}% from peak`} />
       <Kpi label="Costs" value={usd(st.fees_cents + st.slippage_cents)} sub={`Fees ${usd(st.fees_cents)} · slip ${usd(st.slippage_cents)}`} />
-    </div>
+    </KpiGroup>
   )
 }
 
@@ -90,7 +88,6 @@ export function PerformancePage() {
       </Alert>
     )
   const { stats: st, session: sess } = perf.data
-  const days = [...st.days].reverse()
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -108,7 +105,6 @@ export function PerformancePage() {
         </div>
       </div>
       <KpiGrid st={st} />
-      <ProfitCheckCard />
       <div className="grid gap-6 xl:grid-cols-3">
         <Card className="xl:col-span-2">
           <CardHeader>
@@ -145,7 +141,7 @@ export function PerformancePage() {
       <Card>
         <CardHeader>
           <CardTitle>Daily returns</CardTitle>
-          <CardDescription>P&amp;L per trading day; dashed line is the cumulative total.</CardDescription>
+          <CardDescription>P&amp;L per trading day. Each day in detail is in <a className="underline underline-offset-4" href="#/reports">Reports</a>.</CardDescription>
           <CardAction>
             <Button variant="ghost" size="sm" asChild>
               <a href={exportUrl('daily.csv', session || sess.id)}>
@@ -156,39 +152,6 @@ export function PerformancePage() {
         </CardHeader>
         <CardContent className="space-y-4">
           {st.days.length ? <DailyPnlChart days={st.days} /> : <Empty>No trading days yet.</Empty>}
-          {days.length > 0 && (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Date</TableHead>
-                  <TableHead className="text-right">Start</TableHead>
-                  <TableHead className="text-right">End</TableHead>
-                  <TableHead className="text-right">Return</TableHead>
-                  <TableHead className="text-right">Trades</TableHead>
-                  <TableHead className="text-right">Fees</TableHead>
-                  <TableHead className="text-right">P&amp;L</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {days.map((d) => (
-                  <TableRow key={d.date}>
-                    <TableCell className="whitespace-nowrap tabular-nums" title={d.date}>{sessionDay(d.date)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{usd(d.start_equity_cents)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{usd(d.end_equity_cents)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{pct(d.return_pct)}</TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {d.trades}
-                      {d.trades > 0 && <span className="text-muted-foreground"> ({d.wins}W)</span>}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">{usd(d.fees_cents)}</TableCell>
-                    <TableCell className="text-right">
-                      <Pnl cents={d.pnl_cents} />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
         </CardContent>
       </Card>
       {st.by_strategy && (

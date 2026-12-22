@@ -16,7 +16,7 @@ const icons = { risk_on: TrendingUp, neutral: Minus, risk_off: TrendingDown, unk
 
 export function RegimeBadge({ level, className }: { level: RegimeLevel; className?: string }) {
   const Icon = icons[level]
-  const variant = level === 'risk_on' ? 'default' : level === 'risk_off' ? 'destructive' : level === 'neutral' ? 'secondary' : 'outline'
+  const variant = level === 'risk_on' ? 'success' : level === 'risk_off' ? 'danger' : level === 'neutral' ? 'secondary' : 'outline'
   return (
     <Badge variant={variant} className={className} data-testid="regime-badge">
       <Icon /> {labels[level]}
@@ -30,7 +30,7 @@ export function RegimeChip({ always = false }: { always?: boolean }) {
   if (mc.kind !== 'ready') return null
   const r = mc.data.regime
   return (
-    <a href="#/" className={always ? 'inline-flex' : 'hidden md:inline-flex'} title={`${r.summary}\n${r.enabled ? r.effect : 'Regime filter off'}`} aria-label={`Market regime ${labels[r.level]}`}>
+    <a href="#/scanner" className={always ? 'inline-flex' : 'hidden md:inline-flex'} title={`${r.summary}\n${r.enabled ? r.effect : 'Regime filter off'}`} aria-label={`Market regime ${labels[r.level]}`}>
       <RegimeBadge level={r.level} className={cn(!r.enabled && 'opacity-60')} />
     </a>
   )
@@ -70,7 +70,7 @@ function Readings({ r, cfg }: { r: Regime; cfg: RegimeConfig }) {
   )
 }
 
-/** Overview card: the deterministic market regime and what it does to entries. */
+/** The deterministic market regime and what it does to entries. */
 export function RegimeCard() {
   const mc = usePolling(getMarketContext, 30_000)
   if (mc.kind === 'loading') return <Skeleton className="h-48 w-full" />
@@ -105,7 +105,7 @@ export function RegimeCard() {
           <div className="min-w-0 space-y-0.5">
             <p className="text-sm font-semibold">
               {labels[r.level]}
-              <span className="text-muted-foreground font-normal"> · {r.enabled ? r.effect : 'shown for information; the filter is off in Settings'}</span>
+              <span className="text-muted-foreground font-normal"> · {r.enabled ? r.effect : 'shown for information; the filter is off in Risk & controls'}</span>
             </p>
             <p className="text-muted-foreground text-xs leading-relaxed">
               Risk-off when the index is below both EMAs or falls {cfg.risk_off_drawdown_pct}% from the higher of yesterday's close and today's high
@@ -115,14 +115,17 @@ export function RegimeCard() {
         </div>
         {r.readings.length > 0 && <Readings r={r} cfg={cfg} />}
         {reasons.length > 0 && (
-          <ul className="text-muted-foreground space-y-1 text-xs" aria-label="Regime explanation">
-            {reasons.map((x, i) => (
-              <li key={i} className="flex gap-2">
-                <span className="text-foreground w-9 shrink-0 font-mono">{x.sym}</span>
-                <span>{x.why}</span>
-              </li>
-            ))}
-          </ul>
+          <details className="text-xs">
+            <summary className="text-muted-foreground hover:text-foreground w-fit cursor-pointer">Why this reading</summary>
+            <ul className="text-muted-foreground mt-2 space-y-1" aria-label="Regime explanation">
+              {reasons.map((x, i) => (
+                <li key={i} className="flex gap-2">
+                  <span className="text-foreground w-9 shrink-0 font-mono">{x.sym}</span>
+                  <span>{x.why}</span>
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
       </CardContent>
     </Card>

@@ -35,7 +35,7 @@ With the default limits it holds at most two stocks, puts no more than $500 to w
 - The company stock page tracks RSU vests, taxes withheld, sales and holding periods. It imports CSV or Excel files you download from Morgan Stanley at Work and never asks for that login.
 - A monthly report compares your results with the S&P 500 and can be sent to your phone.
 - The real-money checklist has a new profit check. It needs a finished run of at least 30 days that beat SPY and made money after costs, including market data.
-- Two optional protections are in Settings, both off by default: a stop that rises with the price, and a limit on holding stocks that move together.
+- Two optional protections are under Risk & controls → Limits, both off by default: a stop that rises with the price, and a limit on holding stocks that move together.
 - The app is now called Gopher Capital and has a gopher icon.
 
 ## Results so far
@@ -49,6 +49,54 @@ To trade real money you need two settings in `.env`, live keys in the macOS Keyc
 A kill switch blocks new trades from the dashboard, the terminal or, once you set it up, your phone. Trading also stops at a daily or weekly loss limit, or when the account falls too far from its peak. On an Alpaca account, each position the strategy opens has a stop order waiting at Alpaca, so it stays protected if the Mac goes offline.
 
 The app listens only on `127.0.0.1` by default, and your Alpaca keys never reach the dashboard or the AI.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  User[User / operator]
+  Dashboard[React dashboard]
+  Launchd[macOS launchd / CLI]
+
+  subgraph Backend[Go modular monolith]
+    API[REST API<br/>/api/v1]
+    App[Application services<br/>scheduler, research, controls]
+    Trading[Trading core<br/>strategy, risk, execution]
+    Backtest[Backtesting]
+  end
+
+  DB[(SQLite)]
+  AlpacaData[Alpaca market data<br/>read-only]
+  Ollama[Ollama<br/>local AI]
+  Sim[Native simulation broker]
+  Paper[Alpaca paper broker]
+  Live[Locked live broker]
+  Alerts[macOS / ntfy alerts]
+
+  User --> Dashboard
+  User --> Launchd
+  Dashboard -->|HTTP + bearer auth| API
+  Launchd -->|runs and schedules| App
+  API --> App
+  App --> Trading
+  App --> Backtest
+  App --> DB
+  Trading -->|validates and sizes| DB
+  Backtest --> DB
+  App -->|market bars, quotes, calendar| AlpacaData
+  Trading -->|advisory analysis| Ollama
+  Trading --> Sim
+  Trading -->|paper mode| Paper
+  Trading -->|live mode, explicitly armed| Live
+  App --> Alerts
+
+  classDef external fill:#f5f5f5,stroke:#737373,color:#171717;
+  classDef control fill:#e5e5e5,stroke:#525252,color:#171717;
+  class AlpacaData,Ollama,DB,Alerts external;
+  class Live control;
+```
+
+The React dashboard and operator commands both reach the same Go application. The backend owns scheduling, research, strategy, risk, execution, reporting, and persistent state. Alpaca is read-only market-data infrastructure; broker implementations receive orders only after backend risk checks. The locked live broker remains disabled unless Jason explicitly enables and arms it.
 
 ## Project documents
 
@@ -135,8 +183,8 @@ make uninstall-agents # stops and removes the agents (logs are kept)
 
 See [docs/runbook.md](docs/runbook.md) for the full operator guide. In short: `make mac-setup APPLY=1` (no sleep, restart after
 power loss), set `HEARTBEAT_URL` (outside dead-man check) and `REMOTE_KILL_TOPIC`/`REMOTE_KILL_SECRET` (kill switch from your phone),
-upgrade with `make upgrade` (backup, tests, restart, health wait) and undo with `make rollback`. Settings → Unattended operation shows
-the heartbeat, phone kill switch, self-checks and paper-vs-sim fill calibration; Settings → Safeguards shows the account loss limits,
+upgrade with `make upgrade` (backup, tests, restart, health wait) and undo with `make rollback`. Settings → System → Unattended operation shows
+the heartbeat, phone kill switch, self-checks and paper-vs-sim fill calibration; Risk & controls → Safeguards shows the account loss limits,
 order-rate breaker and broker-held stops. `CONTINUOUS=1 make sim-start` (or the dashboard switch) starts a session with no planned end.
 
 ### First-run setup

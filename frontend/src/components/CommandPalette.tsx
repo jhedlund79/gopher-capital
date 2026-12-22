@@ -1,7 +1,7 @@
 import { Download, Monitor, Moon, Rocket, Search, Shield, Sun } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
-import { profileIcons } from '@/components/RiskProfiles'
+import { profileIcons } from '@/lib/riskProfiles'
 import { useRiskProfiles } from '@/components/RiskSwitch'
 import { Button } from '@/components/ui/button'
 import {
@@ -24,7 +24,7 @@ import { exportUrl, getMarketStatus } from '@/services/api'
 
 /** Pages reachable with g + key, e.g. "g p" for Performance. */
 export const goKeys: Record<string, string> = {
-  o: '/', t: '/trading', p: '/performance', j: '/journal', r: '/reports', c: '/scanner', b: '/backtest', a: '/ai', l: '/activity', k: '/controls', s: '/settings',
+  o: '/', t: '/trading', p: '/performance', j: '/journal', r: '/reports', c: '/scanner', b: '/backtest', a: '/ai', l: '/activity', k: '/controls', i: '/longterm', m: '/real-money', s: '/settings',
 }
 
 const isTyping = (e: KeyboardEvent) => {

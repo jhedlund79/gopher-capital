@@ -107,8 +107,8 @@ export function MarketFiltersCard({ token }: { token: TokenState }) {
           <div className="space-y-2">
             <Label>When risk-off</Label>
             <ToggleGroup type="single" variant="outline" value={rc.risk_off_action} onValueChange={(v) => v && r({ risk_off_action: v as RegimeConfig['risk_off_action'] })}>
-              <ToggleGroupItem value="block" className="data-[state=on]:bg-foreground data-[state=on]:text-background px-4">Block entries</ToggleGroupItem>
-              <ToggleGroupItem value="shrink" className="data-[state=on]:bg-foreground data-[state=on]:text-background px-4">Shrink size</ToggleGroupItem>
+              <ToggleGroupItem value="block" className="px-4">Block entries</ToggleGroupItem>
+              <ToggleGroupItem value="shrink" className="px-4">Shrink size</ToggleGroupItem>
             </ToggleGroup>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">

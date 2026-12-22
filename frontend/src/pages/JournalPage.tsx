@@ -4,7 +4,7 @@ import { useMemo } from 'react'
 
 import { TradeChart } from '@/components/charts'
 import { SymbolNewsCard } from '@/components/NewsPanel'
-import { Empty, Kpi, Pnl } from '@/components/sim'
+import { Empty, Kpi, KpiGroup, Pnl } from '@/components/sim'
 import { StrategyBadge } from '@/components/StrategyBadge'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -79,12 +79,12 @@ function Detail({ j }: { j: Journal }) {
           <Badge variant="outline" className="capitalize">{human(t.exit_reason)}</Badge>
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <KpiGroup className="lg:grid-cols-4">
         <Kpi label="Net P&L" value={<Pnl cents={t.net_pnl_cents} />} sub={`Gross ${usd(t.gross_pnl_cents, true)} · fees ${usd(t.fees_cents)}`} />
         <Kpi label="Return" value={`${j.return_pct >= 0 ? '+' : '−'}${Math.abs(j.return_pct).toFixed(2)}%`} sub={`${t.entry_price.toFixed(2)} → ${t.exit_price.toFixed(2)}`} />
         <Kpi label="R multiple" value={j.r_multiple ? `${j.r_multiple >= 0 ? '+' : '−'}${Math.abs(j.r_multiple).toFixed(2)}R` : '—'} sub="P&L ÷ planned risk" />
         <Kpi label="Held" value={`${Math.round(j.hold_minutes)} min`} sub={stop ? `Stop ${stop.toFixed(2)} · target ${target?.toFixed(2) ?? '—'}` : undefined} />
-      </div>
+      </KpiGroup>
       <Card>
         <CardHeader>
           <CardTitle>Price action</CardTitle>
@@ -126,7 +126,7 @@ function Detail({ j }: { j: Journal }) {
             {rec && (
               <div className="space-y-3">
                 <div className="flex items-center gap-3">
-                  <Badge>{rec.action}</Badge>
+                  <Badge variant={rec.action === 'BUY' ? 'success' : 'outline'}>{rec.action}</Badge>
                   <span className="text-sm tabular-nums">{Math.round(rec.confidence * 100)}% confidence</span>
                 </div>
                 <p className="text-sm leading-relaxed">{rec.reasoning}</p>

@@ -1,24 +1,18 @@
-import { KeyRound, ShieldCheck } from 'lucide-react'
+import { KeyRound } from 'lucide-react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Skeleton } from '@/components/ui/skeleton'
 import type { TokenState } from '@/lib/token'
 
 /** Shows how state-changing requests are authorized. Normally nothing needs
- * typing: the local backend provides the token. A text box appears only when
+ * typing and nothing is shown: the local backend provides the token. A text box appears only when
  * that is not possible (e.g. the dashboard is opened from another machine). */
 export function ApiTokenField({ state, onChange }: { state: TokenState; onChange: (token: string) => void }) {
   switch (state.kind) {
     case 'loading':
-      return <Skeleton className="h-5 w-56" />
     case 'auto':
-      return (
-        <p className="text-muted-foreground flex items-center gap-2 text-sm" data-testid="token-auto">
-          <ShieldCheck className="size-4" aria-hidden /> Authorized automatically on this computer
-        </p>
-      )
+      return null
     case 'missing':
       return (
         <Alert>
