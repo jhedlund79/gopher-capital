@@ -42,6 +42,23 @@ test('paper portfolios compare with SPY and test a mix on past prices', async ({
   if (process.env.SCREENS) await page.getByTestId('portfolio-builder').screenshot({ path: `${process.env.SCREENS}/portfolio-builder-phone.png` })
 })
 
+test('buy recommendations show their reasons and fill in a paper portfolio', async ({ page }) => {
+  await page.goto('/#/longterm')
+  const card = page.getByTestId('recommendations')
+  await expect(card).toContainText('8 to buy, 2 to watch')
+  await expect(page.getByTestId('rec-GE')).toContainText('Watch')
+  if (process.env.SCREENS) {
+    await page.setViewportSize({ width: 1440, height: 2400 })
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme })
+      await card.screenshot({ path: `${process.env.SCREENS}/recommendations-${scheme}.png` })
+    }
+  }
+  await page.getByRole('button', { name: 'Paper trade all 8' }).click()
+  await expect(page.getByLabel('Ticker 1', { exact: true })).toHaveValue('NVDA')
+  await expect(page.getByTestId('mix-total')).toHaveText('100% invested')
+})
+
 test('buy now on paper, and on the live account once it is armed', async ({ page }) => {
   const shot = async (name: string) => {
     if (!process.env.SCREENS) return
@@ -83,9 +100,9 @@ test('buy now on paper, and on the live account once it is armed', async ({ page
 
 test('company stock page fits a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  for (const path of ['/#/rsu', '/#/daily', '/#/portfolios']) {
+  for (const path of ['/#/rsu', '/#/daily', '/#/portfolios', '/#/longterm']) {
     await page.goto(path)
-    await expect(page.getByTestId({ '/#/rsu': 'rsu-lots', '/#/daily': 'daily-summary', '/#/portfolios': 'portfolio-detail' }[path]!)).toBeVisible()
+    await expect(page.getByTestId({ '/#/rsu': 'rsu-lots', '/#/daily': 'daily-summary', '/#/portfolios': 'portfolio-detail', '/#/longterm': 'recommendations' }[path]!)).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   }
 })

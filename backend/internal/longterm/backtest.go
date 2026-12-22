@@ -60,6 +60,9 @@ type BacktestResult struct {
 	Years        []YearRow    `json:"years"`
 	NewsIncluded bool         `json:"news_included"`
 	Caveats      []string     `json:"caveats"`
+	// Evidence follows each past pick on its own (nil in results saved
+	// before D-071).
+	Evidence *Evidence `json:"evidence,omitempty"`
 }
 
 const startEquity = 10_000
@@ -79,17 +82,7 @@ func Backtest(p *Panel, cfg Config, from, to time.Time) (BacktestResult, error) 
 	ncfg.NewsWeight = 0
 	ncfg.NewsVeto = false
 
-	// signal days: last trading day of each month, with a year of warm-up
-	var signals []int
-	for i := minHistory - 1; i < len(p.Dates)-1; i++ {
-		d := p.Dates[i]
-		if d.Before(from) || d.After(to) {
-			continue
-		}
-		if market.ExchangeDate(p.Dates[i+1])[:7] != market.ExchangeDate(d)[:7] {
-			signals = append(signals, i)
-		}
-	}
+	signals := monthEnds(p, from, to)
 	if len(signals) < 2 {
 		return BacktestResult{}, errors.New("not enough history for a backtest: need a year of warm-up plus at least two month-ends in the range")
 	}

@@ -5,6 +5,7 @@ import { ApiTokenField } from '@/components/ApiTokenField'
 import { CompareChart, type CompareSeries } from '@/components/CompareChart'
 import { LongtermPortfolioCard } from '@/components/LongtermPortfolioCard'
 import { friendlyError } from '@/components/LoadState'
+import { RecommendationsCard } from '@/components/RecommendationsCard'
 import { Empty, Kpi } from '@/components/sim'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -253,6 +254,7 @@ function SettingsCard({ c, token, setToken, onSaved }: { c: LongtermConfig; toke
   const [newsWeight, setNewsWeight] = useState(String(c.news_weight))
   const [uptrend, setUptrend] = useState(c.require_uptrend)
   const [veto, setVeto] = useState(c.news_veto)
+  const [auto, setAuto] = useState(!c.no_auto_refresh)
   const [msg, setMsg] = useState('')
   const save = async () => {
     setMsg('')
@@ -264,6 +266,7 @@ function SettingsCard({ c, token, setToken, onSaved }: { c: LongtermConfig; toke
         news_weight: Number(newsWeight),
         require_uptrend: uptrend,
         news_veto: veto,
+        no_auto_refresh: !auto,
       }
       await saveLongtermConfig(next, tokenOf(token))
       rememberManualToken(token)
@@ -302,6 +305,9 @@ function SettingsCard({ c, token, setToken, onSaved }: { c: LongtermConfig; toke
           </label>
           <label className="flex items-center gap-2 text-sm">
             <Switch checked={veto} onCheckedChange={setVeto} /> Drop stocks the AI red-flags
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <Switch checked={auto} onCheckedChange={setAuto} /> Refresh every week, outside trading hours
           </label>
         </div>
         <ApiTokenField state={token} onChange={setToken} />
@@ -352,6 +358,8 @@ function Body({ v, token, setToken, reload }: { v: LongtermView; token: TokenSta
           <AlertDescription>{busy ? `${v.status.step ?? ''}…` : friendlyError(msg || v.status.last_error || '')}</AlertDescription>
         </Alert>
       )}
+
+      <RecommendationsCard r={v.recommendations ?? null} benchmark={r?.config.benchmark ?? v.config.benchmark} />
 
       <Card>
         <CardHeader>

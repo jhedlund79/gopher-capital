@@ -27,6 +27,7 @@ components:
         ranking: { type: object, nullable: true }
         backtest: { type: object, nullable: true }
         portfolio: { type: object, nullable: true, description: Paper portfolio that follows the monthly ranking forward with virtual money (D-062) }
+        recommendations: { type: object, nullable: true, description: "Buy or watch per top stock with its reasons, the past-price test behind it and the recorded Buy calls (D-071). Research only; null before the first ranking" }
     DailyView:
       type: object
       description: See frontend/src/types/daily.ts for the full shape.
@@ -2272,7 +2273,7 @@ paths:
         "200": { description: Long-term view, content: { application/json: { schema: { $ref: "#/components/schemas/LongtermView" } } } }
   /longterm/config:
     put:
-      summary: Replace the long-term picks config (universe, benchmark, top_n, weights, require_uptrend, cost_bps, news_weight, news_veto, news_candidates, news_days, holdings)
+      summary: Replace the long-term picks config (universe, benchmark, top_n, weights, require_uptrend, cost_bps, news_weight, news_veto, news_candidates, news_days, holdings, no_auto_refresh)
       operationId: setLongtermConfig
       security: [{ bearerToken: [] }]
       requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
@@ -2281,7 +2282,7 @@ paths:
         "400": { description: Invalid config, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /longterm/refresh:
     post:
-      summary: Start a ranking refresh in the background (adjusted daily prices + local-AI news read). Never places orders
+      summary: Start a ranking refresh in the background (adjusted daily prices + local-AI news read, and the past-price test when it is missing, over 35 days old or run with other settings). Never places orders
       operationId: refreshLongterm
       security: [{ bearerToken: [] }]
       responses:

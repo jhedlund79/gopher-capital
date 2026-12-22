@@ -68,6 +68,31 @@ describe('LongTermPage', () => {
     expect(screen.getByText('“NVDA beats estimates”')).toBeInTheDocument()
   })
 
+  it('separates buy from watch, says why and hands the buys to the paper portfolios', async () => {
+    const check = (state: 'for' | 'against', detail: string) => ({ name: 'news' as const, state, detail })
+    current = view({
+      recommendations: {
+        as_of: '2026-12-18', stale: false, owned: ['AXP'], method: { name: 'method', state: 'for', detail: 'Past picks averaged +10.8%.' },
+        items: [
+          { symbol: 'NVDA', rank: 1, close: 180, action: 'buy', checks: [check('for', 'Strong demand.')] },
+          { symbol: 'GE', rank: 3, close: 300, action: 'buy', checks: [check('for', 'Big order.')] },
+          { symbol: 'WMT', rank: 2, close: 90, action: 'watch', checks: [check('against', 'Guidance cut.')] },
+        ],
+        track: { calls: 2, followed: 1, finished: 0, return: 0.05, benchmark: 0.02, beat: 1 },
+        calls: [],
+      },
+    })
+    renderPage()
+    expect(await screen.findByTestId('rec-NVDA')).toHaveTextContent('Buy')
+    expect(screen.getByTestId('rec-WMT')).toHaveTextContent('Guidance cut.')
+    expect(screen.getByTestId('rec-WMT')).toHaveTextContent('Watch')
+    expect(screen.getByText(/AXP also ranks at the top, but you already own it/)).toBeInTheDocument()
+    expect(screen.getByTestId('rec-track')).toHaveTextContent('1 of 2 Buy calls have results')
+    fireEvent.click(screen.getByRole('button', { name: /Paper trade all 2/ }))
+    expect(window.location.hash).toBe('#/portfolios?buy=NVDA,GE')
+    window.location.hash = ''
+  })
+
   it('starts a refresh with the token and shows progress', async () => {
     renderPage()
     const btn = await screen.findByRole('button', { name: /Refresh ranking/ })
