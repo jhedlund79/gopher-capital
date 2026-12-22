@@ -91,7 +91,7 @@ func (a *App) liveBrokerFactory(ctx context.Context) (simulation.BrokerFactory, 
 		return nil, err
 	}
 	if v := a.cfg.LiveMaxCapitalIgnored; v != "" {
-		a.log.Warn("LIVE_MAX_CAPITAL in .env is no longer used: the real-money limits are in Settings", "value", v)
+		a.log.Warn("LIVE_MAX_CAPITAL in .env is no longer used: the real-money limits are on the Real money page", "value", v)
 	}
 	gate := live.NewGate(c, a.live, a.log.With("component", "live_gate"))
 	a.paper = c // read-only use by the safeguards (account, positions, orders)

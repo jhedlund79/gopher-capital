@@ -1,5 +1,6 @@
 import { NewsPanel } from '@/components/NewsPanel'
 import { InlineError } from '@/components/LoadState'
+import { RegimeCard } from '@/components/RegimeCard'
 import { ScannerPanel } from '@/components/ScannerPanel'
 import { SymbolChart } from '@/components/SymbolChart'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -20,6 +21,7 @@ export function ScannerPage() {
       ) : (
         <SymbolChart key={symbol} symbols={m.data.symbols} initial={symbol} />
       )}
+      <RegimeCard />
       <ScannerPanel picks={scr.kind === 'ready' ? scr.data.universe.picks : undefined} />
       <NewsPanel initial={symbol} />
     </div>

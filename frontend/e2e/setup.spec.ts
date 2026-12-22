@@ -32,7 +32,7 @@ test('wizard opens on a fresh install, can be dismissed and reopened', async ({ 
   await expect(page.getByTestId('setup-launcher')).toBeVisible()
   await expect(page.getByRole('dialog')).toBeHidden()
 
-  await page.goto('/#/settings')
+  await page.goto('/#/settings?tab=system')
   await page.getByRole('button', { name: 'Open setup checklist' }).click()
   await expect(page.getByRole('dialog', { name: /Set up Gopher Capital/ })).toBeVisible()
   await page.keyboard.press('Escape')

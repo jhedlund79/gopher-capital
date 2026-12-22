@@ -3,19 +3,28 @@ import { useEffect, useRef } from 'react'
 
 import { chartColors, chartOptions, fitSoon, grays } from '@/lib/chartTheme'
 import { useResolvedTheme } from '@/lib/theme'
-import { usd } from '@/lib/format'
+import { tone, usd } from '@/lib/format'
+import { cn } from '@/lib/utils'
 
 export interface CompareSeries {
   key: string
   label: string
   points: { time: string; equity_cents: number }[]
+  /** Drawn gray and dashed, e.g. holding SPY. */
+  benchmark?: boolean
 }
 
-/** Series colours follow the chart palette in a fixed order (D-029): chart-3,
- * chart-2, chart-1, chart-4, chart-5. The legend repeats label and value, so
- * colour is never the only cue. */
-const order = ['c3', 'c2', 'c1', 'c4', 'c5'] as const
-const twClass = ['bg-chart-3', 'bg-chart-2', 'bg-chart-1', 'bg-chart-4', 'bg-chart-5']
+/** Series take chart-1..5 in a fixed order; a benchmark is always gray and
+ * dashed, so the same line means the same thing on every page (D-074). The
+ * legend repeats label and value, so colour is never the only cue. */
+const order = ['c1', 'c2', 'c3', 'c4', 'c5'] as const
+const twClass = ['bg-chart-1', 'bg-chart-2', 'bg-chart-3', 'bg-chart-4', 'bg-chart-5']
+
+/** Palette slot per series: benchmarks take none, so they never shift the others. */
+const slots = (series: CompareSeries[]) => {
+  let n = 0
+  return series.map((s) => (s.benchmark ? -1 : n++ % order.length))
+}
 
 const toData = (pts: CompareSeries['points']) => {
   const seen = new Set<number>()
@@ -26,8 +35,9 @@ const toData = (pts: CompareSeries['points']) => {
 }
 
 /** Legend swatch in the series colour. */
-function Swatch({ i }: { i: number }) {
-  return <span aria-hidden className={`${twClass[i % twClass.length]} h-0.5 w-5 shrink-0 rounded-full`} />
+function Swatch({ slot }: { slot: number }) {
+  if (slot < 0) return <span aria-hidden className="border-chart-neutral w-5 shrink-0 border-t-2 border-dashed" />
+  return <span aria-hidden className={`${twClass[slot]} h-0.5 w-5 shrink-0 rounded-full`} />
 }
 
 /** Several equity curves on one price scale, with a starting-capital baseline. */
@@ -39,9 +49,10 @@ export function CompareChart({ series, baselineCents, height = 320 }: { series: 
     const g = grays()
     const c = chartColors()
     const chart = createChart(el.current, chartOptions(height))
+    const slot = slots(series)
     series.forEach((s, i) => {
       const line = chart.addSeries(LineSeries, {
-        color: c[order[i % order.length]], lineWidth: 2, title: s.label,
+        color: slot[i] < 0 ? c.neutral : c[order[slot[i]]], lineStyle: slot[i] < 0 ? LineStyle.Dashed : LineStyle.Solid, lineWidth: 2, title: s.label,
         priceLineVisible: false, lastValueVisible: true, priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
       })
       line.setData(toData(s.points))
@@ -53,6 +64,7 @@ export function CompareChart({ series, baselineCents, height = 320 }: { series: 
     fitSoon(chart)
     return () => chart.remove()
   }, [series, baselineCents, height, theme])
+  const legend = slots(series)
   return (
     <div className="space-y-3">
       <ul className="flex flex-wrap gap-x-5 gap-y-1 text-xs" aria-label="Legend">
@@ -60,7 +72,7 @@ export function CompareChart({ series, baselineCents, height = 320 }: { series: 
           const last = s.points.at(-1)?.equity_cents
           return (
             <li key={s.key} className="flex items-center gap-2">
-              <Swatch i={i} />
+              <Swatch slot={legend[i]} />
               <span className="font-medium">{s.label}</span>
               {last !== undefined && <span className="text-muted-foreground tabular-nums">{usd(last)}</span>}
             </li>
@@ -80,7 +92,7 @@ export function CompareChart({ series, baselineCents, height = 320 }: { series: 
 
 /** Horizontal P&L bars. Mixed signs diverge from a centre zero line;
  * otherwise bars grow from the left. Gains use chart-up, losses chart-down
- * (also bold and signed, so sign never relies on colour alone). */
+ * (always signed, so meaning never relies on colour alone). */
 export function PnlBars({ items }: { items: { key: string; label: string; cents: number; note?: string }[] }) {
   const maxAbs = Math.max(1, ...items.map((i) => Math.abs(i.cents)))
   const mixed = items.some((i) => i.cents < 0) && items.some((i) => i.cents > 0)
@@ -96,7 +108,7 @@ export function PnlBars({ items }: { items: { key: string; label: string; cents:
           <div key={it.key} className="space-y-1.5" title={`${it.label}: ${usd(it.cents, true)}`}>
             <div className="flex items-baseline justify-between gap-3 text-sm">
               <span className="truncate font-medium">{it.label}</span>
-              <span className={neg ? 'font-semibold tabular-nums' : 'tabular-nums'}>{usd(it.cents, true)}</span>
+              <span className={cn('tabular-nums', tone(it.cents))}>{usd(it.cents, true)}</span>
             </div>
             <div className="bg-muted/60 relative h-2.5 rounded-sm">
               {mixed && <div className="bg-muted-foreground/50 absolute -inset-y-0.5 left-1/2 w-px" aria-hidden />}

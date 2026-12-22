@@ -1,20 +1,18 @@
-import { BellRing, Database, Download, Loader2, Plus, RotateCcw, Save, ShieldCheck, X } from 'lucide-react'
+import { BellRing, Database, Download, Loader2, Plus, ShieldCheck, X } from 'lucide-react'
 import { friendlyError } from '@/components/LoadState'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useState } from 'react'
 
+import { HealthPanel } from '@/components/HealthPanel'
+import { MarketPanel } from '@/components/MarketPanel'
+import { PageTabs } from '@/components/PageTabs'
+import { Footer, SectionCard, useSaver, useSettingsView, useSynced, type FormProps } from '@/components/settings/form'
 import { ApiTokenField } from '@/components/ApiTokenField'
 import { ScreenerCard } from '@/components/ScreenerCard'
-import { RiskProfilesCard } from '@/components/RiskProfiles'
-import { MarketFiltersCard } from '@/components/MarketFiltersCard'
-import { LiveReadinessCard } from '@/components/LiveReadinessCard'
-import { LiveTradingCard } from '@/components/LiveTradingCard'
-import { SafeguardsCard } from '@/components/SafeguardsCard'
 import { OpsCard } from '@/components/OpsCard'
 import { StrategySettings } from '@/components/StrategySettings'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -24,101 +22,22 @@ import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { SetupCard } from '@/features/setup/SetupWizard'
 import { usePolling } from '@/hooks/usePolling'
-import { ago, human, usd } from '@/lib/format'
+import { ago, human } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { browserNotifyEnabled, browserNotifySupported, enableBrowserNotify } from '@/lib/notify'
-import { useLiveEvent } from '@/hooks/useLiveEvents'
-import { rememberManualToken, tokenOf, useApiToken, type TokenState } from '@/lib/token'
+import { tokenOf, useApiToken, type TokenState } from '@/lib/token'
 import {
   getAIStatus,
   getBackups,
-  getSettings,
   resetSettings,
   runBackup,
   runBackupDrill,
   saveSettings,
   sendTestAlert,
 } from '@/services/api'
-import type { AIRuntime, AlertSettings, ProtectionSettings, RiskSettings, SettingsValues, SettingsView } from '@/types/api'
+import type { AIRuntime, AlertSettings } from '@/types/api'
 
-type Section = 'symbols' | 'risk' | 'ai' | 'alerts' | 'screener' | 'protection'
-
-/** Save / reset footer shared by every section. */
-function Footer({ dirty, busy, overridden, onSave, onReset, error, saved, token }: {
-  dirty: boolean
-  busy: boolean
-  overridden?: boolean
-  onSave: () => void
-  onReset?: () => void
-  error: string
-  saved: boolean
-  token: string
-}) {
-  return (
-    <CardFooter className="flex flex-wrap items-center gap-2 border-t pt-4">
-      <Button size="sm" onClick={onSave} disabled={!dirty || busy || !token}>
-        {busy ? <Loader2 className="animate-spin" /> : <Save />} Save
-      </Button>
-      {onReset && overridden && (
-        <Button size="sm" variant="ghost" onClick={onReset} disabled={busy || !token}>
-          <RotateCcw /> Reset to .env
-        </Button>
-      )}
-      <span className="text-muted-foreground ml-auto text-xs">
-        {error ? <span className="text-foreground font-medium">{error}</span> : saved ? 'Saved. Applied immediately.' : dirty ? 'Unsaved changes' : overridden ? 'Changed from .env' : 'Using .env values'}
-      </span>
-    </CardFooter>
-  )
-}
-
-function useSaver(token: TokenState, onSaved: (v: SettingsView) => void) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [saved, setSaved] = useState(false)
-  const run = async (fn: () => Promise<SettingsView>) => {
-    setBusy(true)
-    setError('')
-    setSaved(false)
-    try {
-      const v = await fn()
-      rememberManualToken(token)
-      onSaved(v)
-      setSaved(true)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-  return { busy, error, saved, run, clear: () => setSaved(false) }
-}
-
-function SectionCard({ title, desc, badge, children, footer }: { title: string; desc: ReactNode; badge?: ReactNode; children: ReactNode; footer?: ReactNode }) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
-        <CardDescription>{desc}</CardDescription>
-        {badge && <CardAction>{badge}</CardAction>}
-      </CardHeader>
-      <CardContent className="space-y-4">{children}</CardContent>
-      {footer}
-    </Card>
-  )
-}
-
-/** Local form state that resets whenever the saved value changes (adjusted
- * during render rather than in an effect, so there is no extra render pass). */
-function useSynced<S, T>(source: S, init: (s: S) => T): [T, (v: T) => void] {
-  const [state, setState] = useState(() => init(source))
-  const [seen, setSeen] = useState(source)
-  if (seen !== source) {
-    setSeen(source)
-    setState(init(source))
-  }
-  return [state, setState]
-}
-
-function SymbolsCard({ view, token, onSaved }: { view: SettingsView; token: TokenState; onSaved: (v: SettingsView) => void }) {
+function SymbolsCard({ view, token, onSaved }: FormProps) {
   const [list, setList] = useSynced(view.values.symbols, (v) => v)
   const [add, setAdd] = useState('')
   const s = useSaver(token, onSaved)
@@ -151,107 +70,7 @@ function SymbolsCard({ view, token, onSaved }: { view: SettingsView; token: Toke
   )
 }
 
-const riskFields: { key: keyof RiskSettings; label: string; money: boolean; help: string }[] = [
-  { key: 'max_open_positions', label: 'Max open positions', money: false, help: 'Positions held at the same time' },
-  { key: 'max_exposure_cents', label: 'Max total exposure', money: true, help: 'Most invested at once (≤ starting capital)' },
-  { key: 'max_position_value_cents', label: 'Max position value', money: true, help: 'Largest single position' },
-  { key: 'risk_per_trade_max_cents', label: 'Max risk per trade', money: true, help: 'Loss at the stop, hard cap' },
-  { key: 'risk_per_trade_min_cents', label: 'Target risk per trade', money: true, help: 'Informational target' },
-  { key: 'daily_loss_limit_cents', label: 'Daily loss shutdown', money: true, help: 'Halts entries for the day' },
-  { key: 'max_trades_per_day', label: 'Max entries per day', money: false, help: 'New positions per day' },
-]
-
-function RiskCard({ view, token, onSaved }: { view: SettingsView; token: TokenState; onSaved: (v: SettingsView) => void }) {
-  const toForm = (r: RiskSettings) => Object.fromEntries(riskFields.map((f) => [f.key, String(f.money ? r[f.key] / 100 : r[f.key])]))
-  const [form, setForm] = useSynced(view.values.risk, toForm)
-  const s = useSaver(token, onSaved)
-  const parsed = Object.fromEntries(riskFields.map((f) => [f.key, f.money ? Math.round(Number(form[f.key]) * 100) : Math.round(Number(form[f.key]))])) as unknown as RiskSettings
-  const dirty = riskFields.some((f) => parsed[f.key] !== view.values.risk[f.key])
-  return (
-    <SectionCard title="Risk limits" desc="Deterministic guardrails in front of every order. The AI can never change them. No leverage: exposure can't exceed the starting capital."
-      footer={<Footer dirty={dirty} busy={s.busy} overridden={view.overridden.risk} error={s.error} saved={s.saved} token={tokenOf(token)}
-        onSave={() => s.run(() => saveSettings({ risk: parsed }, tokenOf(token)))} onReset={() => s.run(() => resetSettings(['risk'], tokenOf(token)))} />}>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {riskFields.map((f) => (
-          <div key={f.key} className="space-y-1.5">
-            <Label htmlFor={`risk-${f.key}`}>{f.label}</Label>
-            <div className="relative">
-              {f.money && <span className="text-muted-foreground pointer-events-none absolute top-2 left-2.5 text-sm">$</span>}
-              <Input id={`risk-${f.key}`} type="number" inputMode="decimal" min={0} step={f.money ? 0.5 : 1} value={form[f.key]}
-                onChange={(e) => (setForm({ ...form, [f.key]: e.target.value }), s.clear())} className={f.money ? 'pl-6 tabular-nums' : 'tabular-nums'} />
-            </div>
-            <p className="text-muted-foreground text-xs">
-              {f.help}
-              {view.defaults.risk[f.key] !== parsed[f.key] && ` · .env ${f.money ? usd(view.defaults.risk[f.key]) : view.defaults.risk[f.key]}`}
-            </p>
-          </div>
-        ))}
-      </div>
-    </SectionCard>
-  )
-}
-
-/** One protection rule: a switch, what it does, and its numbers. */
-function ProtectionRule({ id, title, desc, on, onToggle, children }: { id: string; title: string; desc: string; on: boolean; onToggle: (on: boolean) => void; children: ReactNode }) {
-  return (
-    <div className="space-y-4 rounded-lg border p-4">
-      <div className="flex items-start justify-between gap-4">
-        <div className="space-y-1">
-          <Label htmlFor={id}>{title}</Label>
-          <p className="text-muted-foreground text-xs">{desc}</p>
-        </div>
-        <Switch id={id} checked={on} onCheckedChange={onToggle} />
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">{children}</div>
-    </div>
-  )
-}
-
-function ProtectionCard({ view, token, onSaved }: { view: SettingsView; token: TokenState; onSaved: (v: SettingsView) => void }) {
-  const saved = view.values.protection
-  const [form, setForm] = useSynced(saved, (p) => ({
-    rising_stop: p.rising_stop, limit_similar: p.limit_similar,
-    start: String(p.rising_stop_start_r), distance: String(p.rising_stop_distance_r), correlation: String(p.max_correlation),
-  }))
-  const s = useSaver(token, onSaved)
-  const parsed: ProtectionSettings = {
-    rising_stop: form.rising_stop, limit_similar: form.limit_similar,
-    rising_stop_start_r: Number(form.start), rising_stop_distance_r: Number(form.distance), max_correlation: Number(form.correlation),
-  }
-  const dirty = (Object.keys(parsed) as (keyof ProtectionSettings)[]).some((k) => parsed[k] !== saved[k])
-  const change = (p: Partial<typeof form>) => (setForm({ ...form, ...p }), s.clear())
-  return (
-    <SectionCard title="Trade protection" desc="Two optional rules, both off to start with. Test them first with Compare on the Backtesting page."
-      footer={<Footer dirty={dirty} busy={s.busy} overridden={view.overridden.protection} error={s.error} saved={s.saved} token={tokenOf(token)}
-        onSave={() => s.run(() => saveSettings({ protection: parsed }, tokenOf(token)))} onReset={() => s.run(() => resetSettings(['protection'], tokenOf(token)))} />}>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <ProtectionRule id="prot-rising" title="Rising stop" on={form.rising_stop} onToggle={(v) => change({ rising_stop: v })}
-          desc="Once a trade is in profit, its stop follows the price up and never moves down.">
-          <div className="space-y-1.5">
-            <Label htmlFor="prot-start">Start after a gain of</Label>
-            <Input id="prot-start" type="number" inputMode="decimal" min={0.25} max={5} step={0.25} value={form.start} onChange={(e) => change({ start: e.target.value })} className="tabular-nums" />
-            <p className="text-muted-foreground text-xs">Times the trade&apos;s first risk (entry price minus first stop)</p>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="prot-distance">Keep the stop below by</Label>
-            <Input id="prot-distance" type="number" inputMode="decimal" min={0.25} max={5} step={0.25} value={form.distance} onChange={(e) => change({ distance: e.target.value })} className="tabular-nums" />
-            <p className="text-muted-foreground text-xs">Times the first risk. Smaller locks in more, but sells sooner</p>
-          </div>
-        </ProtectionRule>
-        <ProtectionRule id="prot-similar" title="Similar-stock limit" on={form.limit_similar} onToggle={(v) => change({ limit_similar: v })}
-          desc="Skips a buy when the stock has been moving like one already held, so two positions are not one bet.">
-          <div className="space-y-1.5">
-            <Label htmlFor="prot-corr">Highest allowed correlation</Label>
-            <Input id="prot-corr" type="number" inputMode="decimal" min={0.1} max={0.99} step={0.05} value={form.correlation} onChange={(e) => change({ correlation: e.target.value })} className="tabular-nums" />
-            <p className="text-muted-foreground text-xs">1 = always move together, 0 = unrelated. Last 15 days</p>
-          </div>
-        </ProtectionRule>
-      </div>
-    </SectionCard>
-  )
-}
-
-function AICard({ view, token, onSaved }: { view: SettingsView; token: TokenState; onSaved: (v: SettingsView) => void }) {
+function AICard({ view, token, onSaved }: FormProps) {
   const status = usePolling(getAIStatus, 60_000)
   const [ai, setAI] = useSynced<AIRuntime, AIRuntime>(view.values.ai, (v) => v)
   const s = useSaver(token, onSaved)
@@ -265,14 +84,14 @@ function AICard({ view, token, onSaved }: { view: SettingsView; token: TokenStat
   ]
   return (
     <SectionCard title="Local AI" desc="Ollama on this computer. The model only reviews candidates; it never places orders or sees balances or keys."
-      badge={status.kind === 'ready' && <Badge variant={status.data.reachable ? 'outline' : 'destructive'}>{status.data.reachable ? 'Ollama reachable' : 'Ollama offline'}</Badge>}
+      badge={status.kind === 'ready' && <Badge variant={status.data.reachable ? 'outline' : 'danger'}>{status.data.reachable ? 'Ollama reachable' : 'Ollama offline'}</Badge>}
       footer={<Footer dirty={dirty} busy={s.busy} overridden={view.overridden.ai} error={s.error} saved={s.saved} token={tokenOf(token)}
         onSave={() => s.run(() => saveSettings({ ai }, tokenOf(token)))} onReset={() => s.run(() => resetSettings(['ai'], tokenOf(token)))} />}>
       <div className="space-y-2">
         <Label>Mode</Label>
         <ToggleGroup type="single" variant="outline" value={ai.mode} onValueChange={(v) => v && (setAI({ ...ai, mode: v as AIRuntime['mode'] }), s.clear())}>
           {modes.map((m) => (
-            <ToggleGroupItem key={m.v} value={m.v} className="data-[state=on]:bg-foreground data-[state=on]:text-background px-4">{m.label}</ToggleGroupItem>
+            <ToggleGroupItem key={m.v} value={m.v} className="px-4">{m.label}</ToggleGroupItem>
           ))}
         </ToggleGroup>
         <p className="text-muted-foreground text-xs">{modes.find((m) => m.v === ai.mode)?.help}</p>
@@ -317,8 +136,8 @@ function ShadowModelsField({ models, value, onChange }: { models: string[]; valu
           {all.map((m) => {
             const on = value.includes(m)
             return (
-              <Button key={m} type="button" size="sm" variant={on ? 'default' : 'outline'} aria-pressed={on}
-                disabled={!on && value.length >= MAX_SHADOW_MODELS} onClick={() => toggle(m)} className="font-mono text-xs">
+              <Button key={m} type="button" size="sm" variant="outline" aria-pressed={on}
+                disabled={!on && value.length >= MAX_SHADOW_MODELS} onClick={() => toggle(m)} className={cn('font-mono text-xs', on && 'border-info/60 bg-info/10 hover:bg-info/15 dark:border-info/60 dark:bg-info/10 dark:hover:bg-info/15')}>
                 {m}
               </Button>
             )
@@ -326,14 +145,14 @@ function ShadowModelsField({ models, value, onChange }: { models: string[]; valu
         </div>
       )}
       <p className="text-muted-foreground text-xs">
-        They review the same entry signals after each decision, in the background, and are scored on the <a className="underline underline-offset-4" href="#/ai-models">AI models</a> page.
+        They review the same entry signals after each decision, in the background, and are scored on the <a className="underline underline-offset-4" href="#/ai?tab=models">Local AI</a> page.
         They never approve or block a trade. Each one adds load on Ollama.
       </p>
     </div>
   )
 }
 
-function AlertsCard({ view, token, onSaved }: { view: SettingsView; token: TokenState; onSaved: (v: SettingsView) => void }) {
+function AlertsCard({ view, token, onSaved }: FormProps) {
   const [a, setA] = useSynced<AlertSettings, AlertSettings>(view.values.alerts, (v) => ({ ...v, events: v.events ?? [] }))
   const [browser, setBrowser] = useState(browserNotifyEnabled)
   const [test, setTest] = useState('')
@@ -462,54 +281,41 @@ function BackupsCard({ token }: { token: TokenState }) {
 }
 
 export function SettingsPage() {
-  const [view, setView] = useState<SettingsView | null>(null)
-  const [error, setError] = useState('')
+  const { view, setView, error, profileRev, announce } = useSettingsView()
   const [token, setToken] = useApiToken()
-  // Bumped when a risk profile is applied (reload risk + strategy cards) or
-  // when risk/strategy values are saved by hand (re-detect the profile).
-  const [profileRev, setProfileRev] = useState(0)
-  const [strategyRev, setStrategyRev] = useState(0)
-  useEffect(() => {
-    getSettings().then(setView, (e: unknown) => setError(e instanceof Error ? e.message : String(e)))
-  }, [])
-  const onProfileApplied = () => {
-    getSettings().then(setView, () => undefined)
-    setStrategyRev((x) => x + 1)
-  }
-  // A profile applied elsewhere (header switch, command palette) reloads the cards here.
-  useLiveEvent(['settings.changed'], (ev) => {
-    if (ev.data?.profile && ev.data.origin !== 'settings-card') {
-      onProfileApplied()
-      setProfileRev((x) => x + 1)
-    }
-  })
-  const onSaved = (v: SettingsView) => {
-    setView(v)
-    setProfileRev((x) => x + 1)
-  }
   if (error) return <Alert variant="destructive"><AlertTitle>Settings unavailable</AlertTitle><AlertDescription>{friendlyError(error)}</AlertDescription></Alert>
   if (!view) return <Skeleton className="h-96 w-full" />
   return (
     <div className="space-y-6">
-      <SetupCard />
-      {token.kind !== 'auto' && <ApiTokenField state={token} onChange={setToken} />}
-      <SymbolsCard view={view} token={token} onSaved={setView} />
-      <ScreenerCard view={view} token={token} onSaved={setView} />
-      <RiskProfilesCard token={token} version={profileRev} onApplied={onProfileApplied} />
-      <RiskCard view={view} token={token} onSaved={onSaved} />
-      <ProtectionCard view={view} token={token} onSaved={setView} />
-      <MarketFiltersCard token={token} />
-      <div className="grid items-start gap-6 xl:grid-cols-2">
-        <AICard view={view} token={token} onSaved={setView} />
-        <BackupsCard token={token} />
-      </div>
-      <StrategySettings key={strategyRev} token={token} onSaved={() => setProfileRev((x) => x + 1)} />
-      <AlertsCard view={view} token={token} onSaved={setView} />
-      <SafeguardsCard token={token} />
-      <OpsCard />
-      <LiveTradingCard token={token} />
-      <LiveReadinessCard tradingMode={view.trading_mode} liveEnabled={view.live_trading_enabled} />
+      <ApiTokenField state={token} onChange={setToken} />
+      <PageTabs
+        tabs={[
+          {
+            value: 'stocks', label: 'Stocks', keep: true, content: (
+              <>
+                <SymbolsCard view={view} token={token} onSaved={setView} />
+                <ScreenerCard view={view} token={token} onSaved={setView} />
+              </>
+            ),
+          },
+          { value: 'strategies', label: 'Strategies', keep: true, content: <StrategySettings key={profileRev} token={token} onSaved={() => announce(['strategy'])} /> },
+          { value: 'ai', label: 'Local AI', keep: true, content: <AICard view={view} token={token} onSaved={setView} /> },
+          { value: 'alerts', label: 'Alerts', keep: true, content: <AlertsCard view={view} token={token} onSaved={setView} /> },
+          {
+            value: 'system', label: 'System', content: (
+              <>
+                <SetupCard />
+                <div className="grid gap-6 lg:grid-cols-2">
+                  <HealthPanel />
+                  <MarketPanel />
+                </div>
+                <OpsCard />
+                <BackupsCard token={token} />
+              </>
+            ),
+          },
+        ]}
+      />
     </div>
   )
 }
-export type { Section, SettingsValues }

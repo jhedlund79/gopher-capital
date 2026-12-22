@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
-import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ago } from '@/lib/format'
 import { getCalibration, getOps } from '@/services/safeguards'
@@ -29,14 +28,14 @@ function Row({ ok, title, detail, critical }: { ok: boolean; title: string; deta
   return (
     <li className="flex items-start gap-3 py-2">
       {ok ? (
-        <CheckCircle2 className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+        <CheckCircle2 className="text-positive mt-0.5 size-4 shrink-0" />
       ) : (
-        <CircleAlert className={`mt-0.5 size-4 shrink-0 ${critical ? 'text-destructive' : ''}`} />
+        <CircleAlert className={`mt-0.5 size-4 shrink-0 ${critical ? 'text-negative' : 'text-warning'}`} />
       )}
       <div className="min-w-0 space-y-0.5">
         <p className="text-sm font-medium">
           {title}
-          {!ok && critical && <span className="text-destructive ml-2 text-xs font-semibold uppercase">critical</span>}
+          {!ok && critical && <span className="text-negative ml-2 text-xs font-semibold uppercase">critical</span>}
         </p>
         <p className="text-muted-foreground text-xs">{detail}</p>
       </div>
@@ -46,13 +45,22 @@ function Row({ ok, title, detail, critical }: { ok: boolean; title: string; deta
 
 const bps = (v: number) => `${v.toFixed(1)} bps`
 
-function CalibrationPanel({ c }: { c: Calibration }) {
+/** Paper fills measured against the simulator's assumptions; nothing until loaded. */
+export function CalibrationPanel() {
+  const [c, setCal] = useState<Calibration | null>(null)
+  useEffect(() => {
+    const load = () => void getCalibration().then(setCal, () => setCal(null))
+    load()
+    const t = setInterval(load, 30_000)
+    return () => clearInterval(t)
+  }, [])
+  if (!c) return null
   const label = c.status === 'ok' ? 'Matches' : c.status === 'optimistic' ? 'Too optimistic' : 'Collecting'
   return (
     <div className="space-y-3" data-testid="calibration">
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="flex items-center gap-2 text-sm font-medium"><Gauge className="size-4" /> Paper vs simulator fills</h3>
-        <Badge variant={c.status === 'optimistic' ? 'destructive' : 'outline'}>{label}</Badge>
+        <Badge variant={c.status === 'optimistic' ? 'warning' : c.status === 'ok' ? 'success' : 'outline'}>{label}</Badge>
         <span className="text-muted-foreground text-xs">
           {c.all.n} of {c.min_samples} fills measured · last 90 days
         </span>
@@ -84,16 +92,12 @@ function CalibrationPanel({ c }: { c: Calibration }) {
   )
 }
 
-/** Settings: unattended-operation health, the phone kill switch and fill calibration. */
+/** Unattended-operation health and the phone kill switch. */
 export function OpsCard() {
   const [ops, setOps] = useState<OpsView | null>(null)
-  const [cal, setCal] = useState<Calibration | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
-    const load = () => {
-      getOps().then((v) => (setOps(v), setError('')), (e: unknown) => setError(errText(e)))
-      getCalibration().then(setCal, () => setCal(null))
-    }
+    const load = () => getOps().then((v) => (setOps(v), setError('')), (e: unknown) => setError(errText(e)))
     load()
     const t = setInterval(load, 30_000)
     return () => clearInterval(t)
@@ -110,7 +114,7 @@ export function OpsCard() {
           What keeps the app safe while nobody is watching: an outside heartbeat, a kill switch on your phone, and checks that this Mac stays awake and on time.
         </CardDescription>
         <CardAction>
-          <Badge variant={ops.healthy ? 'outline' : 'destructive'} data-testid="ops-health">{ops.healthy ? 'Healthy' : 'Unhealthy'}</Badge>
+          <Badge variant={ops.healthy ? 'success' : 'danger'} data-testid="ops-health">{ops.healthy ? 'Healthy' : 'Unhealthy'}</Badge>
         </CardAction>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -144,12 +148,6 @@ export function OpsCard() {
             <Row key={c.name} ok={c.ok} critical={c.critical} title={checkLabels[c.name] ?? c.name} detail={c.detail} />
           ))}
         </ul>
-        {cal && (
-          <>
-            <Separator />
-            <CalibrationPanel c={cal} />
-          </>
-        )}
       </CardContent>
       <CardFooter className="text-muted-foreground flex items-center gap-2 border-t pt-4 text-xs">
         <Smartphone className="size-3.5" /> Self-check every 5 minutes{ops.checked_at ? `, last ${ago(ops.checked_at)}` : ''}. Run <code className="font-mono">make mac-setup</code> to fix sleep and power settings. See docs/runbook.md.

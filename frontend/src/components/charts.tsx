@@ -4,13 +4,13 @@ import {
   createChart,
   createSeriesMarkers,
   HistogramSeries,
-  LineSeries,
   LineStyle,
   type UTCTimestamp,
 } from 'lightweight-charts'
 import { useEffect, useRef } from 'react'
 
 import { alpha, chartColors, chartOptions, fitSoon, grays } from '@/lib/chartTheme'
+import { tone } from '@/lib/format'
 import { useResolvedTheme } from '@/lib/theme'
 import type { Bar, EquityPt, Fill, PerfDay } from '@/types/api'
 
@@ -30,7 +30,7 @@ export function DrawdownChart({ points, height = 140 }: { points: EquityPt[]; he
     const c = chartColors()
     const chart = createChart(el.current, chartOptions(height))
     const s = chart.addSeries(AreaSeries, {
-      lineColor: c.down, topColor: alpha(c.down, 0.04), bottomColor: alpha(c.down, 0.35), lineWidth: 2, invertFilledArea: true,
+      lineColor: c.down, topColor: alpha(c.down, 0.04), bottomColor: alpha(c.down, 0.22), lineWidth: 2, invertFilledArea: true,
       priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
     })
     s.setData(uniq(points.map((p) => ({ time: sec(p.time), value: p.equity_cents / 100 }))))
@@ -41,7 +41,7 @@ export function DrawdownChart({ points, height = 140 }: { points: EquityPt[]; he
   return <div ref={el} style={{ height }} className="w-full" data-testid="drawdown-chart" />
 }
 
-/** Daily P&L bars (chart-up for gains, chart-down for losses) plus a cumulative line. */
+/** Daily P&L bars (chart-up for gains, chart-down for losses). */
 export function DailyPnlChart({ days, height = 220 }: { days: PerfDay[]; height?: number }) {
   const el = useRef<HTMLDivElement>(null)
   const theme = useResolvedTheme()
@@ -50,13 +50,8 @@ export function DailyPnlChart({ days, height = 220 }: { days: PerfDay[]; height?
     const c = chartColors()
     const chart = createChart(el.current, { ...chartOptions(height), timeScale: { ...chartOptions(height).timeScale, timeVisible: false } })
     const bars = chart.addSeries(HistogramSeries, { priceFormat: { type: 'price', precision: 2, minMove: 0.01 }, priceLineVisible: false })
-    const cum = chart.addSeries(LineSeries, { color: c.c3, lineWidth: 2, lineStyle: LineStyle.Dashed, priceLineVisible: false,
-      lastValueVisible: false, priceScaleId: 'cum' })
-    chart.priceScale('cum').applyOptions({ visible: false })
-    let run = 0
     const t = (d: string) => (Date.parse(`${d}T16:00:00Z`) / 1000) as UTCTimestamp
     bars.setData(days.map((d) => ({ time: t(d.date), value: d.pnl_cents / 100, color: d.pnl_cents >= 0 ? c.up : c.down })))
-    cum.setData(days.map((d) => ((run += d.pnl_cents), { time: t(d.date), value: run / 100 })))
     chart.timeScale().fitContent()
     fitSoon(chart)
     return () => chart.remove()
@@ -78,7 +73,7 @@ export function BarList({ rows, format }: { rows: { key: string; value: number; 
               style={{ width: `${(Math.abs(r.value) / max) * 100}%` }}
             />
           </div>
-          <span className={`text-right tabular-nums ${r.value < 0 ? 'font-semibold' : ''}`}>
+          <span className={`text-right tabular-nums ${tone(r.value)}`}>
             {format(r.value)}
             {r.sub && <span className="text-muted-foreground block text-[11px] font-normal">{r.sub}</span>}
           </span>

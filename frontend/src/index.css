@@ -4,10 +4,13 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Monochrome theme (DECISIONS.md D-019): shadcn/ui "neutral" palette with
- * zero chroma everywhere except charts. Meaning is carried by text, icons and
- * weight, not hue. Charts use shadcn/ui's chart palette (--chart-1..5, D-029),
- * plus --chart-up / --chart-down for rising and falling prices.
+ * Neutral base with subtle colour (DECISIONS.md D-019, D-029, D-074):
+ * surfaces, text and controls stay gray. Colour has one job each:
+ *   --positive / --negative  gains and losses, buys and sells
+ *   --warning                needs attention, not urgent
+ *   --info                   selected or in progress
+ *   --destructive            stops, kill switch, real-money arming
+ *   --chart-1..5             series identity, in this fixed order
  */
 :root {
   --radius: 0.625rem;
@@ -25,18 +28,23 @@
   --muted-foreground: oklch(0.556 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.145 0 0);
+  --destructive: oklch(0.55 0.2 25);
   --destructive-foreground: oklch(0.985 0 0);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --chart-up: var(--chart-2);
-  --chart-down: var(--chart-1);
+  --positive: oklch(0.55 0.13 160);
+  --negative: oklch(0.56 0.19 22);
+  --warning: oklch(0.62 0.14 70);
+  --info: oklch(0.55 0.16 255);
+  --chart-1: #2a78d6;
+  --chart-2: #eda100;
+  --chart-3: #4a3aa7;
+  --chart-4: #1baf7a;
+  --chart-5: #c2417c;
+  --chart-neutral: oklch(0.6 0 0);
+  --chart-up: var(--positive);
+  --chart-down: var(--negative);
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
@@ -62,18 +70,23 @@
   --muted-foreground: oklch(0.708 0 0);
   --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.985 0 0);
-  --destructive-foreground: oklch(0.145 0 0);
+  --destructive: oklch(0.57 0.2 25);
+  --destructive-foreground: oklch(0.985 0 0);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --chart-up: var(--chart-2);
-  --chart-down: var(--chart-5);
+  --positive: oklch(0.77 0.14 162);
+  --negative: oklch(0.71 0.16 20);
+  --warning: oklch(0.81 0.13 80);
+  --info: oklch(0.72 0.13 250);
+  --chart-1: #3987e5;
+  --chart-2: #c98500;
+  --chart-3: #9085e9;
+  --chart-4: #199e70;
+  --chart-5: #b03a8c;
+  --chart-neutral: oklch(0.68 0 0);
+  --chart-up: var(--positive);
+  --chart-down: var(--negative);
   --sidebar: oklch(0.175 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: oklch(0.985 0 0);
@@ -113,6 +126,11 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
+  --color-positive: var(--positive);
+  --color-negative: var(--negative);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --color-chart-neutral: var(--chart-neutral);
   --color-chart-up: var(--chart-up);
   --color-chart-down: var(--chart-down);
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;

@@ -76,7 +76,7 @@ func (a *App) watchLoop(ctx context.Context) {
 						fmt.Sprintf("Last sync %s ago. Entries are blocked until fresh quotes arrive.", age.Round(time.Minute)))
 				} else if !r.OK {
 					a.alerts.Send(ctx, "data_stale", "Market data sync is failing",
-						"The last Alpaca sync had errors. Check the Overview page's market data card.")
+						"The last Alpaca sync had errors. Check the market data card in Settings → System.")
 				}
 			}
 		}

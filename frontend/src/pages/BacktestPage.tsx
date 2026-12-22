@@ -1,10 +1,10 @@
-import { ArrowRight, Download, FlaskConical, GitCompareArrows, Loader2, Play, Square } from 'lucide-react'
+import { ArrowRight, Download, GitCompareArrows, Loader2, Play, Square } from 'lucide-react'
 import { useCallback, useState, type FormEvent } from 'react'
 
 import { ApiTokenField } from '@/components/ApiTokenField'
 import { ComparisonDetail, ComparisonsTable } from '@/components/BacktestCompare'
 import { EquityCurve } from '@/components/EquityCurve'
-import { Empty, Kpi, Pnl, TradesTable } from '@/components/sim'
+import { Empty, Kpi, KpiGroup, Pnl, TradesTable } from '@/components/sim'
 import { StrategyPicker } from '@/components/StrategyPicker'
 import { StrategyResultsTable } from '@/components/StrategyResults'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { usePolling } from '@/hooks/usePolling'
@@ -101,8 +102,8 @@ function NewRun({ list, onStarted }: { list: BacktestList; onStarted: (job: Back
         </CardDescription>
         <CardAction>
           <ToggleGroup type="single" variant="outline" size="sm" value={mode} onValueChange={(v) => v && setMode(v as typeof mode)} aria-label="Backtest mode">
-            <ToggleGroupItem value="single" className="data-[state=on]:bg-foreground data-[state=on]:text-background px-3"><Play /> Single run</ToggleGroupItem>
-            <ToggleGroupItem value="compare" className="data-[state=on]:bg-foreground data-[state=on]:text-background px-3"><GitCompareArrows /> Compare</ToggleGroupItem>
+            <ToggleGroupItem value="single" className="px-3"><Play /> Single run</ToggleGroupItem>
+            <ToggleGroupItem value="compare" className="px-3"><GitCompareArrows /> Compare</ToggleGroupItem>
           </ToggleGroup>
         </CardAction>
       </CardHeader>
@@ -265,7 +266,7 @@ function JobStatus({ job }: { job: BacktestJob }) {
   if (!active) return null
   return (
     <Card className="py-4" data-testid="backtest-progress">
-      <CardContent className="space-y-2 px-6">
+      <CardContent className="space-y-2 px-5">
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <span className="font-medium">
             {job.status === 'preparing' ? 'Downloading history…'
@@ -293,7 +294,7 @@ function JobStatus({ job }: { job: BacktestJob }) {
           </span>
         </div>
         <div className="bg-muted h-1.5 overflow-hidden rounded-full">
-          <div className="bg-foreground h-full rounded-full transition-[width] duration-500" style={{ width: `${Math.max(frac * 100, 2)}%` }} />
+          <div className="bg-info h-full rounded-full transition-[width] duration-500" style={{ width: `${Math.max(frac * 100, 2)}%` }} />
         </div>
       </CardContent>
     </Card>
@@ -350,7 +351,7 @@ function CapitalSummary({ m }: { m: BacktestMetrics }) {
   const bh = m.buy_hold_return_pct
   return (
     <Card className="py-5" data-testid="capital-summary">
-      <CardContent className="grid items-center gap-6 px-6 sm:grid-cols-[1fr_auto_1fr_1fr]">
+      <CardContent className="grid items-center gap-6 px-5 sm:grid-cols-[1fr_auto_1fr_1fr]">
         <div>
           <div className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Starting capital</div>
           <div className="text-2xl font-semibold tracking-tight tabular-nums">{usd(m.starting_capital_cents)}</div>
@@ -381,13 +382,12 @@ function CapitalSummary({ m }: { m: BacktestMetrics }) {
 
 function MetricsStrip({ m }: { m: BacktestMetrics }) {
   return (
-    <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-      <Kpi label="Return" value={pct(m.return_pct)} sub={`Net ${usd(m.net_pnl_cents, true)} · fees ${usd(m.fees_cents)}`} />
+    <KpiGroup className="lg:grid-cols-4">
       <Kpi label="Win rate" value={m.trades ? `${Math.round(m.win_rate * 100)}%` : '—'} sub={`${m.wins} wins · ${m.losses} losses`} />
       <Kpi label="Profit factor" value={m.losses ? m.profit_factor.toFixed(2) : m.wins ? '∞' : '—'} sub={`Expectancy ${usd(m.expectancy_cents, true)} / trade`} />
       <Kpi label="Max drawdown" value={usd(m.max_drawdown_cents)} sub={`${m.max_drawdown_pct.toFixed(2)}% from peak`} />
       <Kpi label="Trades" value={m.trades} sub={`${m.signals} entry signals · ${m.entries_rejected} blocked by risk`} />
-    </div>
+    </KpiGroup>
   )
 }
 
@@ -530,12 +530,12 @@ function RunDetail({ id }: { id: string }) {
         <Card>
           <CardHeader>
             <CardTitle>Breakdown</CardTitle>
-            <CardDescription>Why trades closed, why entries were blocked, and P&L by symbol.</CardDescription>
+            <CardDescription>Why trades closed and why entries were blocked.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
             <Breakdown title="Exits" items={m.exit_reasons} />
             <Breakdown title="Blocked entries" items={m.rejection_reasons} />
-            <Breakdown title="P&L by symbol" items={m.pnl_by_symbol_cents} money />
+            {!r.diagnostics && <Breakdown title="P&L by symbol" items={m.pnl_by_symbol_cents} money />}
           </CardContent>
         </Card>
       </div>
@@ -569,7 +569,7 @@ function RunDetail({ id }: { id: string }) {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <TradesTable items={[...r.trades].reverse()} />
+          <TradesTable items={[...r.trades].reverse()} journal={false} />
         </CardContent>
       </Card>
       <Card>
@@ -612,9 +612,13 @@ export function BacktestPage() {
     ? { kind: 'compare', id: comparisons[0].id }
     : data?.runs[0] ? { kind: 'run', id: data.runs[0].id } : comparisons[0] ? { kind: 'compare', id: comparisons[0].id } : undefined
   const shown = selected ?? fallback
+  // The list follows what is shown until a tab is picked by hand.
+  const [pickedTab, setPickedTab] = useState<Selection['kind']>()
+  const listTab = comparisons.length === 0 ? 'run' : (pickedTab ?? shown?.kind ?? 'run')
   const onStarted = (j: BacktestJob) => {
     setStarted(j)
     setSelected(undefined)
+    setPickedTab(undefined)
   }
 
   return (
@@ -623,36 +627,40 @@ export function BacktestPage() {
       {list.kind === 'error' && <p className="text-muted-foreground text-sm">{list.message}</p>}
       {data && <NewRun list={{ ...data, current: job }} onStarted={onStarted} />}
       {job && <JobStatus job={job} />}
-      {data && comparisons.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <GitCompareArrows className="size-4" /> Comparisons
-            </CardTitle>
-            <CardDescription>Risk profiles and settings side by side, with walk-forward and AI-gate checks. Newest first.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ComparisonsTable items={comparisons} selected={shown?.kind === 'compare' ? shown.id : undefined}
-              onSelect={(id) => setSelected({ kind: 'compare', id })} />
-          </CardContent>
-        </Card>
-      )}
       {data && (
         <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <FlaskConical className="size-4" /> Runs
-            </CardTitle>
-            <CardDescription>Saved backtests, newest first (each replay of a comparison is saved here too). Select one to see its details.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <RunsTable runs={data.runs} selected={shown?.kind === 'run' ? shown.id : undefined} onSelect={(id) => setSelected({ kind: 'run', id })} />
-          </CardContent>
+          <Tabs value={listTab} onValueChange={(v) => setPickedTab(v as Selection['kind'])}>
+            <CardHeader>
+              <CardTitle>Saved results</CardTitle>
+              <CardDescription>
+                {listTab === 'run'
+                  ? 'Newest first; each replay of a comparison is saved here too. Select one to see its details.'
+                  : 'Risk profiles and settings side by side, with walk-forward and AI-gate checks. Newest first.'}
+              </CardDescription>
+              {comparisons.length > 0 && (
+                <CardAction>
+                  <TabsList>
+                    <TabsTrigger value="run">Runs</TabsTrigger>
+                    <TabsTrigger value="compare">Comparisons</TabsTrigger>
+                  </TabsList>
+                </CardAction>
+              )}
+            </CardHeader>
+            <CardContent className="mt-2">
+              <TabsContent value="run">
+                <RunsTable runs={data.runs} selected={shown?.kind === 'run' ? shown.id : undefined} onSelect={(id) => setSelected({ kind: 'run', id })} />
+              </TabsContent>
+              <TabsContent value="compare">
+                <ComparisonsTable items={comparisons} selected={shown?.kind === 'compare' ? shown.id : undefined}
+                  onSelect={(id) => setSelected({ kind: 'compare', id })} />
+              </TabsContent>
+            </CardContent>
+          </Tabs>
         </Card>
       )}
       {shown?.kind === 'run' && <RunDetail key={shown.id} id={shown.id} />}
       {shown?.kind === 'compare' && (
-        <ComparisonDetail key={shown.id} id={shown.id} onOpenRun={(id) => setSelected({ kind: 'run', id })} />
+        <ComparisonDetail key={shown.id} id={shown.id} onOpenRun={(id) => (setSelected({ kind: 'run', id }), setPickedTab('run'))} />
       )}
     </div>
   )

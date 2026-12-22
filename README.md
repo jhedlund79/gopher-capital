@@ -35,7 +35,7 @@ With the default limits it holds at most two stocks, puts no more than $500 to w
 - The company stock page tracks RSU vests, taxes withheld, sales and holding periods. It imports CSV or Excel files you download from Morgan Stanley at Work and never asks for that login.
 - A monthly report compares your results with the S&P 500 and can be sent to your phone.
 - The real-money checklist has a new profit check. It needs a finished run of at least 30 days that beat SPY and made money after costs, including market data.
-- Two optional protections are in Settings, both off by default: a stop that rises with the price, and a limit on holding stocks that move together.
+- Two optional protections are under Risk & controls → Limits, both off by default: a stop that rises with the price, and a limit on holding stocks that move together.
 - The app has a new name and a gopher icon. It was called MicroTrader AI until 2026-12-22, and the repo, folder, database, services, logs and settings keep the `microtrader` name so existing installs keep working.
 
 ## Results so far
@@ -183,8 +183,8 @@ make uninstall-agents # stops and removes the agents (logs are kept)
 
 See [docs/runbook.md](docs/runbook.md) for the full operator guide. In short: `make mac-setup APPLY=1` (no sleep, restart after
 power loss), set `HEARTBEAT_URL` (outside dead-man check) and `REMOTE_KILL_TOPIC`/`REMOTE_KILL_SECRET` (kill switch from your phone),
-upgrade with `make upgrade` (backup, tests, restart, health wait) and undo with `make rollback`. Settings → Unattended operation shows
-the heartbeat, phone kill switch, self-checks and paper-vs-sim fill calibration; Settings → Safeguards shows the account loss limits,
+upgrade with `make upgrade` (backup, tests, restart, health wait) and undo with `make rollback`. Settings → System → Unattended operation shows
+the heartbeat, phone kill switch, self-checks and paper-vs-sim fill calibration; Risk & controls → Safeguards shows the account loss limits,
 order-rate breaker and broker-held stops. `CONTINUOUS=1 make sim-start` (or the dashboard switch) starts a session with no planned end.
 
 ### First-run setup

@@ -20,7 +20,6 @@ import { Separator } from '@/components/ui/separator'
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
@@ -64,7 +63,7 @@ function useMarket() {
 }
 
 const MarketDot = ({ open }: { open: boolean }) => (
-  <span className={cn('size-2 shrink-0 rounded-full', open ? 'bg-foreground' : 'border-muted-foreground border')} aria-hidden />
+  <span className={cn('size-2 shrink-0 rounded-full', open ? 'bg-positive' : 'border-muted-foreground border')} aria-hidden />
 )
 
 function MarketBadge() {
@@ -88,7 +87,7 @@ function SessionBadge() {
   const st = useSessionStatus()
   if (!st) return null
   return (
-    <Badge variant={st === 'running' ? 'default' : 'outline'} className="capitalize" title="Simulation session">
+    <Badge variant={st === 'running' ? 'success' : 'outline'} className="capitalize" title="Simulation session">
       <Activity /> {st}
     </Badge>
   )
@@ -129,7 +128,7 @@ function MobileStatus() {
       <PopoverTrigger asChild>
         <Button variant="ghost" size="icon" className="relative size-8 @2xl/hdr:hidden" aria-label="Status">
           <Activity className="size-4" />
-          {mk && <span className={cn('absolute top-1.5 right-1.5 size-1.5 rounded-full', mk.open ? 'bg-foreground' : 'border-muted-foreground border')} />}
+          {mk && <span className={cn('absolute top-1.5 right-1.5 size-1.5 rounded-full', mk.open ? 'bg-positive' : 'border-muted-foreground border')} />}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-64 p-3">
@@ -159,7 +158,6 @@ export function AppShell({ route, children }: { route: string; children: ReactNo
                   <AppLogo className="size-8 shrink-0 rounded-lg" />
                   <div className="grid flex-1 text-left text-sm leading-tight">
                     <span className="truncate font-semibold">Gopher Capital</span>
-                    <span className="text-muted-foreground truncate text-xs">Autonomous simulation</span>
                   </div>
                 </a>
               </SidebarMenuButton>
@@ -190,18 +188,12 @@ export function AppShell({ route, children }: { route: string; children: ReactNo
             </SidebarGroup>
           ))}
         </SidebarContent>
-        <SidebarFooter>
-          <div className="text-muted-foreground px-2 py-1 text-[11px] leading-snug group-data-[collapsible=icon]:hidden">
-            Simulation only. No real money, no live orders.
-          </div>
-        </SidebarFooter>
       </Sidebar>
       <SidebarInset className="min-w-0">
         <header className="@container/hdr bg-background/95 supports-[backdrop-filter]:bg-background/80 sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b px-3 backdrop-blur md:px-4">
           <SidebarTrigger className="-ml-1 shrink-0" />
           <Separator orientation="vertical" className="mr-1 hidden data-[orientation=vertical]:h-4 md:block" />
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <h1 className="sr-only min-w-0 truncate text-sm font-semibold md:not-sr-only">{current.title}</h1>
             <ModeBadge />
           </div>
           <div className="flex shrink-0 items-center gap-1 md:gap-2">
@@ -213,9 +205,11 @@ export function AppShell({ route, children }: { route: string; children: ReactNo
             <ThemeToggle />
           </div>
         </header>
-        <div className="mx-auto w-full max-w-7xl flex-1 space-y-1 p-4 md:p-6">
-          <p className="mb-0.5 text-lg font-semibold tracking-tight md:hidden" aria-hidden>{current.title}</p>
-          <p className="text-muted-foreground mb-5 text-sm">{current.description}</p>
+        <div className="mx-auto w-full max-w-7xl flex-1 p-4 md:p-6">
+          <div className="mb-5 space-y-1 print:hidden">
+            <h1 className="text-xl font-semibold tracking-tight">{current.title}</h1>
+            <p className="text-muted-foreground max-w-3xl text-sm">{current.description}</p>
+          </div>
           <ServerGate>{children}</ServerGate>
         </div>
       </SidebarInset>

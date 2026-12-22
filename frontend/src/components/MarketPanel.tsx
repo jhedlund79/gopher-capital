@@ -25,7 +25,7 @@ export function MarketPanel({ pollMs = 15_000 }: { pollMs?: number }) {
             {!state.data.market.calendar_known ? (
               <Badge variant="outline">Calendar unknown</Badge>
             ) : state.data.market.is_open ? (
-              <Badge>Market open</Badge>
+              <Badge variant="success">Market open</Badge>
             ) : (
               <Badge variant="outline">Market closed</Badge>
             )}
@@ -91,12 +91,9 @@ function MarketDetails({ s }: { s: import('@/types/api').MarketStatus }) {
         <dt className="text-muted-foreground">Bars</dt>
         <dd>{s.timeframe}</dd>
         <dt className="text-muted-foreground">Universe</dt>
-        <dd className="flex flex-wrap gap-1">
-          {s.symbols.map((sym) => (
-            <Badge key={sym} variant="secondary" className="font-mono">
-              {sym}
-            </Badge>
-          ))}
+        <dd>
+          {s.symbols.length} symbol{s.symbols.length === 1 ? '' : 's'}
+          <span className="text-muted-foreground"> · edit under <a className="underline underline-offset-4" href="#/settings?tab=stocks">Stocks</a></span>
         </dd>
         <dt className="text-muted-foreground flex items-center gap-2">
           <RefreshCw className="size-4" /> Last sync

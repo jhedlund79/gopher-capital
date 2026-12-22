@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { events, fills, orders, simView, trades } from '@/test/fixtures'
@@ -25,6 +25,7 @@ function api(url: string) {
       polling_enabled: true, market: { now: '2026-12-21T15:00:00Z', is_open: true, calendar_known: true, early_close: false } }
   if (url.includes('/alerts')) return { alerts: [] }
   if (url.includes('/health')) return { status: 'ok', version: 'dev', time: '', database: 'ok', schema_version: 5, trading_mode: 'simulation', live_trading_enabled: false }
+  if (/\/(settings|safeguards)/.test(url)) return null // still loading
   return {}
 }
 
@@ -49,7 +50,7 @@ describe('App', () => {
     window.location.hash = '#/controls'
     render(<App />)
     expect(await screen.findByText('Simulation controls')).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByText('Daily loss shutdown')).toBeInTheDocument())
+    expect(screen.getByRole('tab', { name: 'Safeguards' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Emergency stop/ })).toBeDisabled() // no token yet
   })
 })

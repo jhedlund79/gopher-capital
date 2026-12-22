@@ -1,19 +1,24 @@
-import { OctagonPause, ShieldAlert } from 'lucide-react'
+import { ArrowRight, OctagonPause, ShieldAlert } from 'lucide-react'
 
 import { EquityChart } from '@/components/EquityChart'
-import { HealthPanel } from '@/components/HealthPanel'
-import { MarketPanel } from '@/components/MarketPanel'
-import { RegimeCard } from '@/components/RegimeCard'
-import { RiskToleranceCard } from '@/components/RiskSwitch'
-import { KpiStrip, PositionsTable, RiskEventsList, TradesTable } from '@/components/sim'
+import { KpiStrip, PositionsList, RiskEventsList, TradesTable } from '@/components/sim'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { PollView, friendlyError } from '@/components/LoadState'
 import { usePolling } from '@/hooks/usePolling'
 import { AutopilotBanner } from '@/pages/AutopilotPage'
 import { exchangeTime } from '@/lib/format'
 import { getRiskEvents, getSimulation, getTrades } from '@/services/api'
+
+/** Rows shown here before the full page takes over. */
+const RECENT = 5
+
+const More = ({ href, children }: { href: string; children: string }) => (
+  <a href={href} className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-xs font-medium">
+    {children} <ArrowRight className="size-3" aria-hidden />
+  </a>
+)
 
 export function OverviewPage() {
   const sim = usePolling(getSimulation, 10_000)
@@ -52,7 +57,7 @@ export function OverviewPage() {
         </Alert>
       )}
       {v?.session?.status === 'paused' && (
-        <Alert>
+        <Alert variant="warning">
           <OctagonPause />
           <AlertTitle>Paused: no new entries</AlertTitle>
           <AlertDescription>{v.session.notes || 'Open positions are still managed.'}</AlertDescription>
@@ -60,39 +65,38 @@ export function OverviewPage() {
       )}
       <AutopilotBanner />
       {v?.session && <KpiStrip v={v} />}
-      <EquityChart />
-      {v?.session && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Open positions</CardTitle>
-            <CardDescription>
-              Marked at the bid. Every position is closed before the market closes. {v.session.continuous ? 'Continuous session: no planned end.' : `Session ends ${exchangeTime(v.session.ends_at)}.`}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <PositionsTable items={v.valuation?.positions ?? []} />
-          </CardContent>
-        </Card>
-      )}
       <div className="grid gap-6 xl:grid-cols-3">
-        <Card className="xl:col-span-2">
+        <div className="min-w-0 xl:col-span-2"><EquityChart /></div>
+        {v?.session && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Open positions</CardTitle>
+              <CardDescription>
+                {v.session.continuous ? 'Continuous session: no planned end.' : `Session ends ${exchangeTime(v.session.ends_at)}.`} Everything is sold before the close.
+              </CardDescription>
+              <CardAction><More href="#/trading">All</More></CardAction>
+            </CardHeader>
+            <CardContent>
+              <PositionsList items={v.valuation?.positions ?? []} />
+            </CardContent>
+          </Card>
+        )}
+      </div>
+      <div className="grid gap-6 xl:grid-cols-3">
+        <Card className="min-w-0 xl:col-span-2">
           <CardHeader>
             <CardTitle>Recent trades</CardTitle>
+            <CardAction><More href="#/journal">Trade journal</More></CardAction>
           </CardHeader>
-          <CardContent><PollView state={trades} what="recent trades" skeleton="h-20">{(d) => <TradesTable items={d.trades} />}</PollView></CardContent>
+          <CardContent><PollView state={trades} what="recent trades" skeleton="h-20">{(d) => <TradesTable items={d.trades.slice(0, RECENT)} />}</PollView></CardContent>
         </Card>
         <Card>
           <CardHeader>
             <CardTitle>Risk events</CardTitle>
+            <CardAction><More href="#/activity">Activity log</More></CardAction>
           </CardHeader>
-          <CardContent><PollView state={events} what="risk events" skeleton="h-20">{(d) => <RiskEventsList items={d.events} />}</PollView></CardContent>
+          <CardContent><PollView state={events} what="risk events" skeleton="h-20">{(d) => <RiskEventsList items={d.events.slice(0, RECENT)} />}</PollView></CardContent>
         </Card>
-      </div>
-      <RiskToleranceCard />
-      <RegimeCard />
-      <div className="grid items-start gap-6 lg:grid-cols-2">
-        <MarketPanel />
-        <HealthPanel />
       </div>
     </div>
   )

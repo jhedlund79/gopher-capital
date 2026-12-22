@@ -16,12 +16,12 @@ How Gopher Capital tells you something is wrong while you are away, and what to 
 | Alert | Meaning | What to do |
 |---|---|---|
 | Heartbeat check is DOWN (from healthchecks.io) | The app has not pinged for 5+ minutes: crash, Mac asleep, power or internet loss | If you have open positions and the market is open, close them in the Alpaca app (below). Then check the Mac. |
-| Heartbeat reports FAIL | App alive but unhealthy (kill switch, loss halt, reconciliation halt, stale data, low disk, clock off) | Open the dashboard; the Settings > Unattended operation card lists the problems. |
+| Heartbeat reports FAIL | App alive but unhealthy (kill switch, loss halt, reconciliation halt, stale data, low disk, clock off) | Open the dashboard; the Settings > System > Unattended operation card lists the problems. |
 | Kill switch engaged | Entries blocked (you, the CLI, the phone or an account limit) | Read the reason. Release it on the dashboard only once you understand it. Releasing re-arms the weekly and drawdown limits from today's equity. |
 | Account limit: weekly loss / drawdown | Equity fell past the limit; positions were closed | Review the trades before releasing. |
 | Account limit: orders today exceeds | Possible runaway loop; entries stopped, exits keep working | Check the Activity log; report it before releasing. |
 | The Mac was asleep | Nothing ran for that time; stops were not checked | Fix the power settings (`make mac-setup`). |
-| Reconciliation mismatch | The local book and the broker disagree | Compare positions in the Alpaca dashboard; clear the halt in Settings once they match. |
+| Reconciliation mismatch | The local book and the broker disagree | Compare positions in the Alpaca dashboard; clear the halt in Risk & controls → Safeguards once they match. |
 
 ## If the Mac is unreachable and positions are open
 
@@ -29,7 +29,7 @@ The app cannot help while it is down. Use Alpaca directly:
 
 1. Open the Alpaca app or app.alpaca.markets (paper or live account, whichever is in use).
 2. Positions > Close all positions (or close each one). Orders > Cancel all.
-3. When the Mac is back, the app reconciles at startup. If its book does not match, it pauses the session and shows the mismatch; clear it in Settings once it matches.
+3. When the Mac is back, the app reconciles at startup. If its book does not match, it pauses the session and shows the mismatch; clear it in Risk & controls → Safeguards once it matches.
 
 ## Phone commands (REMOTE_KILL_TOPIC)
 
@@ -51,7 +51,7 @@ The app cannot help while it is down. Use Alpaca directly:
   `~/Library/Mobile Documents/com~apple~CloudDocs/MicroTrader` (iCloud Drive) or an external drive. The newest
   `BACKUP_OFFSITE_KEEP` (30) copies are kept. The database holds no API keys (those stay in `.env`).
 - Each copy gets a restore drill: SQLite integrity check, schema version, and order/fill counts, opened read-only.
-  A failed copy or drill sends an alert, and Settings → Unattended operation shows the `backups` check.
+  A failed copy or drill sends an alert, and Settings → System → Unattended operation shows the `backups` check.
 - `make backup-drill` runs a backup, the offsite copy and the drill now.
 - To restore: `make restore-db FILE=<path to the copy>` (it checks integrity, asks to confirm, and keeps the current database aside).
 
@@ -60,14 +60,14 @@ The app cannot help while it is down. Use Alpaca directly:
 - Logs are in `~/Library/Logs/MicroTrader`. The launchd agent sets `LOG_ROTATE_DIR` there; once an hour the server gzips any
   `*.log` over `LOG_MAX_MB` (50) to `name.1.gz` (keeping `LOG_KEEP`, 5) and truncates it in place. Re-run `make install-agents`
   once so the agent picks up the setting.
-- Settings → Unattended operation also shows API errors and latency (last 512 requests) and whether Ollama answers. A 5xx rate
+- Settings → System → Unattended operation also shows API errors and latency (last 512 requests) and whether Ollama answers. A 5xx rate
   over 5% or a p95 over 2 s fails the `api` check; with `AI_MODE=gate` an unreachable Ollama blocks new entries, never exits.
 
 ## Order updates
 
 With the paper broker on, fills arrive over Alpaca's `trade_updates` stream and are booked within about a second
 (`BROKER_TRADE_STREAM=true`, the default). If the stream drops, the app reconnects on its own and still finds fills with its
-once-a-minute check; Settings → Unattended operation shows "Order updates stream".
+once-a-minute check; Settings → System → Unattended operation shows "Order updates stream".
 
 ## Locking down reads
 
@@ -81,11 +81,11 @@ The live broker is built and locked. Nothing below happens unless you do it. Do 
 
 1. **Open a dedicated live Alpaca account** (cash account, `ACCOUNT_TYPE=cash`) with no other positions or orders: reconciliation halts on anything the app did not place. Subscribe to the SIP data plan and set `ALPACA_DATA_FEED=sip`.
 2. **Store the live keys in the Keychain:** `make live-keys` (key id starts with `AK`; the secret is typed at the `security` prompt, never on the command line or in `.env`). When macOS first asks whether the server may read the item, choose *Always Allow*. `ALPACA_API_KEY`/`ALPACA_SECRET_KEY` in `.env` stay your **paper** keys (market data).
-3. **Switch to live in dry run:** in `.env` set `TRADING_MODE=live`, `LIVE_TRADING_ENABLED=true`, `PAPER_BROKER_ENABLED=false`, keep `LIVE_DRY_RUN=true`. Restart. The badge shows **LIVE DRY RUN**. The app reads the live account (reconciliation, buying power, settled cash) and logs every order it would send: Settings → Real-money trading, and the audit log (`live_dry_run_order`). Nothing is sent. Start a new session whose capital equals the strategy's limit ($1,000 to start with).
+3. **Switch to live in dry run:** in `.env` set `TRADING_MODE=live`, `LIVE_TRADING_ENABLED=true`, `PAPER_BROKER_ENABLED=false`, keep `LIVE_DRY_RUN=true`. Restart. The badge shows **LIVE DRY RUN**. The app reads the live account (reconciliation, buying power, settled cash) and logs every order it would send on the Real money page and in the audit log (`live_dry_run_order`). Nothing is sent. Start a new session whose capital equals the strategy's limit ($1,000 to start with).
 4. **Go live:** when the dry-run orders look right, set `LIVE_DRY_RUN=false`, restart, check `make live-status` (every blocker gone), then `make arm-live` and type the phrase it shows, e.g. `ARM LIVE TRADING WITH $1000.00 AND $1000.00 FOR MY OWN BUYS`. One readiness item is the profit check (Performance page): the latest run of 30+ days with trades (finished, stopped by hand, or a continuous one still going) must have made money after all costs and beaten holding SPY. A dry run has no trades, so it is skipped; a live run counts, also a losing one. Arming needs every readiness item met and no kill switch, reconciliation halt or loss-limit halt.
-5. **Stop:** `make disarm-live` (or the Settings button) blocks new entries at once. The kill switch, a loss limit or a reconciliation halt disarms automatically and alerts. Exits, stops and cancels always keep working, so a position is never trapped.
-6. **Real-money limits:** Settings → Real-money trading. One limit for the strategy and one for the stocks you buy yourself, $1,000 each to start with, so up to $2,000 together. Consider starting lower. Raising a limit disarms, and you arm again with the new amounts in the phrase; lowering applies at once. Money at risk (cost basis of live positions + open buys + the new order) never exceeds its limit. `LIVE_MAX_CAPITAL` in `.env` is no longer used. The strategy's other limits are fixed amounts that do not follow it (Settings → risk limits: $500 invested at once, $250 in one stock, $5 risk a trade, $10 loss a day by default).
-7. **Buy a stock yourself:** Trading page → *Buy now* (D-072), once live trading is armed; in dry run the order is only logged. It is apart from the strategy: its own limit, and none of the strategy's money, slots, trades or results. The app never sells it on its own: no stop order waits at Alpaca and **no loss limit sells it**, so only you cut a loss. It goes when you press *Sell*, or with an emergency stop or the kill switch closing everything. One order is at most $500 (Settings → safeguards → largest order). What you still share, because it is one Alpaca account: the cash there (keep enough for both limits; sale proceeds settle a day later), the kill switch and arming (a weekly or drop-from-peak loss of the strategy engages the kill switch, and you cannot buy until you release it), and the 20-orders-a-day breaker. The strategy does not trade a stock you hold, and you cannot buy one it holds.
+5. **Stop:** `make disarm-live` (or the button on the Real money page) blocks new entries at once. The kill switch, a loss limit or a reconciliation halt disarms automatically and alerts. Exits, stops and cancels always keep working, so a position is never trapped.
+6. **Real-money limits:** set on the Real money page. One limit for the strategy and one for the stocks you buy yourself, $1,000 each to start with, so up to $2,000 together. Consider starting lower. Raising a limit disarms, and you arm again with the new amounts in the phrase; lowering applies at once. Money at risk (cost basis of live positions + open buys + the new order) never exceeds its limit. `LIVE_MAX_CAPITAL` in `.env` is no longer used. The strategy's other limits are fixed amounts that do not follow it (Settings → risk limits: $500 invested at once, $250 in one stock, $5 risk a trade, $10 loss a day by default).
+7. **Buy a stock yourself:** Positions & orders page → *Buy now* (D-072), once live trading is armed; in dry run the order is only logged. It is apart from the strategy: its own limit, and none of the strategy's money, slots, trades or results. The app never sells it on its own: no stop order waits at Alpaca and **no loss limit sells it**, so only you cut a loss. It goes when you press *Sell*, or with an emergency stop or the kill switch closing everything. One order is at most $500 (Settings → safeguards → largest order). What you still share, because it is one Alpaca account: the cash there (keep enough for both limits; sale proceeds settle a day later), the kill switch and arming (a weekly or drop-from-peak loss of the strategy engages the kill switch, and you cannot buy until you release it), and the 20-orders-a-day breaker. The strategy does not trade a stock you hold, and you cannot buy one it holds.
 8. **Back to paper:** set `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, restart. The arming state is cleared at startup.
 
 While live, every autopilot change waits for your approval, and the AI stays advisory only.

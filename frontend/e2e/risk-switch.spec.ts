@@ -2,14 +2,14 @@ import { expect, test } from '@playwright/test'
 
 import { mockApi } from './mockApi'
 
-// Risk tolerance from the header, the Overview card and the command palette.
+// Risk tolerance from the header, the Risk & controls card and the command palette.
 // With SCREENS=dir it also captures the menu and the confirm popover.
 const dir = process.env.SCREENS
 test.use({ viewport: { width: 1440, height: 1000 } })
 test.beforeEach(async ({ page }) => mockApi(page))
 
 test('header switch confirms, applies and refreshes the active profile', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/#/controls')
   const sw = page.getByTestId('risk-switch')
   await expect(sw).toContainText('Balanced')
   await sw.click()
@@ -24,7 +24,7 @@ test('header switch confirms, applies and refreshes the active profile', async (
   await expect(page.getByTestId('toaster')).toContainText('Risk tolerance: Aggressive')
   await expect(confirm).toBeHidden()
   await expect(sw).toContainText('Aggressive')
-  // The Overview card follows without a reload.
+  // The card on the page follows without a reload.
   await expect(page.getByTestId('risk-tolerance-card').getByRole('radio', { name: /Aggressive/ })).toHaveAttribute('aria-checked', 'true')
 })
 
@@ -37,8 +37,8 @@ test('cancel leaves the profile unchanged', async ({ page }) => {
   await expect(page.getByTestId('risk-switch')).toContainText('Balanced')
 })
 
-test('overview card switches with a confirm step', async ({ page }) => {
-  await page.goto('/')
+test('limits card switches with a confirm step', async ({ page }) => {
+  await page.goto('/#/controls')
   const card = page.getByTestId('risk-tolerance-card')
   await card.getByRole('radio', { name: /Conservative/ }).click()
   await expect(page.getByTestId('risk-confirm')).toContainText('Switch to Conservative?')

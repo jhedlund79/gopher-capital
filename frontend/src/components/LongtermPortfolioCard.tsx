@@ -2,7 +2,7 @@ import { Wallet } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import { CompareChart, type CompareSeries } from '@/components/CompareChart'
-import { Empty, Kpi } from '@/components/sim'
+import { Empty, Kpi, KpiGroup } from '@/components/sim'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -10,7 +10,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { sessionDay, usd } from '@/lib/format'
+import { sessionDay, tone, usd } from '@/lib/format'
 import type { LongtermPortfolio } from '@/types/longterm'
 
 const pct = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x * 100).toFixed(1)}%`
@@ -64,7 +64,7 @@ export function LongtermPortfolioCard({ p, busy, onStart, onStop }: {
       p && p.points.length > 1
         ? [
             { key: 'p', label: 'Paper portfolio', points: p.points.map((x) => ({ time: `${x.date}T21:00:00Z`, equity_cents: x.value_cents })) },
-            { key: 'b', label: `Hold ${p.benchmark}`, points: p.points.map((x) => ({ time: `${x.date}T21:00:00Z`, equity_cents: x.benchmark_cents })) },
+            { key: 'b', label: `Hold ${p.benchmark}`, points: p.points.map((x) => ({ time: `${x.date}T21:00:00Z`, equity_cents: x.benchmark_cents })), benchmark: true },
           ]
         : [],
     [p],
@@ -81,7 +81,7 @@ export function LongtermPortfolioCard({ p, busy, onStart, onStop }: {
         </CardDescription>
         {p && (
           <CardAction className="flex items-center gap-2">
-            <Badge variant={p.active ? 'default' : 'outline'}>{p.active ? 'Running' : 'Stopped'}</Badge>
+            <Badge variant={p.active ? 'success' : 'outline'}>{p.active ? 'Running' : 'Stopped'}</Badge>
             {p.active && (
               <Dialog>
                 <DialogTrigger asChild>
@@ -105,12 +105,12 @@ export function LongtermPortfolioCard({ p, busy, onStart, onStop }: {
       <CardContent className="space-y-5">
         {p && s && (
           <>
-            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <KpiGroup className="lg:grid-cols-4">
               <Kpi label="Value" value={usd(s.value_cents)} sub={`started with ${usd(p.capital_cents)}`} />
-              <Kpi label="Return" value={pct(s.return)} sub={`${p.benchmark} ${pct(s.benchmark_return)}`} />
+              <Kpi label="Return" value={<span className={tone(s.return)}>{pct(s.return)}</span>} sub={`${p.benchmark} ${pct(s.benchmark_return)}`} />
               <Kpi label="Worst drop" value={pct(-s.max_drawdown)} sub={`${p.benchmark} ${pct(-s.benchmark_max_drawdown)}`} />
               <Kpi label="Trading costs" value={usd(s.costs_cents)} sub={`${s.trading_days} trading day${s.trading_days === 1 ? '' : 's'}`} />
-            </div>
+            </KpiGroup>
             {p.active && p.trades.length === 0 && !p.pending && <Empty>The first ranking runs outside trading hours (before 8 AM or after 5 PM New York time).</Empty>}
             {p.pending && (
               <p className="text-sm" data-testid="lt-pending">
@@ -135,7 +135,7 @@ export function LongtermPortfolioCard({ p, busy, onStart, onStop }: {
                         {x.stale && <Badge variant="outline" className="ml-2 font-sans" title="No current prices: renamed or delisted? It keeps its last value until the next monthly update sells it.">No price</Badge>}
                       </TableCell>
                       <TableCell className="text-right tabular-nums">{usd(x.value_cents)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{pct(x.cost_cents ? x.value_cents / x.cost_cents - 1 : 0)}</TableCell>
+                      <TableCell className={`text-right tabular-nums ${tone(x.value_cents - x.cost_cents)}`}>{pct(x.cost_cents ? x.value_cents / x.cost_cents - 1 : 0)}</TableCell>
                     </TableRow>
                   ))}
                   <TableRow>

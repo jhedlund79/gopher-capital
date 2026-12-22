@@ -92,7 +92,7 @@ export function AnalysisTrace({ analysis: a, mode, minConfidence = 0, numCtx, de
         <span className="flex min-w-0 items-center gap-2">
           <span className="font-mono text-sm font-medium">{a.symbol}</span>
           {a.valid && r ? (
-            <Badge variant={r.action === 'BUY' ? 'default' : 'outline'}>
+            <Badge variant={r.action === 'BUY' ? 'success' : 'outline'}>
               {r.action} {r.confidence.toFixed(2)}
             </Badge>
           ) : (

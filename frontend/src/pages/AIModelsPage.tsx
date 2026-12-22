@@ -1,7 +1,7 @@
 import { Check, CircleAlert, Info, Minus, Settings2, TrendingDown, TrendingUp, Trophy, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
-import { Empty, Kpi } from '@/components/sim'
+import { Empty, Kpi, KpiGroup } from '@/components/sim'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -25,13 +25,13 @@ const signedPct = (v: number | null | undefined, digits = 1) =>
 const secs = (ms: number) => (ms ? `${(ms / 1000).toFixed(1)}s` : '—')
 const roleLabel: Record<LeaderboardModel['role'], string> = { primary: 'Primary', shadow: 'Shadow', 'primary+shadow': 'Primary · shadow' }
 
-/** Accuracy with a thin bar (chart-2). */
+/** Accuracy with a thin bar. */
 function Meter({ value }: { value: number | null }) {
   if (value === null) return <span className="text-muted-foreground">—</span>
   return (
     <span className="inline-flex items-center justify-end gap-2">
       <span className="bg-muted hidden h-1.5 w-16 overflow-hidden rounded-full lg:block" aria-hidden>
-        <span className="bg-chart-2 block h-full rounded-full" style={{ width: `${Math.max(2, Math.min(100, value))}%` }} />
+        <span className="bg-info block h-full rounded-full" style={{ width: `${Math.max(2, Math.min(100, value))}%` }} />
       </span>
       <span className="w-12 text-right font-semibold tabular-nums">{pctText(value, 1)}</span>
     </span>
@@ -121,7 +121,7 @@ function Quadrant({ label, value, sub, strong }: { label: string; value: number;
 }
 
 /** Verdict mix colours from the chart palette (D-029). */
-const mixColor: Record<string, string> = { BUY: 'bg-chart-up', SELL: 'bg-chart-down', HOLD: 'bg-chart-3', NO_ACTION: 'bg-chart-4' }
+const mixColor: Record<string, string> = { BUY: 'bg-chart-up', SELL: 'bg-chart-down', HOLD: 'bg-chart-neutral', NO_ACTION: 'bg-chart-neutral' }
 
 function ModelDetail({ m, minConfidence }: { m: LeaderboardModel; minConfidence: number }) {
   const mix = [
@@ -254,15 +254,13 @@ function Body({ b }: { b: Leaderboard }) {
           </AlertDescription>
         </Alert>
       )}
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+      <KpiGroup className="grid-cols-1 sm:grid-cols-3">
         <Kpi label="Signals reviewed" value={b.signals} sub={`${b.resolved} with a known outcome`} />
         <Kpi label="Strategy alone" value={pctText(b.baseline.win_rate_pct, 1)}
           sub={b.baseline.resolved ? `win rate · avg ${signedPct(b.baseline.avg_return_pct, 2)}` : 'needs resolved signals'} />
         <Kpi label="Leader" value={<span className="block truncate font-mono text-lg">{leader?.model ?? '—'}</span>}
           sub={leader ? `${pctText(leader.accuracy_pct, 1)} accuracy · ${signedPct(leader.lift_pct)} lift` : 'needs resolved signals'} />
-        <Kpi label="Gate threshold" value={`${Math.round(b.min_confidence * 100)}%`}
-          sub={b.primary_model ? <span className="font-mono">{b.primary_model}</span> : 'AI off: no primary model'} />
-      </div>
+      </KpiGroup>
       <Card>
         <CardHeader>
           <CardTitle>Leaderboard</CardTitle>
@@ -272,7 +270,7 @@ function Body({ b }: { b: Leaderboard }) {
           {b.models.length ? <LeaderTable b={b} selected={selected?.model ?? ''} onSelect={setPicked} /> : <Empty>No model verdicts yet.</Empty>}
         </CardContent>
       </Card>
-      <div className="grid items-start gap-6 xl:grid-cols-3">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-3">
         {selected ? <ModelDetail m={selected} minConfidence={b.min_confidence} /> : <Card><CardContent><Empty>Nothing to show yet.</Empty></CardContent></Card>}
         <Card className="xl:col-span-2">
           <CardHeader>
@@ -293,7 +291,8 @@ function Body({ b }: { b: Leaderboard }) {
   )
 }
 
-export function AIModelsPage() {
+/** Leaderboard of the configured and shadow models (Local AI → Models). */
+export function ModelLeaderboard() {
   const [days, setDays] = useState<number>(30)
   const load = useMemo(() => (s: AbortSignal) => getLeaderboard(days, s), [days])
   const res = usePolling(load, 60_000, LEADERBOARD_EVENTS)
@@ -312,13 +311,13 @@ export function AIModelsPage() {
         <div className="flex items-center gap-2">
           <ToggleGroup type="single" variant="outline" size="sm" value={String(days)} onValueChange={(v) => v && setDays(Number(v))} aria-label="Period">
             {RANGES.map((r) => (
-              <ToggleGroupItem key={r} value={String(r)} className="data-[state=on]:bg-foreground data-[state=on]:text-background px-3 tabular-nums">
+              <ToggleGroupItem key={r} value={String(r)} className="px-3 tabular-nums">
                 {r}d
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
           <Button variant="outline" size="sm" asChild>
-            <a href="#/settings">
+            <a href="#/settings?tab=ai">
               <Settings2 /> Shadow models
             </a>
           </Button>

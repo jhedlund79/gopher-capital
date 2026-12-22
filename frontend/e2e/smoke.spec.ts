@@ -22,7 +22,6 @@ test('scanner page draws the price chart', async ({ page }) => {
 
 test('controls are authorized automatically and report API errors', async ({ page }) => {
   await page.goto('/#/controls')
-  await expect(page.getByTestId('token-auto')).toBeVisible()
   await expect(page.getByLabel('API token')).toHaveCount(0)
   const pause = page.getByRole('button', { name: 'Pause entries' })
   await expect(pause).toBeEnabled()
@@ -48,7 +47,7 @@ test('backtesting page shows runs, metrics, curve and trades', async ({ page }) 
   await expect(page.getByTestId('backtest-detail').getByTestId('equity-chart')).toBeVisible()
   await expect(page.getByText('Profit factor')).toBeVisible()
   const run = page.getByRole('button', { name: 'Run backtest' })
-  await expect(page.getByTestId('token-auto')).toBeVisible()
+  await expect(run).toBeEnabled()
   await run.click()
   await expect(page.getByText('invalid or missing API token')).toBeVisible()
 })
@@ -66,4 +65,21 @@ test('theme toggle switches light and dark and is remembered', async ({ page }) 
   await page.getByRole('button', { name: 'Color theme' }).click()
   await page.getByRole('menuitemradio', { name: 'Match system theme' }).click()
   await expect(html).toHaveClass(/dark/)
+})
+
+test('no page or tab is wider than a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const paths = [
+    '/', '/trading', '/trading?tab=orders', '/trading?tab=fills', '/journal', '/performance', '/scanner', '/portfolios',
+    '/longterm?tab=portfolio', '/longterm?tab=backtest', '/longterm?tab=settings', '/daily?tab=paper', '/ai', '/ai?tab=models', '/lab',
+    '/backtest', '/autopilot', '/autopilot?tab=guardrails', '/reports', '/reports?tab=daily', '/activity', '/controls',
+    '/controls?tab=limits', '/controls?tab=filters', '/controls?tab=safeguards', '/controls?tab=costs', '/real-money',
+    '/settings', '/settings?tab=strategies', '/settings?tab=ai', '/settings?tab=alerts', '/settings?tab=system',
+  ]
+  for (const path of paths) {
+    await page.goto(`/#${path}`)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect(page.locator('main [data-slot=skeleton]')).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(390)
+  }
 })

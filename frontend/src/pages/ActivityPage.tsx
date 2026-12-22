@@ -30,8 +30,8 @@ const timeFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York',
 
 function SeverityIcon({ s }: { s: ActivityItem['severity'] }) {
   const cls = 'size-4 shrink-0'
-  if (s === 'critical') return <AlertOctagon className={cls} aria-label="critical" />
-  if (s === 'warn') return <AlertTriangle className={cn(cls, 'text-foreground')} aria-label="warning" />
+  if (s === 'critical') return <AlertOctagon className={cn(cls, 'text-negative')} aria-label="critical" />
+  if (s === 'warn') return <AlertTriangle className={cn(cls, 'text-warning')} aria-label="warning" />
   return <Info className={cn(cls, 'text-muted-foreground')} aria-label="info" />
 }
 
@@ -112,13 +112,15 @@ export function ActivityPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <ToggleGroup type="single" variant="outline" size="sm" value={filter} onValueChange={(v) => v && setFilter(v)} aria-label="Category">
-          {categories.map((c) => (
-            <ToggleGroupItem key={c.value} value={c.value} className="data-[state=on]:bg-foreground data-[state=on]:text-background px-3">
-              {c.label}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
+        <div className="max-w-full overflow-x-auto">
+          <ToggleGroup type="single" variant="outline" size="sm" value={filter} onValueChange={(v) => v && setFilter(v)} aria-label="Category">
+            {categories.map((c) => (
+              <ToggleGroupItem key={c.value} value={c.value} className="px-3">
+                {c.label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </div>
         <div className="relative min-w-56 flex-1">
           <Search className="text-muted-foreground pointer-events-none absolute top-2.5 left-2.5 size-4" />
           <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search events, e.g. AAPL, halted, rejected" className="pl-8" aria-label="Search activity" />

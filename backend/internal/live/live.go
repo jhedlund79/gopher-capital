@@ -16,7 +16,7 @@
 //     are never blocked: disarming must not trap a position.
 //   - Money at risk (cost basis of live positions plus open buys plus the
 //     new order) may never exceed its limit. The strategy and the stocks the
-//     owner buys by hand (D-072) each have their own, set in Settings.
+//     owner buys by hand (D-072) each have their own, set on the Real money page.
 //     Raising one disarms.
 //
 // Nothing in the app arms itself: no setting, autopilot change, AI output
@@ -103,7 +103,7 @@ type Config struct {
 	Active bool
 	// DryRun: log orders, send none (LIVE_DRY_RUN).
 	DryRun bool
-	// Limits apply until others are saved in Settings.
+	// Limits apply until others are saved on the Real money page.
 	Limits Limits
 }
 

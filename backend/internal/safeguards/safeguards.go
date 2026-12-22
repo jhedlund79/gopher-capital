@@ -481,7 +481,7 @@ func (m *Manager) Reconcile(ctx context.Context) (ReconcileState, error) {
 			s.Halted, s.HaltedAt = true, &now
 			m.trip(ctx, "reconciliation halted on a mismatch")
 			m.d.Alert(ctx, "risk_halt", "Reconciliation mismatch: entries halted",
-				fmt.Sprintf("%d problem(s), e.g. %s. Check the broker account, then clear the halt in Settings.", len(problems), problems[0]))
+				fmt.Sprintf("%d problem(s), e.g. %s. Check the broker account, then clear the halt in Risk & controls → Safeguards.", len(problems), problems[0]))
 		}
 	}
 	return s, m.save(ctx, KeyReconcile, s)
