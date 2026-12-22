@@ -83,7 +83,14 @@ func VerifyBackup(ctx context.Context, path string, wantSchema int, now time.Tim
 		r.Detail = err.Error()
 		return r
 	}
-	u := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&immutable=1"}
+	// The path must be absolute: in file://data/backups/x.db SQLite would
+	// take "data" as the URI host and refuse to open the file.
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		r.Detail = err.Error()
+		return r
+	}
+	u := url.URL{Scheme: "file", Path: abs, RawQuery: "mode=ro&immutable=1"}
 	db, err := sql.Open("sqlite", u.String())
 	if err != nil {
 		r.Detail = err.Error()
