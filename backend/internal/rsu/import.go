@@ -315,7 +315,13 @@ func parseRows(t table, header int, m map[field]int, symbol string) parsed {
 			}
 		} else {
 			v := Vest{Date: date, Grant: r.grant, Shares: microShares(shares), Source: "import"}
-			if raw := get(fPrice); raw != "" {
+			number := func(f field) string { // "--" and "N/A" mean not known yet
+				if raw := get(f); strings.ContainsAny(raw, "0123456789") {
+					return raw
+				}
+				return ""
+			}
+			if raw := number(fPrice); raw != "" {
 				p, err := parseNumber(raw)
 				if err != nil || p < 0 {
 					out.skip(line, "the price cannot be read")
@@ -323,14 +329,14 @@ func parseRows(t table, header int, m map[field]int, symbol string) parsed {
 				}
 				v.Price = PriceFromFloat(p)
 			}
-			if raw := get(fWithheld); raw != "" {
+			if raw := number(fWithheld); raw != "" {
 				w, err := parseNumber(raw)
 				if err != nil {
 					out.skip(line, "the shares withheld cannot be read")
 					continue
 				}
 				v.Withheld, v.WithheldKnown = microShares(math.Abs(w)), true
-			} else if raw := get(fNet); raw != "" {
+			} else if raw := number(fNet); raw != "" {
 				n, err := parseNumber(raw)
 				if err != nil {
 					out.skip(line, "the net shares cannot be read")

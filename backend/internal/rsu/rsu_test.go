@@ -386,6 +386,9 @@ func TestLessThanOneShareForTaxes(t *testing.T) {
 }
 
 func TestSmallImportTraps(t *testing.T) {
+	if pl := planOf(t, "Vest Date,Quantity,Price,Shares Withheld\n2027-01-15,25,--,N/A\n", nil, nil); pl.Adds != 1 || pl.Changes[0].Vest.Price != 0 || pl.Changes[0].Vest.WithheldKnown {
+		t.Errorf("placeholders: %+v", pl)
+	}
 	if pl := planOf(t, "Vest Date,Transaction Type,Quantity\n01/15/2026,Release,100\n01/15/2026,Sell,35\n", nil, nil); pl.Adds != 1 {
 		t.Errorf("a sale became a vest: %+v", pl)
 	}

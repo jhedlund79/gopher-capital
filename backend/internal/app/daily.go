@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"maps"
 	"math"
-	"slices"
 	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/backtest"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/daily"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/reports"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
 )
 
@@ -21,11 +21,13 @@ func (a *App) buildDaily(ctx context.Context) {
 	monthly := money.Nearest(a.cfg.MarketDataMonthlyCost)
 	o := daily.Options{Base: a.btCtx, Store: a.db.Daily(), MonthlyData: monthly, Logger: a.log.With("component", "daily"),
 		Intraday: func(ctx context.Context) (*daily.Intraday, error) {
-			id, hash, err := backtest.Identity(a.backtestConfig())
+			cfg := a.backtestConfig()
+			limits := cfg.Limits
+			id, hash, err := backtest.Identity(cfg)
 			if err != nil {
 				return nil, err
 			}
-			return LongestIntraday(ctx, a.db.Backtests(), a.settings.Symbols(), id, hash, money.FromDollars(int64(a.cfg.SimulationStartingCapital)), monthly)
+			return LongestIntraday(ctx, a.db.Backtests(), a.settings.Symbols(), id, hash, &limits, money.FromDollars(int64(a.cfg.SimulationStartingCapital)), monthly)
 		}}
 	if a.cfg.AlpacaConfigured() {
 		o.Data, o.Calendar = a.market, a.market.Calendar
@@ -38,8 +40,10 @@ func (a *App) buildDaily(ctx context.Context) {
 // exactly the configured symbols and with the strategies and parameters named
 // by id and hash count, with the configured capital (the limits are in dollars)
 // and with prices for the whole range, and without the AI review: anything else says nothing about the
-// strategy as it trades. An empty id takes those of the newest such run.
-func LongestIntraday(ctx context.Context, st *storage.BacktestStore, symbols []string, id, hash string, capital, monthly money.Cents) (*daily.Intraday, error) {
+// strategy as it trades. So do runs under other limits, and those from before
+// the cost model of D-065. An empty id or nil limits take those of the newest
+// such run.
+func LongestIntraday(ctx context.Context, st *storage.BacktestStore, symbols []string, id, hash string, limits *risk.Limits, capital, monthly money.Cents) (*daily.Intraday, error) {
 	list, err := st.List(ctx, 500) // newest first
 	if err != nil {
 		return nil, err
@@ -61,16 +65,20 @@ func LongestIntraday(ctx context.Context, st *storage.BacktestStore, symbols []s
 			fits = append(fits, x)
 		}
 	}
-	slices.SortStableFunc(fits, func(a, b backtest.Summary) int { return b.Metrics.Sessions - a.Metrics.Sessions })
 	var best *backtest.Summary
-	for i := range fits {
-		ok, err := hasPrices(ctx, st, fits[i].ID)
+	for i := range fits { // newest first, so the first of equals stays
+		r, err := loadRun(ctx, st, fits[i].ID)
 		if err != nil {
 			return nil, err
 		}
-		if ok {
+		if !r.usable() {
+			continue
+		}
+		if limits == nil {
+			limits = &r.Limits
+		}
+		if activeLimits(r.Limits) == activeLimits(*limits) && (best == nil || fits[i].Metrics.Sessions > best.Metrics.Sessions) {
 			best = &fits[i]
-			break
 		}
 	}
 	if best == nil {
@@ -93,28 +101,48 @@ func LongestIntraday(ctx context.Context, st *storage.BacktestStore, symbols []s
 		ReturnAfterData: float64(m.NetPnL-cost) / float64(m.StartingCapital)}, nil
 }
 
-// hasPrices reports whether every symbol of a saved run could be evaluated
-// for nearly all of its range. Runs without price history are saved too.
-func hasPrices(ctx context.Context, st *storage.BacktestStore, id string) (bool, error) {
+// savedRun is what a saved backtest says about how it was made.
+type savedRun struct {
+	Request struct {
+		Symbols []string `json:"symbols"`
+	} `json:"request"`
+	Limits      risk.Limits                    `json:"limits"`
+	Assumptions map[string]any                 `json:"assumptions"`
+	Diagnostics map[string]backtest.SymbolDiag `json:"diagnostics"`
+}
+
+func loadRun(ctx context.Context, st *storage.BacktestStore, id string) (r savedRun, err error) {
 	raw, err := st.Get(ctx, id)
 	if err != nil {
-		return false, err
+		return r, err
 	}
-	var r struct {
-		Request struct {
-			Symbols []string `json:"symbols"`
-		} `json:"request"`
-		Diagnostics map[string]backtest.SymbolDiag `json:"diagnostics"`
-	}
-	if err := json.Unmarshal(raw, &r); err != nil {
-		return false, err
+	return r, json.Unmarshal(raw, &r)
+}
+
+// usable reports whether the run has the costs of D-065 and every symbol
+// could be evaluated for nearly all of its range. Runs without price history
+// are saved too.
+func (r savedRun) usable() bool {
+	if _, ok := r.Assumptions["spread_bps_average"]; !ok {
+		return false
 	}
 	for _, s := range r.Request.Symbols {
 		if d := r.Diagnostics[s]; d.Scans == 0 || float64(d.Evaluated) < 0.8*float64(d.Scans) {
-			return false, nil
+			return false
 		}
 	}
-	return true, nil
+	return true
+}
+
+// activeLimits clears the settings of rules that are off.
+func activeLimits(l risk.Limits) risk.Limits {
+	if !l.RisingStop {
+		l.RisingStopStartR, l.RisingStopDistanceR = 0, 0
+	}
+	if !l.LimitSimilar {
+		l.MaxCorrelation = 0
+	}
+	return l
 }
 
 func symbolSet(symbols []string) map[string]bool {

@@ -103,7 +103,15 @@ func (s *server) registerRSU(mux *http.ServeMux) {
 		return v, true
 	}
 
-	mux.HandleFunc("GET /api/v1/rsu", view)
+	mux.HandleFunc("GET /api/v1/rsu", func(w http.ResponseWriter, r *http.Request) {
+		// Private numbers: without read auth, a website that points its own
+		// name at this machine (DNS rebinding) must not read them.
+		if !s.o.ReadAuth && !loopbackHost(r.Host) {
+			writeError(w, http.StatusForbidden, "open the dashboard on localhost, or set API_READ_AUTH=true")
+			return
+		}
+		view(w, r)
+	})
 	mux.HandleFunc("PUT /api/v1/rsu/settings", func(w http.ResponseWriter, r *http.Request) {
 		var b rsu.Settings
 		if decode(w, r, 4<<10, &b) {

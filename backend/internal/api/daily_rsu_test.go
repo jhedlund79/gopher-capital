@@ -24,9 +24,11 @@ func TestDailyAndRSUEndpoints(t *testing.T) {
 	}
 	defer db.Close()
 	h := NewHandler(Options{Store: fakeStore{}, APIToken: "tok", Daily: daily.New(ctx, daily.Options{Store: db.Daily()}), RSU: rsu.New(db.RSU(), nil, nil, nil)})
+	host := "localhost:8080"
 	do := func(method, path, body string, auth bool, want int) []byte {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Host = host
 		if auth {
 			req.Header.Set("Authorization", "Bearer tok")
 		}
@@ -46,6 +48,10 @@ func TestDailyAndRSUEndpoints(t *testing.T) {
 	do("POST", "/api/v1/daily/paper/start", `{"rule":"rotation"}`, true, http.StatusServiceUnavailable)
 	do("POST", "/api/v1/daily/paper/stop", "", true, http.StatusConflict)
 
+	host = "rebound.example"
+	do("GET", "/api/v1/rsu", "", false, http.StatusForbidden)
+	host = "localhost:8080"
+	do("GET", "/api/v1/rsu", "", false, 200)
 	do("POST", "/api/v1/rsu/vests", `{"date":"2026-01-15","shares":10}`, false, http.StatusUnauthorized)
 	do("POST", "/api/v1/rsu/vests", `{"date":"15/01/2026","shares":10}`, true, http.StatusBadRequest)
 	var v rsu.View

@@ -2314,6 +2314,7 @@ paths:
       operationId: getRsu
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RsuView" } } } }
+        "403": { description: Asked through another host name than localhost while API_READ_AUTH is off }
   /rsu/settings:
     put:
       summary: Set the stock and the other savings (null = not entered)
