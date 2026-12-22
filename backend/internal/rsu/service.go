@@ -1,6 +1,7 @@
 package rsu
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -99,7 +100,7 @@ func (s *Service) View(ctx context.Context) (View, error) {
 		return View{}, err
 	}
 	v, err := Compute(set, q, vests, sales, market.ExchangeDate(s.now()))
-	v.QuoteError, v.SplitNote = s.quoteErr, splitNote(s.splits, set.Symbol, v.Lots, v.Today)
+	v.QuoteError, v.SplitNote = s.quoteErr, splitNote(s.splits, set.Symbol, v.Lots, cmp.Or(q.Date, v.Today)) // until the first close after a split, price and shares are both old
 	if s.splitErr != "" && len(v.Lots) > 0 {
 		v.SplitNote = strings.TrimSpace(v.SplitNote + " Stock splits could not be looked up, so the numbers here may miss a recent one. The app keeps trying. (" + s.splitErr + ")")
 	}
@@ -107,12 +108,13 @@ func (s *Service) View(ctx context.Context) (View, error) {
 }
 
 // splitNote warns when the stock split after a vest that is still held, or
-// after a later vest was entered in old shares: the price is per new share, while the vests are what was entered. They are not
-// changed here, because a later download may already have the new numbers.
-func splitNote(splits []market.Split, symbol string, lots []Lot, today string) string {
+// after a later vest was entered in old shares: the price of day asOf is per
+// new share, while the vests are what was entered. They are not changed here,
+// because a later download may already have the new numbers.
+func splitNote(splits []market.Split, symbol string, lots []Lot, asOf string) string {
 	var notes []string
 	for _, x := range splits {
-		if x.Symbol != symbol || x.ExDate > today || x.Ratio() <= 0 {
+		if x.Symbol != symbol || x.ExDate > asOf || x.Ratio() <= 0 {
 			continue
 		}
 		if slices.ContainsFunc(lots, func(l Lot) bool {

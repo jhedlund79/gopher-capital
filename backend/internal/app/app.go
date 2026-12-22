@@ -82,7 +82,6 @@ type App struct {
 	// monthlyRetry is the month whose report still has to reach the phone.
 	// Used by monthlyLoop only.
 	monthlyRetry string
-	monthlySince time.Time      // when the monthly loop started
 	daily        *daily.Service // daily strategies on free data (research only, D-067)
 	rsu          *rsu.Service   // company stock tracker (D-069)
 	lab          *lab.Lab       // AI strategy lab (lab.go)

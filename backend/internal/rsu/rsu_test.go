@@ -517,6 +517,17 @@ func TestAnotherGrantIsNotTheSameVest(t *testing.T) {
 	}
 }
 
+func TestMarketPriceDoesNotReplaceThePriceAtVest(t *testing.T) {
+	v := *planOf(t, "Vest Date,Quantity,Price\n01/15/2026,10,300\n", nil, nil).Changes[0].Vest
+	v.ID = 1
+	if pl := planOf(t, "Vest Date,Quantity,Market Price\n01/15/2026,10,390\n", []Vest{v}, nil); pl.Same != 1 {
+		t.Errorf("market price: %+v", pl.Changes[0].Vest)
+	}
+	if pl := planOf(t, "Vest Date,Quantity,Price\n01/15/2026,10,301\n", []Vest{v}, nil); pl.Updates != 1 || !strings.Contains(pl.Changes[0].Reason, "$300.00 to $301.00") {
+		t.Errorf("corrected price: %+v", pl)
+	}
+}
+
 func TestSmallImportTraps(t *testing.T) {
 	if v := planOf(t, "Vest Date,Quantity,Shares Vested,Price,Vest Date FMV\n1/15/2026,100,25,0,312.44\n", nil, nil).Changes[0].Vest; v.Shares != sh(25) || v.Price != PriceFromFloat(312.44) {
 		t.Errorf("general titles won over those of the vest: %+v", v)

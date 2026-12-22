@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/daily"
@@ -123,6 +124,22 @@ func lastSessionOf(cal *market.Calendar, month string) string {
 	return last
 }
 
+// monthlyWaiting returns when the month's report was first held back. It is
+// stored, so nightly restarts do not start the wait again.
+func (a *App) monthlyWaiting(ctx context.Context, month string, now time.Time) (time.Time, error) {
+	const key = "monthly.waiting"
+	kv, err := a.db.Insights().Settings(ctx)
+	if err != nil {
+		return now, err
+	}
+	if m, at, ok := strings.Cut(kv[key], " "); ok && m == month {
+		if t, err := time.Parse(time.RFC3339, at); err == nil {
+			return t, nil
+		}
+	}
+	return now, a.db.Insights().PutSettings(ctx, map[string]string{key: month + " " + now.UTC().Format(time.RFC3339)}, now)
+}
+
 // monthlyStep sends last month's report once. It returns whether there is
 // nothing left to do for that month.
 func (a *App) monthlyStep(ctx context.Context, now time.Time) (bool, error) {
@@ -135,16 +152,21 @@ func (a *App) monthlyStep(ctx context.Context, now time.Time) (bool, error) {
 		return sent, err
 	}
 	lastDay := ""
-	if cal, err := a.market.CachedCalendar(ctx); err == nil {
-		lastDay = lastSessionOf(cal, month)
+	if start, err := time.ParseInLocation("2006-01", month, market.Exchange); err == nil {
+		if cal, err := a.market.StoredCalendar(ctx, start, start.AddDate(0, 1, -1)); err == nil {
+			lastDay = lastSessionOf(cal, month)
+		}
 	}
 	m, upToDate, err := a.MonthlyReport(ctx, month, lastDay)
 	nothing := errors.Is(err, ErrNothingToReport)
 	if err != nil && !nothing {
 		return false, err
 	}
-	if !upToDate && (day <= monthlyWait || day <= 2*monthlyWait && now.Sub(a.monthlySince) < 24*time.Hour) { // the portfolios catch up in the evening
-		return false, nil
+	if !upToDate {
+		since, err := a.monthlyWaiting(ctx, month, now)
+		if err != nil || day <= monthlyWait || now.Sub(since) < 24*time.Hour { // the portfolios catch up in the evening
+			return false, err
+		}
 	}
 	if nothing {
 		return true, nil
@@ -174,7 +196,6 @@ func (a *App) monthlyLoop(ctx context.Context) {
 	t := time.NewTicker(15 * time.Minute)
 	defer t.Stop()
 	done := ""
-	a.monthlySince = time.Now()
 	for {
 		now := time.Now()
 		if month, _ := monthlyDue(now); month != "" && month != done {

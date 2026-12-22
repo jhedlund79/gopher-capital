@@ -123,6 +123,7 @@ type parsedRow struct {
 	order    string
 	grant    string
 	note     string // shown when the line is added
+	today    bool   // the price is from a market price column, which can be today's
 }
 
 // Skipped is a line that was not imported.
@@ -349,6 +350,7 @@ func parseRows(t table, header int, m map[field]int, symbol string) parsed {
 					continue
 				}
 				v.Price = PriceFromFloat(p)
+				r.today = strings.HasPrefix(normalize(t.rows[header][m[fPrice]]), "market")
 			}
 			taxes := number(fWithheld)
 			if w, err := parseNumber(taxes); err != nil || w == 0 {
@@ -663,8 +665,10 @@ func planVests(rows []parsedRow, vests []Vest, sales []Sale) []Change {
 		if old.Key != "" { // stays recognisable in the report it came from
 			v.Key = old.Key
 		}
-		if v.Price == 0 {
+		if v.Price == 0 || r.today && old.Price != 0 {
 			v.Price = old.Price
+		} else if old.Price != 0 && v.Price != old.Price && old.Source != "manual" {
+			c.Reason = fmt.Sprintf("the price at vest changes from $%.2f to $%.2f", float64(old.Price)/float64(money.ShareUnit), float64(v.Price)/float64(money.ShareUnit))
 		}
 		if !v.WithheldKnown {
 			v.Withheld, v.WithheldKnown = old.Withheld, old.WithheldKnown
