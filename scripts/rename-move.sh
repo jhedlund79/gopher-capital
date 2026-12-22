@@ -5,7 +5,9 @@
 #
 # Usage: scripts/rename-move.sh needed   exit 0 when something is left to move
 #        scripts/rename-move.sh check    exit 1 when the move would not be safe
-#        scripts/rename-move.sh run      do the move and start the new agents
+#        scripts/rename-move.sh files    stop the server and move everything but the agents
+#        scripts/rename-move.sh agents   replace the old agents with the new ones, which start
+#        scripts/rename-move.sh run      files, then agents
 #
 # What it moves (each step is skipped when done, so it can be run again after
 # a failure):
@@ -187,13 +189,11 @@ move_logs() {
   fi
 }
 
-run() {
-  local had_server=0 had_ollama=0
+files() {
   check
-  ! has_agent "$old_server" || had_server=1
-  ! has_agent "$old_ollama" || had_ollama=1
   say "Moving this installation to the name Gopher Capital:"
   unload "$old_server"
+  unload com.gophercapital.server # loaded already if an earlier try stopped after that
   if server_answers; then
     die "the server is still running; nothing was moved. Stop it (Ctrl-C in make dev) and run make upgrade again."
   fi
@@ -202,6 +202,12 @@ run() {
   move_db
   move_backups
   move_logs
+}
+
+agents() {
+  local had_server=0 had_ollama=0
+  ! has_agent "$old_server" || had_server=1
+  ! has_agent "$old_ollama" || had_ollama=1
   if [[ $had_server == 1 || $had_ollama == 1 ]]; then
     RENAME_MOVE=1 OLLAMA_AGENT=$had_ollama ./scripts/agents.sh install
   fi
@@ -213,6 +219,11 @@ run() {
 case "${1:-}" in
   needed) needed ;;
   check) check ;;
-  run) run ;;
-  *) echo "usage: $0 needed|check|run" >&2; exit 2 ;;
+  files) files ;;
+  agents) agents ;;
+  run)
+    files
+    agents
+    ;;
+  *) echo "usage: $0 needed|check|files|agents|run" >&2; exit 2 ;;
 esac
