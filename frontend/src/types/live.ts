@@ -34,3 +34,12 @@ export interface LiveView {
   tripwires: string[]
   dry_run_orders: LiveDryRunOrder[]
 }
+
+/** What became of an order by hand. */
+export interface LiveOrder {
+  status: 'sent' | 'dry_run'
+  symbol: string
+  qty?: string
+  filled_qty?: string
+  message: string
+}

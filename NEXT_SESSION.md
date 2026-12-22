@@ -1,5 +1,7 @@
 # NEXT_SESSION
 
+**Newest work (branch `claude/project-thread-51sfvy`, 2026-12-22, D-072):** Buy now on paper portfolios and, behind the real-money lock, on the live account. Merge only on Jason's yes. After the install: on a trading day press "Buy now" on a paper portfolio and check the price against the market, then check its value after the evening update. The live part was only tested against fakes; try it first in live dry run (docs/runbook.md, Real money, step 7).
+
 **Newest work (branch `claude/project-thread-65s02f`, 2026-12-22, D-070):** the owner's paper portfolios (`internal/invest`, page `#/portfolios`, migration 000026). PR 10 is open; merge only on Jason's yes. After the install: start two 30-day portfolios of $1,000 each for Jason, "S&P 500" (100% SPY) and "ARKK" (100% ARKK), on `#/portfolios`; check that "Test on past prices" and the first evening fill work with real Alpaca prices.
 
 **D-067 to D-069 (PR 9, merged into main 2026-12-22 as 5e6f46e):** daily strategies on free data, monthly report, company stock tracker, all with dashboard pages and tests. Code review: 24 rounds, 103 findings fixed. The last round still found 3 rare cases (fixed, not reviewed again). Next: install with `make upgrade` after a market close (migrations 000020 to 000025). After the install: Jason can start the daily paper run (`#/daily`), import his Morgan Stanley files (`#/rsu`; if a file is refused, the message lists the columns it found, so add those names in `internal/rsu/import.go`), and set an ntfy topic so the monthly report reaches his phone.

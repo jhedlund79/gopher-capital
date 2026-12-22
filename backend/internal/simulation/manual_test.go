@@ -1,0 +1,224 @@
+package simulation_test
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/alpacapaper"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/live"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/simulation"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
+)
+
+func byHand(c *simulation.Config) { c.ManualOrders, c.Limits.FractionalShares = true, true }
+
+func held(t *testing.T, ev *env) []simulation.PositionView {
+	t.Helper()
+	v, err := ev.e.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v.Valuation.Positions
+}
+
+func TestManualBuyIsLeftAlone(t *testing.T) {
+	ctx := context.Background()
+	ev := newEnv(t, "", byHand)
+	if out := ev.e.ManualBuy(ctx, "request-1", "ARKK", 10000); out.Status != "ignored" {
+		t.Fatalf("without a session: %+v", out)
+	}
+	mustStart(t, ev)
+	ev.m.quote("ARKK", 79.98, 80.00)
+	out := ev.e.ManualBuy(ctx, "request-1", "ARKK", 10000)
+	if out.Status != "order_submitted" || out.Order.Stop != 0 || out.Order.FilledValue > 10000 || out.Order.FilledValue < 9950 {
+		t.Fatalf("%+v %+v", out, out.Order)
+	}
+	// The same request again sends nothing.
+	if again := ev.e.ManualBuy(ctx, "request-1", "ARKK", 10000); again.Order == nil || again.Order.ID != out.Order.ID {
+		t.Fatalf("again: %+v", again)
+	}
+	if other := ev.e.ManualBuy(ctx, "request-2", "ARKK", 10000); other.Status != "rejected_risk" || !strings.Contains(other.Reason, "already held") {
+		t.Fatalf("twice: %+v", other)
+	}
+	// A strategy's position next to it.
+	ev.m.quote("AAPL", 99.98, 100)
+	if out := ev.e.HandleSignal(ctx, signal("momentum|1", "AAPL", strategy.ActionEnterLong, ev.m.Now(), 99, 103), true, ""); out.Status != "order_submitted" {
+		t.Fatalf("%+v", out)
+	}
+	if out := ev.e.HandleSignal(ctx, signal("x", "ARKK", strategy.ActionExitLong, ev.m.Now(), 0, 0), true, ""); out.Status != "ignored" {
+		t.Fatalf("a strategy sold it: %+v", out)
+	}
+	// End of day closes the strategy's position only.
+	ev.m.set(close1.Add(-2 * time.Minute))
+	ev.m.quote("ARKK", 79.98, 80)
+	ev.m.quote("AAPL", 99.98, 100)
+	if err := ev.e.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if ps := held(t, ev); len(ps) != 1 || ps[0].Symbol != "ARKK" || !ps[0].Manual {
+		t.Fatalf("after the close: %+v", ps)
+	}
+	// The next day it falls through the daily loss limit: still held.
+	ev.m.set(open1.AddDate(0, 0, 1).Add(time.Hour))
+	ev.m.quote("ARKK", 79.98, 80)
+	if err := ev.e.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ev.m.quote("ARKK", 60, 60.02)
+	for range 2 {
+		if err := ev.e.Tick(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ps := held(t, ev); len(ps) != 1 {
+		t.Fatal("the daily loss rule sold a stock bought by hand")
+	}
+	ev.m.quote("KO", 69.99, 70)
+	if out := ev.e.ManualBuy(ctx, "request-3", "KO", 1000); out.Status != "rejected_risk" || !strings.Contains(out.Reason, "halted") {
+		t.Fatalf("bought on a halted day: %+v", out)
+	}
+	if out := ev.e.ManualSell(ctx, "ARKK"); out.Status != "order_submitted" || len(held(t, ev)) != 0 {
+		t.Fatalf("sell: %+v", out)
+	}
+	if out := ev.e.ManualSell(ctx, "ARKK"); out.Status != "ignored" {
+		t.Fatalf("sold twice: %+v", out)
+	}
+}
+
+func TestManualBuyLimits(t *testing.T) {
+	ctx := context.Background()
+	off := newEnv(t, "", nil)
+	mustStart(t, off)
+	off.m.quote("KO", 69.99, 70)
+	if out := off.e.ManualBuy(ctx, "request-1", "KO", 1000); out.Status != "ignored" {
+		t.Fatalf("a paper run accepted a purchase by hand: %+v", out)
+	}
+	ev := newEnv(t, "", byHand)
+	mustStart(t, ev)
+	ev.m.quote("KO", 69.99, 70)
+	for i, c := range []struct {
+		sym  string
+		amt  money.Cents
+		want string
+	}{{"KO", 25100, "max_position_value"}, {"KO", 50, "position_size"}, {"ZZZ", 1000, "no usable current price"}} {
+		if out := ev.e.ManualBuy(ctx, fmt.Sprintf("request-%d", i), c.sym, c.amt); out.Status != "rejected_risk" || !strings.Contains(out.Reason, c.want) {
+			t.Errorf("%s %s: %+v", c.sym, c.amt, out)
+		}
+	}
+	ev.e.SetGuard(func(context.Context, simulation.GuardRequest) []risk.Check {
+		return []risk.Check{{Name: "kill_switch", Blocking: true, Detail: "ENGAGED"}}
+	})
+	if out := ev.e.ManualBuy(ctx, "request-9", "KO", 1000); out.Status != "rejected_risk" || !strings.Contains(out.Reason, "kill_switch") {
+		t.Fatalf("safeguards skipped: %+v", out)
+	}
+}
+
+// An emergency stop pressed at night also sells what was bought by hand, at
+// the next open and after a restart.
+func TestEmergencyStopSellsManualHoldings(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "sim.db")
+	ev := newEnv(t, path, byHand)
+	mustStart(t, ev)
+	ev.m.quote("KO", 69.99, 70)
+	if out := ev.e.ManualBuy(ctx, "request-1", "KO", 7000); out.Status != "order_submitted" {
+		t.Fatalf("%+v", out)
+	}
+	ev.m.set(close1.Add(time.Hour))
+	_ = ev.e.EmergencyStop(ctx, "test")
+	if len(held(t, ev)) != 1 {
+		t.Fatal("sold while the market is closed")
+	}
+	ev.db.Close()
+	ev = newEnv(t, path, byHand)
+	ev.m.set(open1.AddDate(0, 0, 1).Add(time.Minute))
+	ev.m.quote("KO", 69.99, 70)
+	if err := ev.e.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := ev.e.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if ps := held(t, ev); len(ps) != 0 {
+		t.Fatalf("still held: %+v", ps)
+	}
+}
+
+// liveAPI is a fake Alpaca live account that fills every order at once.
+type liveAPI struct {
+	sent []alpacapaper.OrderRequest
+}
+
+func (a *liveAPI) Account(context.Context) (alpacapaper.Account, error) {
+	return alpacapaper.Account{}, nil
+}
+func (a *liveAPI) Positions(context.Context) ([]alpacapaper.Position, error) { return nil, nil }
+func (a *liveAPI) OpenOrders(context.Context) ([]alpacapaper.Order, error)   { return nil, nil }
+func (a *liveAPI) OrderByClientID(context.Context, string) (alpacapaper.Order, error) {
+	return alpacapaper.Order{}, alpacapaper.ErrNotFound
+}
+func (a *liveAPI) CancelOrder(context.Context, string) error { return nil }
+func (a *liveAPI) PlaceOrder(_ context.Context, r alpacapaper.OrderRequest) (alpacapaper.Order, error) {
+	a.sent = append(a.sent, r)
+	px := "70.00"
+	return alpacapaper.Order{ID: "o", ClientOrderID: r.ClientOrderID, Side: r.Side, Qty: r.Qty, FilledQty: r.Qty, FilledAvgPrice: &px, Status: "filled"}, nil
+}
+
+// Through the real-money lock: nothing is sent in dry run or while disarmed,
+// and a sale always goes through.
+func TestManualOrdersPassTheLiveLock(t *testing.T) {
+	ctx := context.Background()
+	for _, dry := range []bool{true, false} {
+		api := &liveAPI{}
+		var m *live.Manager
+		ev := newEnv(t, "", func(c *simulation.Config) {
+			byHand(c)
+			c.NewBroker = func(store sim.Store, prices sim.PriceSource, ec sim.Config) (simulation.ExecBroker, error) {
+				return alpacapaper.New(live.NewGate(api, m, nil), store, prices, alpacapaper.Config{Execution: ec, Name: "alpaca_live"})
+			}
+		})
+		var err error
+		m, err = live.New(ctx, live.Deps{Store: ev.db.Insights(), Remote: api, Config: live.Config{Active: true, DryRun: dry, MaxCapital: 10000},
+			Blockers: func(context.Context) ([]string, error) { return nil, nil }, MarkerPath: filepath.Join(t.TempDir(), "armed"),
+			Price: func(context.Context, string) (money.Cents, error) { return 7000, nil }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ev.e.SetGuard(func(ctx context.Context, r simulation.GuardRequest) []risk.Check { return m.GuardChecks(ctx, r.EstCost) })
+		mustStart(t, ev)
+		ev.m.quote("KO", 69.99, 70)
+		out := ev.e.ManualBuy(ctx, "request-1", "KO", 5000)
+		if dry {
+			if out.Status != "order_rejected" || !strings.Contains(out.Reason, live.DryRunMessage) || len(m.DryRunOrders()) != 1 || len(api.sent) != 0 {
+				t.Fatalf("dry run: %+v, sent %v", out, api.sent)
+			}
+			continue
+		}
+		if out.Status != "rejected_risk" || !strings.Contains(out.Reason, "not armed") || len(api.sent) != 0 {
+			t.Fatalf("disarmed: %+v, sent %v", out, api.sent)
+		}
+		if _, err := m.Arm(ctx, m.Phrase(), "api"); err != nil {
+			t.Fatal(err)
+		}
+		if out := ev.e.ManualBuy(ctx, "request-2", "KO", 10100); !strings.Contains(out.Reason, "live_capital_cap") || len(api.sent) != 0 {
+			t.Fatalf("over the cap: %+v", out)
+		}
+		if out := ev.e.ManualBuy(ctx, "request-3", "KO", 5000); out.Status != "order_submitted" || out.Order.Status != broker.StatusFilled || len(api.sent) != 1 {
+			t.Fatalf("armed: %+v", out)
+		}
+		if _, err := m.Disarm(ctx, "", "api"); err != nil {
+			t.Fatal(err)
+		}
+		if out := ev.e.ManualSell(ctx, "KO"); out.Status != "order_submitted" || len(api.sent) != 2 || api.sent[1].Side != "sell" {
+			t.Fatalf("sale while disarmed: %+v", out)
+		}
+	}
+}

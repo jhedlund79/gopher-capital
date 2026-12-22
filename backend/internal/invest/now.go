@@ -12,7 +12,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 )
 
-// Buying during trading hours (D-071).
+// Buying during trading hours (D-072).
 //
 // The ledger values a position from one day's close to another, in one
 // download of adjusted prices. A purchase between two closes is therefore

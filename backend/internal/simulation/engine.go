@@ -54,6 +54,9 @@ type Config struct {
 	// NewBroker builds the execution broker for a session's account
 	// (nil = the local simulator). The Alpaca paper broker plugs in here.
 	NewBroker BrokerFactory
+	// ManualOrders lets the owner buy by hand (ManualBuy). Only the live
+	// broker sets it, so nothing by hand mixes into a paper run.
+	ManualOrders bool
 }
 
 // ExecBroker is what the engine needs from an execution broker: the
@@ -122,6 +125,8 @@ type Engine struct {
 	// risingSince is when the rising stop was last switched on or changed
 	// while running: prices from before it do not move a stop.
 	risingSince time.Time
+	// manual remembers which entry orders were made by hand.
+	manual map[string]bool
 }
 
 // ErrNoSession means there is no active session.
@@ -469,7 +474,7 @@ func (e *Engine) EmergencyStop(ctx context.Context, reason string) error {
 		return ErrNoSession
 	}
 	e.event(ctx, "emergency_stop", "", "", true, reason, nil)
-	if err := e.setStatus(ctx, StatusPaused, "emergency stop: "+reason); err != nil {
+	if err := e.setStatus(ctx, StatusPaused, emergencyNote+reason); err != nil {
 		return err
 	}
 	e.cancelOpen(ctx, "emergency stop", func(broker.Order) bool { return true })
@@ -525,6 +530,9 @@ func (e *Engine) HandleSignal(ctx context.Context, sig strategy.Signal, aiAllowe
 		}
 		for _, p := range ps {
 			if p.Symbol == sig.Symbol {
+				if e.isManual(ctx, p) {
+					return SignalOutcome{Status: "ignored", Reason: sig.Symbol + " was bought by hand"}
+				}
 				// A strategy only exits positions it opened: with several
 				// strategies enabled, one's exit rule must not close another's
 				// trade (stops, targets and end-of-day still apply to all).
@@ -562,20 +570,9 @@ func (e *Engine) positionStrategy(ctx context.Context, p broker.Position) string
 }
 
 func (e *Engine) enter(ctx context.Context, sig strategy.Signal, aiAllowed bool, aiReason string) SignalOutcome {
-	st, openBuys, err := e.riskState(ctx, sig.Symbol)
+	st, openBuys, err := e.entryState(ctx, sig.Symbol)
 	if err != nil {
 		return SignalOutcome{Status: "error", Reason: err.Error()}
-	}
-	if len(openBuys) > 0 && st.MarketOpen && e.b.Name() != "simulator" {
-		// Book what the broker has filled meanwhile, so the guard does not
-		// count a buy as open that the account already shows. On an error it
-		// does count it, which can only refuse the entry.
-		if err := e.b.Process(ctx); err != nil {
-			e.log.Error("process orders", "err", err)
-		}
-		if st, openBuys, err = e.riskState(ctx, sig.Symbol); err != nil {
-			return SignalOutcome{Status: "error", Reason: err.Error()}
-		}
 	}
 	q, usable, issue := e.pricer.Quote(ctx, sig.Symbol)
 	req := risk.EntryRequest{Symbol: sig.Symbol, SignalTime: sig.GeneratedAt, Stop: sig.Stop, Ask: q.Ask,
@@ -592,18 +589,11 @@ func (e *Engine) enter(ctx context.Context, sig strategy.Signal, aiAllowed bool,
 		e.event(ctx, "entry_rejected", sig.Symbol, sig.UID, true, d.Reason, map[string]any{"checks": d.Checks})
 		return SignalOutcome{Status: "rejected_risk", Reason: d.Reason, Decision: &d}
 	}
-	if e.cfg.Guard != nil {
-		checks := e.cfg.Guard(ctx, GuardRequest{AccountID: e.acct, Symbol: sig.Symbol, Qty: d.Qty, EstPrice: d.EstPrice,
-			EstCost: d.EstCost, Quote: q, QuoteOK: usable, Now: st.Now, OpenBuys: openBuys})
-		d.Checks = append(d.Checks, checks...)
-		for _, c := range checks {
-			if c.Blocking && !c.Passed {
-				d.Allowed, d.Reason = false, "safeguard "+c.Name+": "+c.Detail
-				e.event(ctx, "entry_rejected", sig.Symbol, sig.UID, true, d.Reason, map[string]any{"checks": d.Checks})
-				d.Qty, d.EstCost, d.PlannedRisk = 0, 0, 0
-				return SignalOutcome{Status: "rejected_risk", Reason: d.Reason, Decision: &d}
-			}
-		}
+	e.guard(ctx, &d, GuardRequest{AccountID: e.acct, Symbol: sig.Symbol, Qty: d.Qty, EstPrice: d.EstPrice,
+		EstCost: d.EstCost, Quote: q, QuoteOK: usable, Now: st.Now, OpenBuys: openBuys})
+	if !d.Allowed {
+		e.event(ctx, "entry_rejected", sig.Symbol, sig.UID, true, d.Reason, map[string]any{"checks": d.Checks})
+		return SignalOutcome{Status: "rejected_risk", Reason: d.Reason, Decision: &d}
 	}
 	o, err := e.b.SubmitOrder(ctx, broker.OrderRequest{
 		ClientOrderID: "entry|" + sig.UID, Symbol: sig.Symbol, Side: broker.Buy, Type: broker.Market, Qty: d.Qty,
@@ -668,6 +658,7 @@ type PositionView struct {
 	MarkSource  string      `json:"mark_source"`
 	MarketValue money.Cents `json:"market_value_cents"`
 	Unrealized  money.Cents `json:"unrealized_pnl_cents"`
+	Manual      bool        `json:"manual,omitempty"` // bought by hand
 }
 
 func (e *Engine) value(ctx context.Context) (Valuation, error) {
@@ -681,7 +672,7 @@ func (e *Engine) value(ctx context.Context) (Valuation, error) {
 	}
 	v := Valuation{Cash: acct.Cash, Realized: acct.Realized, Positions: []PositionView{}}
 	for _, p := range ps {
-		pv := PositionView{Position: p}
+		pv := PositionView{Position: p, Manual: e.isManual(ctx, p)}
 		if px, err := e.pricer.Price(ctx, p.Symbol); err == nil {
 			pv.Mark, pv.MarkSource = px.Bid, px.Source
 			pv.MarketValue = money.ValueDown(money.Down(px.Bid), p.Qty)
@@ -911,6 +902,10 @@ func (e *Engine) manage(ctx context.Context, sess market.Session, now time.Time,
 		p := pv.Position
 		reason, worst := "", money.Cents(0)
 		switch {
+		case pv.Manual:
+			if e.emergency() { // it was pressed while the market was closed
+				reason = "emergency"
+			}
 		case day.Halted:
 			reason = "daily_loss"
 		case ending:

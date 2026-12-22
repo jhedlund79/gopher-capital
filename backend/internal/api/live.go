@@ -4,16 +4,32 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"time"
+
+	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 )
 
 // LiveOptions serves the real-money lock (D-057): GET /api/v1/live,
 // POST /api/v1/live/arm and POST /api/v1/live/disarm. The POSTs need the
 // bearer token like every state-changing call; arming also needs the exact
 // phrase and every readiness requirement met. Never returns keys.
+// POST /api/v1/live/buy and /live/sell are the owner's own orders (D-072);
+// buying needs live trading armed, or logs the order in dry run.
 type LiveOptions struct {
 	Status func(ctx context.Context) (any, error)
 	Arm    func(ctx context.Context, phrase, source string) (any, error)
 	Disarm func(ctx context.Context, reason, source string) (any, error)
+	Buy    func(ctx context.Context, id, symbol string, amount money.Cents) (LiveOrder, error)
+	Sell   func(ctx context.Context, symbol string) (LiveOrder, error)
+}
+
+// LiveOrder is what became of an order by hand.
+type LiveOrder struct {
+	Status  string `json:"status"` // sent | dry_run
+	Symbol  string `json:"symbol"`
+	Qty     string `json:"qty,omitempty"`
+	Filled  string `json:"filled_qty,omitempty"`
+	Message string `json:"message"`
 }
 
 func (s *server) registerLive(mux *http.ServeMux) {
@@ -71,4 +87,36 @@ func (s *server) registerLive(mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, v)
 	})
+	// Not cut short when the page is closed: an order must be booked.
+	order := func(w http.ResponseWriter, r *http.Request, send func(ctx context.Context, id, symbol string, amount money.Cents) (LiveOrder, error)) {
+		var b struct {
+			ID     string      `json:"request_id"`
+			Symbol string      `json:"symbol"`
+			Amount money.Cents `json:"amount_cents"`
+		}
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&b); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 25*time.Second)
+		defer cancel()
+		v, err := send(ctx, b.ID, b.Symbol, b.Amount)
+		if err != nil {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, v)
+	}
+	if o.Buy != nil {
+		mux.HandleFunc("POST /api/v1/live/buy", func(w http.ResponseWriter, r *http.Request) { order(w, r, o.Buy) })
+	}
+	if o.Sell != nil {
+		mux.HandleFunc("POST /api/v1/live/sell", func(w http.ResponseWriter, r *http.Request) {
+			order(w, r, func(ctx context.Context, _, symbol string, _ money.Cents) (LiveOrder, error) {
+				return o.Sell(ctx, symbol)
+			})
+		})
+	}
 }

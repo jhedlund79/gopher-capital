@@ -1,5 +1,14 @@
 const BASE = '/api/v1'
 
+/** The server answered and refused. */
+export class HttpError extends Error {
+  readonly status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
+}
+
 /** JSON request; errors carry the server's message. */
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, init)
@@ -10,7 +19,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       /* body was not JSON */
     }
-    throw new Error(detail || `${path} failed: HTTP ${res.status}`)
+    throw new HttpError(detail || `${path} failed: HTTP ${res.status}`, res.status)
   }
   return (await res.json()) as T
 }

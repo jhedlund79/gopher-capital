@@ -53,6 +53,14 @@ components:
         today: { type: string, format: date }
         lots: { type: array, items: { type: object } }
         totals: { type: object }
+    LiveOrder:
+      type: object
+      properties:
+        status: { type: string, enum: [sent, dry_run] }
+        symbol: { type: string }
+        qty: { type: string }
+        filled_qty: { type: string }
+        message: { type: string }
     LiveState:
       type: object
       properties:
@@ -2189,6 +2197,27 @@ paths:
                 source: { type: string, enum: [api, cli] }
       responses:
         "200": { description: Disarmed, content: { application/json: { schema: { $ref: "#/components/schemas/LiveState" } } } }
+  /live/buy:
+    post:
+      summary: The owner buys a dollar amount of a stock at market in the live account (D-072). Needs live trading armed and passes every safeguard, account limit and the capital cap; in dry run it is logged and not sent
+      operationId: buyLive
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [request_id, symbol, amount_cents], properties: { request_id: { type: string, pattern: "^[A-Za-z0-9-]{8,64}$", description: The same id never buys twice }, symbol: { type: string }, amount_cents: { type: integer, minimum: 100 } } } } } }
+      responses:
+        "200": { description: Sent or logged, content: { application/json: { schema: { $ref: "#/components/schemas/LiveOrder" } } } }
+        "400": { description: Invalid JSON, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or wrong bearer token }
+        "409": { description: Refused with the reason, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /live/sell:
+    post:
+      summary: Sell everything of a stock bought with /live/buy. Works while disarmed
+      operationId: sellLive
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [symbol], properties: { symbol: { type: string } } } } } }
+      responses:
+        "200": { description: Sent, content: { application/json: { schema: { $ref: "#/components/schemas/LiveOrder" } } } }
+        "401": { description: Missing or wrong bearer token }
+        "409": { description: Refused with the reason, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /performance/profit-check:
     get:
       summary: Whether the latest run of 30+ days made money after all costs (including market data) and beat holding SPY (D-061). Required by the readiness checklist
@@ -2319,10 +2348,10 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortfoliosView" } } } }
     post:
-      summary: Start a paper portfolio; its mix is bought at the next close
+      summary: Start a paper portfolio; its mix is bought at the next close, or right away with now
       operationId: createPortfolio
       security: [{ bearerToken: [] }]
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name, capital_cents], properties: { name: { type: string, maxLength: 60 }, capital_cents: { type: integer, minimum: 10000, maximum: 1000000000 }, days: { type: integer, default: 0, description: "Length of the run in calendar days (7 to 3660), 0 = no end" }, holdings: { type: array, maxItems: 30, items: { type: object, required: [symbol, weight_bps], properties: { symbol: { type: string }, weight_bps: { type: integer, minimum: 1, maximum: 10000 } } } }, rebalance: { type: string, enum: [none, quarterly, yearly] } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name, capital_cents], properties: { name: { type: string, maxLength: 60 }, capital_cents: { type: integer, minimum: 10000, maximum: 1000000000 }, days: { type: integer, default: 0, description: "Length of the run in calendar days (7 to 3660), 0 = no end" }, holdings: { type: array, maxItems: 30, items: { type: object, required: [symbol, weight_bps], properties: { symbol: { type: string }, weight_bps: { type: integer, minimum: 1, maximum: 10000 } } } }, rebalance: { type: string, enum: [none, quarterly, yearly] }, now: { type: boolean, description: Buy at current prices (market open only) } } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortfoliosView" } } } }
         "400": { description: Invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
@@ -2356,15 +2385,29 @@ paths:
         "404": { description: Does not exist any more, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /portfolios/{id}/orders:
     post:
-      summary: Buy or sell on paper at the next close. Switches off the automatic return to the mix
+      summary: Buy or sell on paper at the next close, or buy right away with now. Switches off the automatic return to the mix
       operationId: placePortfolioOrder
       security: [{ bearerToken: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [symbol, side], properties: { symbol: { type: string }, side: { type: string, enum: [buy, sell] }, amount_cents: { type: integer, minimum: 100 }, all: { type: boolean, description: Sell everything } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [symbol, side], properties: { symbol: { type: string }, side: { type: string, enum: [buy, sell] }, amount_cents: { type: integer, minimum: 100 }, all: { type: boolean, description: Sell everything }, now: { type: boolean, description: Buy at the current price (market open only) } } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortfoliosView" } } } }
         "400": { description: Invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "404": { description: Does not exist any more, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: Prices could not be downloaded, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: Alpaca keys missing, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /portfolios/{id}/orders/now:
+    post:
+      summary: Make the waiting purchases at current prices (D-072). One without a usable price keeps waiting
+      operationId: buyPortfolioOrdersNow
+      security: [{ bearerToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortfoliosView" } } } }
+        "400": { description: Market closed or nothing to buy, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "401": { description: Missing or invalid token }
         "404": { description: Does not exist any more, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "502": { description: Prices could not be downloaded, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }

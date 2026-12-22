@@ -20,6 +20,15 @@ func TestLiveLockedByDefault(t *testing.T) {
 	if code != 409 || !strings.Contains(body["error"].(string), "not configured") {
 		t.Fatalf("arm while inactive: %d %v", code, body)
 	}
+	buy := `{"request_id":"request-1","symbol":"KO","amount_cents":1000}`
+	if code, _, _ := call(t, a, "POST", "/api/v1/live/buy", "", buy); code != 401 {
+		t.Fatalf("buy without token: %d", code)
+	}
+	for _, path := range []string{"/api/v1/live/buy", "/api/v1/live/sell"} {
+		if code, body, _ := call(t, a, "POST", path, "tok", buy); code != 409 || !strings.Contains(body["error"].(string), "not configured") {
+			t.Fatalf("%s while inactive: %d %v", path, code, body)
+		}
+	}
 	if a.paper != nil || a.cfg.EffectiveTradingMode() != "simulation" {
 		t.Fatal("live client built in simulation mode")
 	}

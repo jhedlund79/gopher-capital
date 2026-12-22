@@ -1,4 +1,5 @@
-import type { LiveState, LiveView } from '@/types/live'
+import { authed, request as send } from '@/services/request'
+import type { LiveOrder, LiveState, LiveView } from '@/types/live'
 
 const BASE = '/api/v1'
 
@@ -33,3 +34,9 @@ export const armLive = (phrase: string, token: string) => request<LiveState>('/l
 
 export const disarmLive = (token: string, reason = 'disarmed from the dashboard') =>
   request<LiveState>('/live/disarm', post(token, { reason, source: 'api' }))
+
+/** Buys with real money (or logs it in dry run). The same id never buys twice. */
+export const buyLive = (o: { request_id: string; symbol: string; amount_cents: number }, token: string) => send<LiveOrder>('/live/buy', authed('POST', token, o))
+
+/** Sells everything of a stock that was bought by hand. */
+export const sellLive = (symbol: string, token: string) => send<LiveOrder>('/live/sell', authed('POST', token, { symbol }))

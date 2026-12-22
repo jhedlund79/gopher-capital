@@ -3,10 +3,14 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"time"
 
+	"github.com/jhedlund79/microtrader-ai/backend/internal/api"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/alpacapaper"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/live"
@@ -142,6 +146,61 @@ func (a *App) ArmLive(ctx context.Context, phrase, source string) (live.State, e
 // DisarmLive stops real-money entries.
 func (a *App) DisarmLive(ctx context.Context, reason, source string) (live.State, error) {
 	return a.live.Disarm(ctx, reason, source)
+}
+
+var (
+	manualID     = regexp.MustCompile(`^[A-Za-z0-9-]{8,64}$`)
+	manualSymbol = regexp.MustCompile(`^[A-Z][A-Z.]{0,9}$`)
+)
+
+// BuyLive buys a dollar amount of a stock in the live account because the
+// owner asked for it (D-072). It passes the account limits, the pre-trade
+// safeguards, the arming lock and the capital cap like every other entry. In
+// dry run the order is logged and not sent.
+func (a *App) BuyLive(ctx context.Context, id, symbol string, amount money.Cents) (api.LiveOrder, error) {
+	symbol = strings.ToUpper(strings.TrimSpace(symbol))
+	switch {
+	case !a.live.Config().Active:
+		return api.LiveOrder{}, live.ErrNotActive
+	case !manualID.MatchString(id):
+		return api.LiveOrder{}, errors.New("a request_id of 8 to 64 letters, digits or dashes is required")
+	case !manualSymbol.MatchString(symbol):
+		return api.LiveOrder{}, fmt.Errorf("%q is not a ticker", symbol)
+	case amount < 100:
+		return api.LiveOrder{}, errors.New("the smallest order is $1")
+	}
+	if _, err := a.market.RefreshQuotes(ctx, []string{symbol}); err != nil {
+		return api.LiveOrder{}, fmt.Errorf("no current price for %s: %w", symbol, err)
+	}
+	return a.manualOrder(ctx, "live_manual_buy", symbol, map[string]any{"amount_cents": int64(amount), "request_id": id},
+		a.engine.ManualBuy(ctx, id, symbol, amount))
+}
+
+// SellLive sells a stock the owner bought by hand. Exits need no arming.
+func (a *App) SellLive(ctx context.Context, symbol string) (api.LiveOrder, error) {
+	if !a.live.Config().Active {
+		return api.LiveOrder{}, live.ErrNotActive
+	}
+	symbol = strings.ToUpper(strings.TrimSpace(symbol))
+	return a.manualOrder(ctx, "live_manual_sell", symbol, map[string]any{}, a.engine.ManualSell(ctx, symbol))
+}
+
+func (a *App) manualOrder(ctx context.Context, action, symbol string, details map[string]any, out simulation.SignalOutcome) (api.LiveOrder, error) {
+	details["symbol"], details["status"], details["reason"] = symbol, out.Status, out.Reason
+	a.auditAs(ctx, "live", action, details)
+	a.kickLive()
+	res := api.LiveOrder{Status: "sent", Symbol: symbol, Message: out.Reason}
+	if out.Order != nil {
+		res.Qty, res.Filled = out.Order.Qty.String(), out.Order.FilledQty.String()
+	}
+	switch {
+	case out.Status == "order_submitted":
+		return res, nil
+	case out.Status == "order_rejected" && strings.Contains(out.Reason, live.DryRunMessage):
+		res.Status, res.Message = "dry_run", "Dry run: the order was logged and not sent."
+		return res, nil
+	}
+	return api.LiveOrder{}, errors.New(out.Reason)
 }
 
 func (a *App) auditAs(ctx context.Context, category, action string, details map[string]any) {
