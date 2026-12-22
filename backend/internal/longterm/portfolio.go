@@ -399,13 +399,20 @@ func (s *Service) Tick() {
 	// recommendations stay current.
 	refresh := s.data != nil && s.ranking != nil && !s.cfg.NoAutoRefresh && Quiet(now) && !s.status.Running &&
 		now.Sub(s.ranking.GeneratedAt) >= autoRefreshAfter
-	if due && refresh { // take turns, so one that keeps failing never blocks the other
+	// A test that failed after a refresh is tried again without waiting a week.
+	retest := !refresh && s.data != nil && !s.cfg.NoAutoRefresh && Quiet(now) && !s.status.Running &&
+		!s.retestAt.IsZero() && !now.Before(s.retestAt)
+	if due && (refresh || retest) { // take turns, so one that keeps failing never blocks the other
 		s.refreshTurn = !s.refreshTurn
-		refresh = s.refreshTurn
+		refresh, retest = refresh && s.refreshTurn, retest && s.refreshTurn
 	}
 	s.mu.Unlock()
 	if refresh {
 		_ = s.StartRanking()
+		return
+	}
+	if retest {
+		_ = s.start("backtest", s.testAndRecord)
 		return
 	}
 	if !due {

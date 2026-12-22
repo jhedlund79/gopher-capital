@@ -285,3 +285,53 @@ type failingData struct{}
 func (*failingData) AdjustedDaily(context.Context, []string, time.Time, time.Time) (map[string][]market.Bar, market.Feed, string, error) {
 	return nil, "", "", errors.New("offline")
 }
+
+// longFails refuses the long download of the past-price test while fail is set.
+type longFails struct {
+	rangeData
+	now  time.Time
+	fail bool
+}
+
+func (d *longFails) AdjustedDaily(ctx context.Context, syms []string, from, to time.Time) (map[string][]market.Bar, market.Feed, string, error) {
+	if d.fail && from.Before(d.now.AddDate(-3, 0, 0)) {
+		return nil, "", "", errors.New("timeout")
+	}
+	return d.rangeData.AdjustedDaily(ctx, syms, from, to)
+}
+
+func TestFailedTestIsTriedAgain(t *testing.T) {
+	bars := map[string][]market.Bar{}
+	for s, g := range map[string]float64{"SPY": 0.0003, "UP": 0.0015, "UQ": 0.0014, "MID": 0.0006, "LOW": 0.0004} {
+		bars[s] = synth(s, t0, 1400, g, 0.002)
+	}
+	now := bars["SPY"][1399].Start.AddDate(0, 0, 1)
+	d := &longFails{rangeData: rangeData{bars}, now: now, fail: true}
+	s := New(context.Background(), Options{Data: d, News: fakeNews{}, Scorer: fakeScorer{seen: map[string][]string{}}, Now: func() time.Time { return now }})
+	if err := s.SetConfig(context.Background(), studyConfig(2, "UP", "UQ", "MID", "LOW")); err != nil {
+		t.Fatal(err)
+	}
+	wait := func() View {
+		for s.View().Status.Running {
+			time.Sleep(time.Millisecond)
+		}
+		return s.View()
+	}
+	if err := s.StartRanking(); err != nil {
+		t.Fatal(err)
+	}
+	if v := wait(); v.Ranking == nil || v.Status.LastError == "" || v.Recommendations.Items[0].Action != "watch" {
+		t.Fatalf("the ranking stays, but nothing is a buy: %+v", v.Status)
+	}
+	d.fail = false
+	s.Tick()
+	if v := wait(); v.Backtest != nil {
+		t.Fatal("tried again too soon")
+	}
+	now = now.Add(time.Hour)
+	s.Tick()
+	v := wait()
+	if v.Status.LastError != "" || v.Recommendations.Items[0].Action != "buy" || v.Recommendations.Track.Calls != 2 {
+		t.Fatalf("after the second try: %+v %+v", v.Status, v.Recommendations)
+	}
+}

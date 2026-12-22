@@ -113,6 +113,8 @@ type Service struct {
 	// callsLoaded guards the saved calls: they are never overwritten by a
 	// list that did not start from them.
 	callsLoaded bool
+	// retestAt is when a failed past-price test is tried again (zero: none failed).
+	retestAt    time.Time
 	refreshTurn bool   // the last tick with two jobs due ran the weekly refresh
 	checked     string // New York date of the last successful portfolio update
 }
@@ -295,7 +297,14 @@ func (s *Service) setRanking(ctx context.Context, r *Ranking, p *Panel) error {
 // testAndRecord runs the past-price test when it is due and records the buys.
 func (s *Service) testAndRecord(ctx context.Context, cfg Config) error {
 	if due, years := s.evidenceDue(cfg); due {
-		if err := s.runBacktest(ctx, cfg, years); err != nil {
+		err := s.runBacktest(ctx, cfg, years)
+		s.mu.Lock()
+		s.retestAt = time.Time{}
+		if err != nil {
+			s.retestAt = s.now().Add(retestAfter)
+		}
+		s.mu.Unlock()
+		if err != nil {
 			return errors.Join(fmt.Errorf("the ranking is new, but its test on past prices failed: %w", err), s.recordBuys(ctx))
 		}
 	}

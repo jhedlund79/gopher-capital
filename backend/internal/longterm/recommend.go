@@ -23,7 +23,8 @@ const (
 	minOwnMonths     = 6                   // months in the top list needed to judge one stock
 	rankingMaxAge    = 10 * 24 * time.Hour // older rankings recommend nothing
 	autoRefreshAfter = 7 * 24 * time.Hour
-	newsCut          = 0.3 // news scores beyond this count as good or bad
+	retestAfter      = time.Hour // wait before a failed test is tried again
+	newsCut          = 0.3       // news scores beyond this count as good or bad
 )
 
 // Horizon is how past picks did over one holding time, before taxes and
@@ -344,8 +345,10 @@ func newsCheck(n *NewsScore, days int) Check {
 
 // Recommend judges the top of the ranking. A stock is a "buy" only when the
 // ranking passed its past-price test, the stock's own record does not speak
-// against it, and its news was read and is not bad. Anything missing means
-// "watch", so a failed test or a silent AI never produces a buy.
+// against it, and its news was read and is not bad. A missing test or missing
+// news means "watch", so a failed test or a silent AI never produces a buy.
+// A stock with too short a record of its own can still be a buy: the test of
+// the whole ranking is the evidence, one stock's record is only a warning.
 func Recommend(r *Ranking, ev *Evidence, now time.Time) *Recommendations {
 	if r == nil {
 		return nil
