@@ -784,8 +784,8 @@ components:
         account: { $ref: "#/components/schemas/Account" }
         valuation: { $ref: "#/components/schemas/Valuation" }
         day: { type: object, properties: { date: { type: string }, start_equity_cents: { type: integer }, halted: { type: boolean }, halt_reason: { type: string } } }
-        day_pnl_cents: { type: integer }
-        trades_today: { type: integer }
+        day_pnl_cents: { type: integer, description: The strategy's result today; stocks bought by hand are left out }
+        trades_today: { type: integer, description: Entries of the strategy }
         open_orders: { type: integer }
         market_open: { type: boolean }
         limits: { type: object, additionalProperties: true }

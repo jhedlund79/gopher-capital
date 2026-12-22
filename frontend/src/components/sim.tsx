@@ -50,7 +50,7 @@ export function KpiStrip({ v }: { v: SimulationView }) {
     <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
       <Kpi label="Equity" value={usd(equity)} sub={`Start ${usd(start)}`} />
       <Kpi label="Total P&L" value={<Pnl cents={equity - start} />} sub={`${pct >= 0 ? '+' : '−'}${Math.abs(pct).toFixed(2)}%`} />
-      <Kpi label="Today" value={<Pnl cents={v.day_pnl_cents} />} sub={`Loss limit ${usd(v.limits.daily_loss_limit_cents)}`} />
+      <Kpi label="Today" value={<Pnl cents={v.day_pnl_cents} />} sub={`${byHand ? 'Strategy only · loss' : 'Loss'} limit ${usd(v.limits.daily_loss_limit_cents)}`} />
       <Kpi
         label="Positions"
         value={`${own.length} / ${v.limits.max_open_positions}`}

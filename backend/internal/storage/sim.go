@@ -462,6 +462,15 @@ func (s *SimStore) CountOrdersSince(ctx context.Context, accountID string, since
 	return n, err
 }
 
+// ManualRealized is the net result of the account's closed trades that were
+// bought by hand (simulation.ManualPrefix).
+func (s *SimStore) ManualRealized(ctx context.Context, accountID string) (money.Cents, error) {
+	var n int64
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(t.net_pnl_cents), 0) FROM trades t JOIN orders o ON o.id = t.entry_order_id
+		WHERE t.account_id = ? AND o.signal_uid LIKE 'manual|%'`, accountID).Scan(&n)
+	return money.Cents(n), err
+}
+
 // PaperFills lists fills booked from Alpaca paper that carry the quote
 // seen at submit (bid and ask both set), newest first, for fill
 // calibration. All accounts are included: calibration measures the

@@ -45,7 +45,7 @@ function BuyDialog({ dry, cap, token, onDone, onClose }: { dry: boolean; cap: nu
       </div>
       <div className="text-muted-foreground space-y-2 text-sm">
         <p>No stop order protects it, and the daily loss limit does not sell it. It stays overnight until you sell it here. Only an emergency stop, or the weekly or drop-from-peak loss limit, sells it for you.</p>
-        <p>It uses none of the strategy&apos;s position slots or trades a day, and the money the strategy may still invest stays free. They do share the {usd(cap)} real-money cap and your cash at Alpaca, a loss on it counts towards your loss limits, and the strategy does not trade a stock you hold here.</p>
+        <p>It uses none of the strategy&apos;s position slots or trades a day, and the money the strategy may still invest stays free. They do share the {usd(cap)} real-money cap and your cash at Alpaca, and a loss on it counts towards the weekly and drop-from-peak loss limits but not the daily one. The strategy does not trade a stock you hold here.</p>
       </div>
     </FormDialog>
   )

@@ -9,6 +9,7 @@ import (
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/sim"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
 )
@@ -161,6 +162,26 @@ func (e *Engine) isManual(ctx context.Context, p broker.Position) bool {
 	m := manualOrder(o)
 	e.manual[p.EntryOrderID] = m
 	return m
+}
+
+// day is the day's risk state and the strategy's result so far today, which
+// the daily loss limit looks at. The start-of-day equity leaves out whatever
+// stocks bought by hand have made or lost, so they neither trip the limit nor
+// hide the strategy's losses (D-072). The weekly and drop-from-peak limits
+// (package safeguards) still cover the whole account.
+func (e *Engine) day(ctx context.Context, v Valuation, now time.Time) (DailyState, money.Cents, error) {
+	byHand, err := e.store.ManualRealized(ctx, e.acct)
+	if err != nil {
+		return DailyState{}, 0, err
+	}
+	for _, p := range v.Positions {
+		if p.Manual {
+			byHand += p.Realized + p.Unrealized
+		}
+	}
+	own := v.Equity - byHand
+	d, err := e.store.EnsureDailyState(ctx, e.acct, market.ExchangeDate(now), own, now)
+	return d, own - d.StartEquity, err
 }
 
 // emergency tells whether an emergency stop is in force. One pressed while

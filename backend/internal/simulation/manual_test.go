@@ -66,7 +66,8 @@ func TestManualBuyIsLeftAlone(t *testing.T) {
 	if ps := held(t, ev); len(ps) != 1 || ps[0].Symbol != "ARKK" || !ps[0].Manual {
 		t.Fatalf("after the close: %+v", ps)
 	}
-	// The next day it falls through the daily loss limit: still held.
+	// The next day it falls by more than the daily loss limit: still held, and
+	// the strategy may go on.
 	ev.m.set(open1.AddDate(0, 0, 1).Add(time.Hour))
 	ev.m.quote("ARKK", 79.98, 80)
 	if err := ev.e.Tick(ctx); err != nil {
@@ -81,13 +82,17 @@ func TestManualBuyIsLeftAlone(t *testing.T) {
 	if ps := held(t, ev); len(ps) != 1 {
 		t.Fatal("the daily loss rule sold a stock bought by hand")
 	}
-	ev.m.quote("KO", 69.99, 70)
-	if out := ev.e.ManualBuy(ctx, "request-3", "KO", 1000); out.Status != "rejected_risk" || !strings.Contains(out.Reason, "halted") {
-		t.Fatalf("bought on a halted day: %+v", out)
+	strategyDay := func(want money.Cents) {
+		t.Helper()
+		if v, err := ev.e.Status(ctx); err != nil || v.Day.Halted || v.DayPnL != want {
+			t.Fatalf("the strategy's day: %s, want %s, %+v (%v)", v.DayPnL, want, v.Day, err)
+		}
 	}
+	strategyDay(0)
 	if out := ev.e.ManualSell(ctx, "ARKK"); out.Status != "order_submitted" || len(held(t, ev)) != 0 {
 		t.Fatalf("sell: %+v", out)
 	}
+	strategyDay(0) // also once the loss is taken
 	if out := ev.e.ManualSell(ctx, "ARKK"); out.Status != "ignored" {
 		t.Fatalf("sold twice: %+v", out)
 	}
@@ -271,5 +276,38 @@ func TestManualBuysDoNotLimitTheStrategy(t *testing.T) {
 	}
 	if with, without := entries(true), entries(false); fmt.Sprint(with) != fmt.Sprint(without) {
 		t.Fatalf("sizes with stocks bought by hand %v, without %v", with, without)
+	}
+}
+
+// A gain on a stock bought by hand does not hide the strategy's own losses.
+func TestManualGainDoesNotHideStrategyLoss(t *testing.T) {
+	ctx := context.Background()
+	ev := newEnv(t, "", func(c *simulation.Config) {
+		byHand(c)
+		c.Limits.RiskPerTradeMax = 5000
+	})
+	mustStart(t, ev)
+	ev.m.quote("KO", 49.99, 50)
+	if out := ev.e.ManualBuy(ctx, "request-1", "KO", 20000); out.Status != "order_submitted" {
+		t.Fatalf("%+v", out)
+	}
+	ev.m.quote("AAPL", 99.98, 100)
+	if out := ev.e.HandleSignal(ctx, signal("momentum|1", "AAPL", strategy.ActionEnterLong, ev.m.Now(), 90, 120), true, ""); out.Status != "order_submitted" {
+		t.Fatalf("%+v", out)
+	}
+	ev.m.quote("KO", 70, 70.02)   // about +$80
+	ev.m.quote("AAPL", 94.98, 95) // about -$12.50, above its stop
+	if err := ev.e.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	v, err := ev.e.Status(ctx)
+	if err != nil || !v.Day.Halted || v.DayPnL > -1000 {
+		t.Fatalf("day %+v, P&L %s (%v)", v.Day, v.DayPnL, err)
+	}
+	if ps := held(t, ev); len(ps) != 1 || ps[0].Symbol != "KO" {
+		t.Fatalf("held: %+v", ps)
+	}
+	if out := ev.e.ManualBuy(ctx, "request-2", "PEP", 1000); out.Status != "rejected_risk" || !strings.Contains(out.Reason, "halted") {
+		t.Fatalf("bought on a halted day: %+v", out)
 	}
 }

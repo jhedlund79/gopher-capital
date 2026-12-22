@@ -699,7 +699,7 @@ func (e *Engine) riskState(ctx context.Context, symbol string) (risk.State, []Op
 	if err != nil {
 		return risk.State{}, nil, err
 	}
-	day, err := e.store.EnsureDailyState(ctx, e.acct, market.ExchangeDate(now), v.Equity, now)
+	day, dayPnL, err := e.day(ctx, v, now)
 	if err != nil {
 		return risk.State{}, nil, err
 	}
@@ -713,7 +713,7 @@ func (e *Engine) riskState(ctx context.Context, symbol string) (risk.State, []Op
 	}
 	st := risk.State{Now: now, SessionRunning: e.session.Status == StatusRunning && now.Before(e.session.EndsAt),
 		Halted: day.Halted, HaltReason: day.HaltReason, MarketOpen: open, Cash: v.Cash,
-		TradesToday: trades, DayPnL: v.Equity - day.StartEquity}
+		TradesToday: trades, DayPnL: dayPnL}
 	var buys []OpenBuy
 	// Stocks bought by hand use none of the strategy's slots or money, but one
 	// symbol is only ever held once, and their open orders do reserve cash.
@@ -889,11 +889,10 @@ func (e *Engine) manage(ctx context.Context, sess market.Session, now time.Time,
 		return err
 	}
 	date := market.ExchangeDate(now)
-	day, err := e.store.EnsureDailyState(ctx, e.acct, date, v.Equity, now)
+	day, dayPnL, err := e.day(ctx, v, now)
 	if err != nil {
 		return err
 	}
-	dayPnL := v.Equity - day.StartEquity
 	if !day.Halted && e.cfg.Limits.DailyLossBreached(dayPnL) {
 		reason := fmt.Sprintf("daily loss %s reached the %s limit", dayPnL, e.cfg.Limits.DailyLossLimit)
 		if err := e.store.HaltDay(ctx, e.acct, date, reason, now); err != nil {
@@ -901,7 +900,7 @@ func (e *Engine) manage(ctx context.Context, sess market.Session, now time.Time,
 		}
 		day.Halted = true
 		e.event(ctx, "daily_loss_halt", "", "", true, reason+": no new entries today, closing all positions",
-			map[string]any{"start_equity_cents": day.StartEquity, "equity_cents": v.Equity})
+			map[string]any{"start_equity_cents": day.StartEquity, "equity_cents": day.StartEquity + dayPnL})
 		e.log.Warn("daily loss limit reached: halting and flattening", "day_pnl", dayPnL.String())
 		e.cancelOpen(ctx, "daily loss halt", func(o broker.Order) bool { return o.Intent == broker.IntentEntry })
 	}
@@ -1011,7 +1010,7 @@ type View struct {
 	Account     *broker.Account `json:"account,omitempty"`
 	Valuation   *Valuation      `json:"valuation,omitempty"`
 	Day         *DailyState     `json:"day,omitempty"`
-	DayPnL      money.Cents     `json:"day_pnl_cents"`
+	DayPnL      money.Cents     `json:"day_pnl_cents"` // the strategy's (see Engine.day)
 	TradesToday int             `json:"trades_today"`
 	OpenOrders  int             `json:"open_orders"`
 	MarketOpen  bool            `json:"market_open"`
@@ -1071,11 +1070,11 @@ func (e *Engine) Status(ctx context.Context) (View, error) {
 	}
 	v.Valuation = &val
 	now := e.m.Now()
-	day, err := e.store.EnsureDailyState(ctx, e.acct, market.ExchangeDate(now), val.Equity, now)
+	day, dayPnL, err := e.day(ctx, val, now)
 	if err != nil {
 		return v, err
 	}
-	v.Day, v.DayPnL = &day, val.Equity-day.StartEquity
+	v.Day, v.DayPnL = &day, dayPnL
 	if v.TradesToday, err = e.store.CountEntriesSince(ctx, e.acct, exchangeDayStart(now)); err != nil {
 		return v, err
 	}
