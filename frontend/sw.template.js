@@ -1,4 +1,4 @@
-/* MicroTrader AI service worker (generated at build time by pwa.ts).
+/* Gopher Capital service worker (generated at build time by pwa.ts).
  *
  * It caches only the app shell: index.html, the hashed JS/CSS bundles, the
  * manifest and icons. API responses (/api/...) are never cached or served

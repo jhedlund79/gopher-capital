@@ -91,7 +91,7 @@ export function fixFor(id: string, model: string): Fix {
       }
     case 'ollama':
       return {
-        text: 'Install Ollama with Homebrew and start it. To have it (and MicroTrader) start at every login, use the launchd agents instead of brew services:',
+        text: 'Install Ollama with Homebrew and start it. To have it (and Gopher Capital) start at every login, use the launchd agents instead of brew services:',
         commands: ['brew install ollama', 'make install-agents', '# or, just for now:\nollama serve'],
       }
     case 'ai_model':
@@ -239,7 +239,7 @@ export function SetupWizard() {
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Rocket className="size-4" /> Set up MicroTrader AI
+            <Rocket className="size-4" /> Set up Gopher Capital
           </DialogTitle>
           <DialogDescription>
             {status.kind === 'ready'
@@ -247,7 +247,7 @@ export function SetupWizard() {
                 ? status.data.all_ok
                   ? 'Everything is ready. The simulation can run unattended.'
                   : 'Required steps are done. The recommended ones make the app more useful.'
-                : 'A few things are needed before the simulation can run. Commands run in Terminal from the MicroTrader folder.'
+                : 'A few things are needed before the simulation can run. Commands run in Terminal from the microtrader-ai folder.'
               : 'Checking keys, market data, the local AI and alerts…'}
           </DialogDescription>
         </DialogHeader>
@@ -261,7 +261,7 @@ export function SetupWizard() {
           <div role="alert" className="rounded-md border p-4 text-sm">
             <p className="font-medium">Could not run the setup checks</p>
             <p className="text-muted-foreground mt-1 text-xs">{status.message}</p>
-            <p className="mt-3 text-xs">Is the server running? Start it from the MicroTrader folder:</p>
+            <p className="mt-3 text-xs">Is the server running? Start it from the microtrader-ai folder:</p>
             <div className="mt-2"><Command cmd="make dev" /></div>
           </div>
         )}

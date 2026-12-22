@@ -41,7 +41,7 @@ describe('SetupWizard', () => {
   it('opens by itself while setup is incomplete and shows the first fix', async () => {
     mockFetch(status())
     render(<><SetupWizard /><SetupLauncher /></>)
-    expect(await screen.findByText('Set up MicroTrader AI')).toBeInTheDocument()
+    expect(await screen.findByText('Set up Gopher Capital')).toBeInTheDocument()
     expect(screen.getByText('1 of 3 done')).toBeInTheDocument()
     expect(screen.getByText(/ALPACA_SECRET_KEY=your-paper-secret/)).toBeInTheDocument()
     expect(screen.getByText('Recommended')).toBeInTheDocument()
@@ -52,9 +52,9 @@ describe('SetupWizard', () => {
     mockFetch(status())
     render(<><SetupWizard /><SetupLauncher /></>)
     expect(await screen.findByTestId('setup-launcher')).toBeInTheDocument()
-    expect(screen.queryByText('Set up MicroTrader AI')).not.toBeInTheDocument()
+    expect(screen.queryByText('Set up Gopher Capital')).not.toBeInTheDocument()
     fireEvent.click(screen.getByTestId('setup-launcher'))
-    expect(await screen.findByText('Set up MicroTrader AI')).toBeInTheDocument()
+    expect(await screen.findByText('Set up Gopher Capital')).toBeInTheDocument()
   })
 
   it('shows a summary card and no launcher when complete', async () => {

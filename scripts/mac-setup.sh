@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepare this Mac to run MicroTrader AI unattended, or check how ready it is.
+# Prepare this Mac to run Gopher Capital unattended, or check how ready it is.
 #
 # Usage: scripts/mac-setup.sh check|apply
 #
@@ -57,7 +57,7 @@ report() {
     ok "macOS updates are not installed automatically"
   fi
 
-  echo "MicroTrader"
+  echo "Gopher Capital"
   if launchctl print "gui/$(id -u)/com.microtrader.server" >/dev/null 2>&1; then
     ok "launchd agent com.microtrader.server is loaded (runs under caffeinate)"
   else
