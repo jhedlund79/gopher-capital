@@ -51,6 +51,8 @@ type View struct {
 	Status    Status    `json:"status"`
 	Backtest  *Backtest `json:"backtest"`
 	Paper     *Paper    `json:"paper"`
+	// Symbols are the ones a backtest of the current strategy needs to count.
+	Symbols []string `json:"symbols,omitempty"`
 }
 
 // Errors returned by the controls.
@@ -77,6 +79,8 @@ type Options struct {
 	Now   func() time.Time
 	// Calendar tells which days traded (optional).
 	Calendar func(ctx context.Context) (*market.Calendar, error)
+	// Symbols are those of the current strategy, which its backtest needs.
+	Symbols func() []string
 	// Intraday returns the current strategy's longest saved backtest, or nil.
 	Intraday func(ctx context.Context) (*Intraday, error)
 	// MonthlyData is the price of the real-time feed the daily rules do without.
@@ -135,7 +139,11 @@ func New(ctx context.Context, o Options) *Service {
 func (s *Service) View() View {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return View{Available: s.o.Data != nil, Rules: Rules, Benchmark: Benchmark, Status: s.status, Backtest: s.backtest, Paper: s.paper}
+	v := View{Available: s.o.Data != nil, Rules: Rules, Benchmark: Benchmark, Status: s.status, Backtest: s.backtest, Paper: s.paper}
+	if s.o.Symbols != nil {
+		v.Symbols = s.o.Symbols()
+	}
+	return v
 }
 
 func (s *Service) save(ctx context.Context, key string, v any) error {

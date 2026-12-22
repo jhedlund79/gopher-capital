@@ -19,7 +19,7 @@ import (
 // virtual money: they have no broker and place nothing.
 func (a *App) buildDaily(ctx context.Context) {
 	monthly := money.Nearest(a.cfg.MarketDataMonthlyCost)
-	o := daily.Options{Base: a.btCtx, Store: a.db.Daily(), MonthlyData: monthly, Logger: a.log.With("component", "daily"),
+	o := daily.Options{Base: a.btCtx, Store: a.db.Daily(), MonthlyData: monthly, Symbols: a.settings.Symbols, Logger: a.log.With("component", "daily"),
 		Intraday: func(ctx context.Context) (*daily.Intraday, error) {
 			cfg := a.backtestConfig()
 			rules := RunRules{Limits: cfg.Limits, Regime: backtest.DescribeRegime(cfg.Regime)}

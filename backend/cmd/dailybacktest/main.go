@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/app"
@@ -57,8 +58,13 @@ func run(ctx context.Context, w io.Writer, envFile, dbPath string) error {
 			return err
 		}
 		defer db.Close()
+		set, _, err := app.LoadSettings(ctx, cfg, db)
+		if err != nil {
+			return err
+		}
+		o.Symbols = set.Symbols
 		o.Intraday = func(ctx context.Context) (*daily.Intraday, error) {
-			return app.LongestIntraday(ctx, db.Backtests(), cfg.MarketSymbols, "", "", nil, money.FromDollars(int64(cfg.SimulationStartingCapital)), monthly)
+			return app.LongestIntraday(ctx, db.Backtests(), set.Symbols(), "", "", nil, money.FromDollars(int64(cfg.SimulationStartingCapital)), monthly)
 		}
 	}
 	s := daily.New(ctx, o)
@@ -71,7 +77,11 @@ func run(ctx context.Context, w io.Writer, envFile, dbPath string) error {
 	if e := s.View().Status.LastError; e != "" {
 		return fmt.Errorf("%s", e)
 	}
-	print(w, s.View().Backtest)
+	v := s.View()
+	print(w, v.Backtest)
+	if dbPath != "" && v.Backtest.Intraday == nil {
+		fmt.Fprintln(w, "\nNo saved intraday backtest on exactly these symbols to compare with:", strings.Join(v.Symbols, " "))
+	}
 	return nil
 }
 
@@ -95,7 +105,7 @@ func print(w io.Writer, b *daily.Backtest) {
 		}
 	}
 	if in := b.Intraday; in != nil {
-		fmt.Fprintf(w, "\nCurrent strategy, saved backtest %s..%s, %d sessions, %d trades: %+.1f%%, after %s of real-time data %+.1f%%\n",
+		fmt.Fprintf(w, "\nIntraday strategy as in the newest saved run, backtest %s..%s, %d sessions, %d trades: %+.1f%%, after %s of real-time data %+.1f%%\n",
 			in.From, in.To, in.Sessions, in.Trades, in.Return*100, in.DataCost, in.ReturnAfterData*100)
 		if in.Note != "" {
 			fmt.Fprintln(w, in.Note)

@@ -61,12 +61,13 @@ function RuleDetail({ r, benchmark }: { r: DailyRuleResult; benchmark: string })
   )
 }
 
-function SameDates({ b }: { b: DailyBacktest }) {
+function SameDates({ b, symbols }: { b: DailyBacktest; symbols?: string[] }) {
   const x = b.intraday
   if (!x)
     return (
       <p className="text-muted-foreground text-sm">
-        No saved backtest of the current strategy on all your symbols to compare with. Run one on the Backtesting page, then run this again.
+        No saved backtest of the current strategy with today&apos;s settings to compare with. Run one on the Backtesting page on exactly{' '}
+        {symbols?.length ? <span className="font-mono">{symbols.join(', ')}</span> : 'your own symbols'} (take out any others filled in there), then run this again.
       </p>
     )
   if (x.note || x.benchmark === undefined) return <p className="text-muted-foreground text-sm">{x.note}</p>
@@ -103,7 +104,7 @@ function SameDates({ b }: { b: DailyBacktest }) {
   )
 }
 
-function BacktestCard({ b, busy, onRun }: { b: DailyBacktest | null; busy: boolean; onRun: () => void }) {
+function BacktestCard({ b, symbols, busy, onRun }: { b: DailyBacktest | null; symbols?: string[]; busy: boolean; onRun: () => void }) {
   const series = useMemo<CompareSeries[]>(
     () =>
       b
@@ -162,7 +163,7 @@ function BacktestCard({ b, busy, onRun }: { b: DailyBacktest | null; busy: boole
             <CompareChart series={series} baselineCents={b.capital_cents} height={300} />
             <section className="space-y-2">
               <h3 className="font-semibold">Against the current strategy</h3>
-              <SameDates b={b} />
+              <SameDates b={b} symbols={symbols} />
             </section>
             <div className="grid gap-4 xl:grid-cols-3">
               {b.rules.map((r) => <RuleDetail key={r.id} r={r} benchmark={b.benchmark} />)}
@@ -405,7 +406,7 @@ export function DailyPage() {
           {!running && <AlertDescription>{friendlyError(failed ?? '')}</AlertDescription>}
         </Alert>
       )}
-      <BacktestCard b={v.backtest} busy={busy} onRun={() => void act(() => runDailyBacktest(tokenOf(token)))} />
+      <BacktestCard b={v.backtest} symbols={v.symbols} busy={busy} onRun={() => void act(() => runDailyBacktest(tokenOf(token)))} />
       <PaperCard p={v.paper} v={v} busy={busy}
         onStart={(rule, cents, replace) => void act(() => startDailyPaper(rule, cents, replace, tokenOf(token)))}
         onStop={() => void act(() => stopDailyPaper(tokenOf(token)))} />

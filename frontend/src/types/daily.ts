@@ -87,4 +87,5 @@ export interface DailyView {
   status: { running: boolean; kind?: 'backtest' | 'paper'; last_error?: string }
   backtest: DailyBacktest | null
   paper: DailyPaper | null
+  symbols?: string[] // of the current strategy
 }

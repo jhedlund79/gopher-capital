@@ -38,6 +38,7 @@ components:
         status: { type: object, properties: { running: { type: boolean }, kind: { type: string }, last_error: { type: string } } }
         backtest: { type: object, nullable: true }
         paper: { type: object, nullable: true }
+        symbols: { type: array, items: { type: string }, description: Symbols of the current strategy }
     RsuView:
       type: object
       description: See frontend/src/types/rsu.ts for the full shape.
