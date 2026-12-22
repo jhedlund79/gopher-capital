@@ -1,12 +1,14 @@
-import { ChevronDown, CircleAlert, CircleX, FlaskConical, Loader2, Newspaper, RefreshCw, ShieldAlert } from 'lucide-react'
+import { ChevronDown, CircleAlert, CircleX, FlaskConical, Loader2, RefreshCw } from 'lucide-react'
 import { Fragment, useCallback, useMemo, useState } from 'react'
 
 import { ApiTokenField } from '@/components/ApiTokenField'
 import { CompareChart, type CompareSeries } from '@/components/CompareChart'
 import { LongtermPortfolioCard } from '@/components/LongtermPortfolioCard'
+import { Disclaimer } from '@/components/Disclaimer'
 import { friendlyError } from '@/components/LoadState'
-import { RecommendationsCard } from '@/components/RecommendationsCard'
-import { Empty, Kpi } from '@/components/sim'
+import { PageTabs } from '@/components/PageTabs'
+import { NewsBadge, PickDetails, RecommendationsCard } from '@/components/RecommendationsCard'
+import { Empty, Kpi, KpiGroup } from '@/components/sim'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -18,50 +20,19 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { usePolling } from '@/hooks/usePolling'
-import { ago, sessionDay } from '@/lib/format'
+import { longDay, signedPct, tone } from '@/lib/format'
 import { rememberManualToken, tokenOf, useApiToken, type TokenState } from '@/lib/token'
 import { backtestLongterm, getLongterm, refreshLongterm, saveLongtermConfig, startLongtermPortfolio, stopLongtermPortfolio } from '@/services/longterm'
-import type { LongtermBacktest, LongtermCandidate, LongtermConfig, LongtermHolding, LongtermView, NewsScore } from '@/types/longterm'
+import type { LongtermBacktest, LongtermCandidate, LongtermConfig, LongtermHolding, LongtermView } from '@/types/longterm'
 import type { LiveEventType } from '@/types/api'
 
 const NO_EVENTS: readonly LiveEventType[] = []
 
-/** Signed percent, e.g. +12.3%. */
-const pct = (x: number, digits = 1) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x * 100).toFixed(digits)}%`
-const yearFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
-const longDay = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? yearFmt.format(new Date(`${d}T12:00:00Z`)) : d)
 const plainPct = (x: number, digits = 0) => `${Math.abs(x * 100).toFixed(digits)}%`
 
-/** AI news read in words (monochrome: weight and wording carry the meaning). */
-export function NewsBadge({ n }: { n?: NewsScore }) {
-  if (!n) return <span className="text-muted-foreground text-xs">not checked</span>
-  if (n.error) return <span className="text-muted-foreground text-xs" title={n.error}>not scored</span>
-  const label = n.red_flag ? 'Red flag' : n.score >= 0.3 ? 'Positive' : n.score <= -0.3 ? 'Negative' : 'Neutral'
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Badge variant={n.red_flag ? 'destructive' : n.score >= 0.3 ? 'default' : 'outline'} className="cursor-default">
-          {label} {n.score !== 0 && <span className="tabular-nums opacity-80">{n.score > 0 ? '+' : ''}{n.score.toFixed(1)}</span>}
-        </Badge>
-      </TooltipTrigger>
-      <TooltipContent className="max-w-xs">{n.summary || 'No summary'}</TooltipContent>
-    </Tooltip>
-  )
-}
-
-function Reasons({ c }: { c: LongtermCandidate }) {
-  return (
-    <ul className="text-muted-foreground list-disc space-y-0.5 pl-4 text-xs">
-      {c.reasons.map((r) => (
-        <li key={r}>{r}</li>
-      ))}
-    </ul>
-  )
-}
-
-function PicksTable({ rows, showExcluded = false }: { rows: LongtermCandidate[]; showExcluded?: boolean }) {
+/** Everything that did not make the top list, and why. */
+function OthersTable({ rows }: { rows: LongtermCandidate[] }) {
   const [open, setOpen] = useState<string>('')
   return (
     <Table>
@@ -74,7 +45,7 @@ function PicksTable({ rows, showExcluded = false }: { rows: LongtermCandidate[];
           <TableHead className="hidden text-right md:table-cell">vs 200-day</TableHead>
           <TableHead className="hidden text-right md:table-cell">Volatility</TableHead>
           <TableHead className="hidden text-right lg:table-cell">Worst drop</TableHead>
-          <TableHead>{showExcluded ? 'Status' : 'News (local AI)'}</TableHead>
+          <TableHead>Status</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -89,27 +60,17 @@ function PicksTable({ rows, showExcluded = false }: { rows: LongtermCandidate[];
                 </span>
               </TableCell>
               <TableCell className="text-right tabular-nums">{c.score.toFixed(2)}</TableCell>
-              <TableCell className="text-right tabular-nums">{pct(c.factors.momentum_12_1, 0)}</TableCell>
-              <TableCell className="hidden text-right tabular-nums md:table-cell">{pct(c.factors.trend, 0)}</TableCell>
+              <TableCell className="text-right tabular-nums">{signedPct(c.factors.momentum_12_1, 0)}</TableCell>
+              <TableCell className="hidden text-right tabular-nums md:table-cell">{signedPct(c.factors.trend, 0)}</TableCell>
               <TableCell className="hidden text-right tabular-nums md:table-cell">{plainPct(c.factors.volatility)}</TableCell>
               <TableCell className="hidden text-right tabular-nums lg:table-cell">{plainPct(c.factors.max_drawdown)}</TableCell>
-              <TableCell>{showExcluded && !c.eligible ? <span className="text-muted-foreground text-xs">{c.excluded}</span> : <NewsBadge n={c.news} />}</TableCell>
+              <TableCell>{!c.eligible ? <span className="text-muted-foreground text-xs">{c.excluded}</span> : <NewsBadge n={c.news} />}</TableCell>
             </TableRow>
             {open === c.symbol && (
               <TableRow className="hover:bg-transparent">
                 <TableCell />
                 <TableCell colSpan={7} className="pb-3 whitespace-normal">
-                  <Reasons c={c} />
-                  {c.news?.headlines && c.news.headlines.length > 0 && (
-                    <div className="mt-2 space-y-0.5">
-                      <div className="text-xs font-medium">Headlines the AI read</div>
-                      <ul className="text-muted-foreground space-y-0.5 text-xs">
-                        {c.news.headlines.slice(0, 6).map((h) => (
-                          <li key={h}>“{h}”</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
+                  <PickDetails c={c} />
                 </TableCell>
               </TableRow>
             )}
@@ -129,18 +90,17 @@ function HoldingCard({ h }: { h: LongtermHolding }) {
           <span className="text-muted-foreground text-sm">${h.factors.close.toFixed(2)}</span>
         </div>
         <div className="flex items-center gap-2">
-          {h.in_top && <Badge>In the top list</Badge>}
+          {h.in_top && <Badge variant="info">In the top list</Badge>}
           <NewsBadge n={h.news} />
         </div>
       </div>
       <p className="text-sm font-medium">{h.standing}</p>
       <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-        <Stat label="12-month trend" value={pct(h.factors.momentum_12_1, 0)} />
-        <Stat label="vs 200-day average" value={pct(h.factors.trend, 0)} />
+        <Stat label="12-month trend" value={signedPct(h.factors.momentum_12_1, 0)} />
+        <Stat label="vs 200-day average" value={signedPct(h.factors.trend, 0)} />
         <Stat label="Volatility" value={plainPct(h.factors.volatility)} />
         <Stat label="Worst drop, 1 year" value={plainPct(h.factors.max_drawdown)} />
       </div>
-      <Reasons c={h} />
     </div>
   )
 }
@@ -161,7 +121,7 @@ function BacktestCard({ bt, busy, onRun }: { bt: LongtermBacktest | null; busy: 
       bt
         ? [
             { key: 's', label: `Top ${bt.top_n}, monthly`, points: bt.curve.map((p) => ({ time: `${p.date}T21:00:00Z`, equity_cents: Math.round(p.strategy * 100) })) },
-            { key: 'b', label: `Hold ${bt.benchmark}`, points: bt.curve.map((p) => ({ time: `${p.date}T21:00:00Z`, equity_cents: Math.round(p.benchmark * 100) })) },
+            { key: 'b', label: `Hold ${bt.benchmark}`, points: bt.curve.map((p) => ({ time: `${p.date}T21:00:00Z`, equity_cents: Math.round(p.benchmark * 100) })), benchmark: true },
           ]
         : [],
     [bt],
@@ -201,12 +161,12 @@ function BacktestCard({ bt, busy, onRun }: { bt: LongtermBacktest | null; busy: 
             <div className="text-muted-foreground text-xs">
               {longDay(bt.from)} to {longDay(bt.to)} · top {bt.top_n} · {bt.cost_bps} bps cost per trade · $10,000 start
             </div>
-            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-              <Kpi label="Yearly return" value={pct(bt.strategy.cagr)} sub={`${bt.benchmark} ${pct(bt.benchmark_stats.cagr)}`} />
-              <Kpi label="Total return" value={pct(bt.strategy.total_return, 0)} sub={`${bt.benchmark} ${pct(bt.benchmark_stats.total_return, 0)}`} />
+            <KpiGroup className="lg:grid-cols-4">
+              <Kpi label="Yearly return" value={signedPct(bt.strategy.cagr)} sub={`${bt.benchmark} ${signedPct(bt.benchmark_stats.cagr)}`} />
+              <Kpi label="Total return" value={signedPct(bt.strategy.total_return, 0)} sub={`${bt.benchmark} ${signedPct(bt.benchmark_stats.total_return, 0)}`} />
               <Kpi label="Worst drop" value={`−${plainPct(bt.strategy.max_drawdown, 1)}`} sub={`${bt.benchmark} −${plainPct(bt.benchmark_stats.max_drawdown, 1)}`} />
               <Kpi label="Months ahead of SPY" value={`${bt.periods_beat} / ${bt.periods}`} sub={`Sharpe ${bt.strategy.sharpe.toFixed(2)} vs ${bt.benchmark_stats.sharpe.toFixed(2)}`} />
-            </div>
+            </KpiGroup>
             <CompareChart series={series} baselineCents={1_000_000} height={300} />
             {bt.years && bt.years.length > 0 && (
               <Table>
@@ -222,9 +182,9 @@ function BacktestCard({ bt, busy, onRun }: { bt: LongtermBacktest | null; busy: 
                   {bt.years.map((y) => (
                     <TableRow key={y.year}>
                       <TableCell className="tabular-nums">{y.year}</TableCell>
-                      <TableCell className="text-right tabular-nums">{pct(y.strategy)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{pct(y.benchmark)}</TableCell>
-                      <TableCell className={`text-right tabular-nums ${y.strategy < y.benchmark ? 'font-semibold' : ''}`}>{pct(y.strategy - y.benchmark)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{signedPct(y.strategy)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{signedPct(y.benchmark)}</TableCell>
+                      <TableCell className={`text-right tabular-nums ${tone(y.strategy - y.benchmark)}`}>{signedPct(y.strategy - y.benchmark)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -248,7 +208,7 @@ function BacktestCard({ bt, busy, onRun }: { bt: LongtermBacktest | null; busy: 
   )
 }
 
-function SettingsCard({ c, token, setToken, onSaved }: { c: LongtermConfig; token: TokenState; setToken: (t: string) => void; onSaved: () => void }) {
+function SettingsCard({ c, token, onSaved }: { c: LongtermConfig; token: TokenState; onSaved: () => void }) {
   const [topN, setTopN] = useState(String(c.top_n))
   const [holdings, setHoldings] = useState(c.holdings.join(', '))
   const [newsWeight, setNewsWeight] = useState(String(c.news_weight))
@@ -310,7 +270,6 @@ function SettingsCard({ c, token, setToken, onSaved }: { c: LongtermConfig; toke
             <Switch checked={auto} onCheckedChange={setAuto} /> Refresh every week, outside trading hours
           </label>
         </div>
-        <ApiTokenField state={token} onChange={setToken} />
         <div className="flex items-center gap-3">
           <Button onClick={() => void save()}>Save settings</Button>
           {msg && <span className="text-muted-foreground text-sm">{msg}</span>}
@@ -337,13 +296,9 @@ function Body({ v, token, setToken, reload }: { v: LongtermView; token: TokenSta
   const others = (r?.all ?? []).filter((c) => !(r?.top ?? []).some((t) => t.symbol === c.symbol))
   return (
     <div className="space-y-6">
-      <Alert>
-        <ShieldAlert />
-        <AlertTitle>Research only, not financial advice</AlertTitle>
-        <AlertDescription>
-          A mechanical score from past prices and recent headlines. It does not know your taxes, goals, vesting rules or the rest of your portfolio, and it never places orders.
-        </AlertDescription>
-      </Alert>
+      <Disclaimer title="Research only, not financial advice.">
+        A mechanical score from past prices and recent headlines. It does not know your taxes, goals, vesting rules or the rest of your portfolio, and it never places orders.
+      </Disclaimer>
       {!v.available && (
         <Alert variant="destructive">
           <CircleX />
@@ -359,86 +314,84 @@ function Body({ v, token, setToken, reload }: { v: LongtermView; token: TokenSta
         </Alert>
       )}
 
-      <RecommendationsCard r={v.recommendations ?? null} benchmark={r?.config.benchmark ?? v.config.benchmark} />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Top {v.config.top_n} long-term picks</CardTitle>
-          <CardDescription>
-            {r ? (
+      <ApiTokenField state={token} onChange={setToken} />
+      <PageTabs
+        tabs={[
+          {
+            value: 'picks', label: 'Picks', content: (
               <>
-                Prices to {sessionDay(r.as_of)} · refreshed {ago(r.generated_at)} · {r.eligible} of {r.all?.length ?? 0} stocks qualified · SPY {pct(r.benchmark_return_1y)} over the past year
-                {r.news_used ? ` · news read for ${r.news_checked} stocks${r.news_errors ? ` (${r.news_errors} not scored)` : ''}` : ' · news not used'}
+                <RecommendationsCard
+                  r={v.recommendations ?? null}
+                  ranking={r}
+                  benchmark={r?.config.benchmark ?? v.config.benchmark}
+                  topN={v.config.top_n}
+                  aiReady={v.ai_ready}
+                  action={
+                    <Button variant="outline" disabled={busy || !v.available} onClick={() => void act(() => refreshLongterm(tokenOf(token)))}>
+                      <RefreshCw className={busy && v.status.kind === 'ranking' ? 'animate-spin' : ''} /> Refresh ranking
+                    </Button>
+                  }
+                />
+                {r?.holdings && r.holdings.length > 0 && (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>Stocks you own</CardTitle>
+                      <CardDescription>Where your holdings rank this month on the same score. This is information to weigh, not a buy, hold or sell call.</CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      {r.holdings.map((h) => (
+                        <HoldingCard key={h.symbol} h={h} />
+                      ))}
+                    </CardContent>
+                  </Card>
+                )}
+                {others.length > 0 && (
+                  <Collapsible>
+                    <Card>
+                      <CardHeader>
+                        <CardTitle>Full ranking</CardTitle>
+                        <CardDescription>Every other stock on the list, and why some were left out.</CardDescription>
+                        <CardAction>
+                          <CollapsibleTrigger asChild>
+                            <Button variant="ghost" size="sm">
+                              Show <ChevronDown />
+                            </Button>
+                          </CollapsibleTrigger>
+                        </CardAction>
+                      </CardHeader>
+                      <CollapsibleContent>
+                        <CardContent>
+                          <OthersTable rows={others} />
+                        </CardContent>
+                      </CollapsibleContent>
+                    </Card>
+                  </Collapsible>
+                )}
               </>
-            ) : (
-              'No ranking yet.'
-            )}
-          </CardDescription>
-          <CardAction>
-            <Button disabled={busy || !v.available} onClick={() => void act(() => refreshLongterm(tokenOf(token)))}>
-              <RefreshCw className={busy && v.status.kind === 'ranking' ? 'animate-spin' : ''} /> Refresh ranking
-            </Button>
-          </CardAction>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {r?.note && <p className="text-muted-foreground text-xs">{r.note}</p>}
-          {!v.ai_ready && (
-            <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-              <Newspaper className="size-3.5" aria-hidden /> Local AI is not configured, so news is shown unscored.
-            </p>
-          )}
-          {r?.top?.length ? <PicksTable rows={r.top} /> : <Empty>Refresh the ranking to build the list (takes a few minutes with news).</Empty>}
-          {r?.top?.length ? <p className="text-muted-foreground text-xs">Click a row for the reasons and the headlines the AI read.</p> : null}
-        </CardContent>
-      </Card>
-
-      {r?.holdings && r.holdings.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Stocks you own</CardTitle>
-            <CardDescription>Where your holdings rank this month on the same score. This is information to weigh, not a buy, hold or sell call.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {r.holdings.map((h) => (
-              <HoldingCard key={h.symbol} h={h} />
-            ))}
-          </CardContent>
-        </Card>
-      )}
-
-      <LongtermPortfolioCard
-        p={v.portfolio ?? null}
-        busy={busy || !v.available}
-        onStart={(cents, replace) => void act(() => startLongtermPortfolio(cents, replace, tokenOf(token)))}
-        onStop={() => void act(() => stopLongtermPortfolio(tokenOf(token)))}
+            ),
+          },
+          {
+            value: 'portfolio', label: 'Paper portfolio', content: (
+              <LongtermPortfolioCard
+                p={v.portfolio ?? null}
+                busy={busy || !v.available}
+                onStart={(cents, replace) => void act(() => startLongtermPortfolio(cents, replace, tokenOf(token)))}
+                onStop={() => void act(() => stopLongtermPortfolio(tokenOf(token)))}
+              />
+            ),
+          },
+          {
+            value: 'backtest', label: 'Backtest', content: (
+              <BacktestCard bt={v.backtest} busy={busy || !v.available} onRun={(y) => void act(() => backtestLongterm(y, tokenOf(token)))} />
+            ),
+          },
+          {
+            value: 'settings', label: 'Settings', keep: true, content: (
+              <SettingsCard key={JSON.stringify(v.config)} c={v.config} token={token} onSaved={reload} />
+            ),
+          },
+        ]}
       />
-
-      <BacktestCard bt={v.backtest} busy={busy || !v.available} onRun={(y) => void act(() => backtestLongterm(y, tokenOf(token)))} />
-
-      {others.length > 0 && (
-        <Collapsible>
-          <Card>
-            <CardHeader>
-              <CardTitle>Full ranking</CardTitle>
-              <CardDescription>Every other stock on the list, and why some were left out.</CardDescription>
-              <CardAction>
-                <CollapsibleTrigger asChild>
-                  <Button variant="ghost" size="sm">
-                    Show <ChevronDown />
-                  </Button>
-                </CollapsibleTrigger>
-              </CardAction>
-            </CardHeader>
-            <CollapsibleContent>
-              <CardContent>
-                <PicksTable rows={others} showExcluded />
-              </CardContent>
-            </CollapsibleContent>
-          </Card>
-        </Collapsible>
-      )}
-
-      <SettingsCard key={JSON.stringify(v.config)} c={v.config} token={token} setToken={setToken} onSaved={reload} />
     </div>
   )
 }

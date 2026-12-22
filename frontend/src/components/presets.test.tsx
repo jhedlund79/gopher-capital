@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BacktestMetrics, Comparison, ComparisonSegment, ProfilesView, RiskProfile } from '@/types/api'
 
 import { ComparisonDetail } from './BacktestCompare'
-import { RiskProfilesCard } from './RiskProfiles'
+import { RiskToleranceCard } from './RiskSwitch'
 
 vi.mock('lightweight-charts', () => {
   const series = { setData: vi.fn(), applyOptions: vi.fn(), createPriceLine: vi.fn() }
@@ -45,36 +45,36 @@ function stubApi(routes: Record<string, unknown>, calls: { url: string; init?: R
   return calls
 }
 
-describe('RiskProfilesCard', () => {
+describe('RiskToleranceCard', () => {
   it('shows the active preset and previews exactly what changes before applying', async () => {
     const calls = stubApi({ '/profiles/conservative/apply': view('conservative'), '/profiles': view('balanced') })
-    const onApplied = vi.fn()
-    render(<RiskProfilesCard token={{ kind: 'auto', token: 'tok' }} version={0} onApplied={onApplied} />)
-    expect(await screen.findByText('Active: Balanced')).toBeInTheDocument()
-    // Balanced is picked and already in effect: nothing to apply.
-    expect(await screen.findByText('Nothing: this preset is already in effect.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Apply Balanced/ })).toBeDisabled()
+    render(<RiskToleranceCard />)
+    const balanced = await screen.findByRole('radio', { name: /Balanced/ })
+    expect(balanced).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(balanced) // already in effect: nothing to confirm
+    expect(screen.queryByTestId('risk-confirm')).toBeNull()
 
     fireEvent.click(screen.getByRole('radio', { name: /Conservative/ }))
-    const preview = screen.getByTestId('profile-preview')
-    expect(within(preview).getByText('3 values change')).toBeInTheDocument()
+    const preview = await screen.findByTestId('risk-confirm')
+    expect(within(preview).getByText('3 values change from Balanced')).toBeInTheDocument()
     expect(within(preview).getByText('Max total exposure')).toBeInTheDocument()
     expect(within(preview).getByText('$500.00')).toBeInTheDocument()
     expect(within(preview).getByText('$250.00')).toBeInTheDocument()
     expect(within(preview).getByText('0.30%')).toBeInTheDocument() // momentum_min as a percentage
-    fireEvent.click(screen.getByRole('button', { name: /Apply Conservative/ }))
-    await waitFor(() => expect(onApplied).toHaveBeenCalled())
+    const apply = within(preview).getByRole('button', { name: /Apply Conservative/ })
+    await waitFor(() => expect(apply).toBeEnabled())
+    expect(calls.some((c) => c.init?.method === 'POST')).toBe(false)
+    fireEvent.click(apply)
+    await waitFor(() => expect(calls.some((c) => c.init?.method === 'POST')).toBe(true))
     const post = calls.find((c) => c.init?.method === 'POST')
     expect(post?.url).toBe('/api/v1/profiles/conservative/apply')
     expect((post?.init?.headers as Record<string, string>).Authorization).toBe('Bearer tok')
-    expect(await screen.findByText(/Conservative applied/)).toBeInTheDocument()
   })
 
   it('says Custom when values were edited by hand', async () => {
     stubApi({ '/profiles': view('custom') })
-    render(<RiskProfilesCard token={{ kind: 'auto', token: 'tok' }} version={0} onApplied={() => undefined} />)
-    expect(await screen.findByTestId('profile-active')).toHaveTextContent('Custom')
-    expect(screen.getByText(/risk limits match Balanced; strategy parameters are custom/)).toBeInTheDocument()
+    render(<RiskToleranceCard />)
+    expect(await screen.findByTestId('custom-note')).toHaveTextContent('risk limits match Balanced; strategy parameters are custom')
   })
 })
 

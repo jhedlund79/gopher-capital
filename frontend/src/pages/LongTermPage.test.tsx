@@ -62,10 +62,12 @@ describe('LongTermPage', () => {
     expect(await screen.findByTestId('pick-NVDA')).toBeInTheDocument()
     expect(screen.getByText(/Research only, not financial advice/)).toBeInTheDocument()
     expect(screen.getByTestId('holding-AXP')).toHaveTextContent('Ranks #2 of 2')
-    expect(screen.getByText('34 / 60')).toBeInTheDocument()
-    expect(screen.getByText(/Survivorship bias/)).toBeInTheDocument()
     fireEvent.click(screen.getByTestId('pick-NVDA'))
     expect(screen.getByText('“NVDA beats estimates”')).toBeInTheDocument()
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Backtest/ }))
+    expect(await screen.findByText('34 / 60')).toBeInTheDocument()
+    expect(screen.getByText(/Survivorship bias/)).toBeInTheDocument()
+    window.location.hash = ''
   })
 
   it('separates buy from watch, says why and hands the buys to the paper portfolios', async () => {

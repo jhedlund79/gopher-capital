@@ -1,10 +1,11 @@
 import { ArrowRight, Brain, Check, CircleCheck, CircleX, FileText, Lock, Pause, Play, ShieldCheck, Square, Undo2, WandSparkles, X } from 'lucide-react'
 import { useCallback, useState } from 'react'
 
+import { PageTabs } from '@/components/PageTabs'
 import { ApiTokenField } from '@/components/ApiTokenField'
 import { PollView, friendlyError } from '@/components/LoadState'
 import { StrategyBadge } from '@/components/StrategyBadge'
-import { Empty, Kpi, Pnl } from '@/components/sim'
+import { Empty, Kpi, KpiGroup, Pnl } from '@/components/sim'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { SidebarMenuBadge } from '@/components/ui/sidebar'
@@ -113,15 +114,15 @@ export function MetricBars({ baseline, candidate }: { baseline: AutopilotPair; c
   return (
     <div className="space-y-2 text-xs" data-testid="metric-bars">
       <div className="text-muted-foreground flex gap-4">
-        <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full" style={{ background: c.c3 }} /> Current settings</span>
-        <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full" style={{ background: c.c2 }} /> Candidate</span>
+        <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full" style={{ background: c.neutral }} /> Current settings</span>
+        <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full" style={{ background: c.c1 }} /> Candidate</span>
       </div>
       {rows.map((r) => (
         <div key={r.label} className="grid grid-cols-[6.5rem_minmax(0,1fr)_5.5rem] items-center gap-x-3 gap-y-1">
           <span className="text-muted-foreground row-span-2">{r.label}</span>
-          {bar(r.b?.net_pnl_cents, c.c3)}
+          {bar(r.b?.net_pnl_cents, c.neutral)}
           <span className="text-right tabular-nums">{r.b ? usd(r.b.net_pnl_cents, true) : '—'}</span>
-          {bar(r.k?.net_pnl_cents, c.c2)}
+          {bar(r.k?.net_pnl_cents, c.c1)}
           <span className="text-right font-semibold tabular-nums">{r.k ? usd(r.k.net_pnl_cents, true) : '—'}</span>
         </div>
       ))}
@@ -210,7 +211,7 @@ function ChangeTrace({ ch }: { ch: AutopilotChange }) {
   )
 }
 
-const statusVariant = (s: AutopilotChange['status']) => (s === 'monitoring' || s === 'confirmed' ? 'default' : 'outline') as 'default' | 'outline'
+const statusVariant = (s: AutopilotChange['status']) => (s === 'confirmed' ? 'success' : s === 'monitoring' ? 'info' : 'outline')
 
 function ChangeCard({ ch, token, onDone }: { ch: AutopilotChange; token: TokenState; onDone: () => void }) {
   const [busy, setBusy] = useState(false)
@@ -332,7 +333,7 @@ function Leaderboard({ run, running, step }: { run: AutopilotRun | null; running
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <span>
-                          <Badge variant={s.status === 'promoted' ? 'default' : 'outline'} className="cursor-help font-normal">{scoredLabel[s.status]}</Badge>
+                          <Badge variant={s.status === 'promoted' ? 'success' : 'outline'} className="cursor-help font-normal">{scoredLabel[s.status]}</Badge>
                         </span>
                       </TooltipTrigger>
                       <TooltipContent className="max-w-80">
@@ -369,11 +370,10 @@ const numFields: { k: NumKey; label: string; help: string; scale?: number }[] = 
   { k: 'consistency_blocks', label: 'Consistency blocks', help: 'Holdout blocks; may trail in at most one' },
 ]
 
-function SettingsCard({ s, st, token, setToken, onSaved }: {
+function SettingsCard({ s, st, token, onSaved }: {
   s: AutopilotSettings
   st: AutopilotStatus
   token: TokenState
-  setToken: (t: string) => void
   onSaved: () => void
 }) {
   const [form, setForm] = useState<AutopilotSettings>(s)
@@ -433,7 +433,6 @@ function SettingsCard({ s, st, token, setToken, onSaved }: {
             </div>
           ))}
         </div>
-        <ApiTokenField state={token} onChange={setToken} />
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" disabled={!dirty || busy || !tokenOf(token)} onClick={() => save(form)}>Save guardrails</Button>
           {dirty && <Button size="sm" variant="ghost" onClick={() => setForm(s)}>Discard</Button>}
@@ -473,7 +472,7 @@ function ProposalCard({ ch, token, onDone }: { ch: AutopilotChange; token: Token
   }
   const expires = new Date(new Date(ch.created_at).getTime() + 72 * 3600_000).toISOString()
   return (
-    <Card className="border-foreground/40 border-2" data-testid="autopilot-proposal">
+    <Card className="border-info/50 bg-info/5" data-testid="autopilot-proposal">
       <CardHeader>
         <CardTitle>Proposed change #{ch.id} · {ch.strategy_id}</CardTitle>
         <CardDescription>
@@ -517,22 +516,33 @@ function OverfitGuards({ st, token, onDone }: { st: AutopilotStatus; token: Toke
     }
   }
   return (
-    <div className="grid grid-cols-1 gap-4 md:grid-cols-3" data-testid="overfit-guards">
-      <Kpi label="Approval" value={st.approval_required ? 'Required' : 'Automatic'}
-        sub={st.approval_required ? 'Winners wait for you (72 h)' : 'Winners apply when every guardrail passes'} />
-      <Kpi label="Holdout budget" value={h ? `${h.peeks} / ${s.holdout_budget}` : `0 / ${s.holdout_budget}`}
-        sub={h ? `${h.out_sessions} held-out sessions from ${h.out_from}` : 'No replay on the current holdout yet'} />
-      <Kpi label="Drift anchors" value={`±${s.max_drift_pct}%`}
-        sub={
-          <span className="flex flex-wrap items-center gap-2">
-            {anchored.length ? `${anchored.length} strateg${anchored.length === 1 ? 'y' : 'ies'} anchored` : 'Set on first run'}
-            <Button size="sm" variant="ghost" className="h-6 px-2" disabled={!t || busy} onClick={reanchor}>Re-anchor here</Button>
-            {msg && <span role="status">{msg}</span>}
-          </span>
-        } />
-    </div>
+    <Card data-testid="overfit-guards">
+      <CardHeader>
+        <CardTitle>Limits on overfitting</CardTitle>
+        <CardDescription>How far and how often tuning may chase the same data.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <dl className="divide-y text-sm">
+          <Fact k="Holdout budget" v={`${h?.peeks ?? 0} / ${s.holdout_budget}`}
+            hint={h ? `${h.out_sessions} held-out sessions from ${h.out_from}` : 'No replay on the current holdout yet'} />
+          <Fact k="Drift anchors" v={`±${s.max_drift_pct}%`}
+            hint={anchored.length ? `${anchored.length} strateg${anchored.length === 1 ? 'y' : 'ies'} anchored` : 'Set on first run'} />
+        </dl>
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+          <Button size="sm" variant="outline" disabled={!t || busy} onClick={reanchor}>Re-anchor here</Button>
+          {msg && <span role="status">{msg}</span>}
+        </div>
+      </CardContent>
+    </Card>
   )
 }
+
+const Fact = ({ k, v, hint }: { k: string; v: string; hint: string }) => (
+  <div className="flex items-start justify-between gap-4 py-2.5 first:pt-0">
+    <dt>{k}<span className="text-muted-foreground block text-xs">{hint}</span></dt>
+    <dd className="font-medium tabular-nums">{v}</dd>
+  </div>
+)
 
 function Body({ st, reload, token, setToken }: { st: AutopilotStatus; reload: () => void; token: TokenState; setToken: (t: string) => void }) {
   const [busy, setBusy] = useState('')
@@ -556,10 +566,10 @@ function Body({ st, reload, token, setToken }: { st: AutopilotStatus; reload: ()
       setBusy('')
     }
   }
-  const state = !s.enabled ? 'Off' : s.paused ? 'Paused' : st.running ? 'Running' : 'On'
   const last = st.last_run
   return (
     <div className="space-y-6">
+      <ApiTokenField state={token} onChange={setToken} />
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-2 rounded-lg border px-3 py-1.5">
           <Switch checked={s.enabled} disabled={!t || !!busy} onCheckedChange={(c) => act(c ? 'enable' : 'disable')} aria-label="Autopilot enabled" />
@@ -584,15 +594,15 @@ function Body({ st, reload, token, setToken }: { st: AutopilotStatus; reload: ()
           <AlertDescription>{s.paused_reason || 'No scheduled runs and no automatic changes until resumed.'}</AlertDescription>
         </Alert>
       )}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Kpi label="Status" value={state} sub={st.running ? st.step || 'working…' : `Sources: ${st.sources.join(', ')}`} />
+      <KpiGroup className="lg:grid-cols-4">
         <Kpi label="Next run" value={st.next_run ? <span className="text-lg">{exchangeTime(st.next_run)}</span> : '—'} sub={st.next_run_kind ? `${human(st.next_run_kind)} run` : 'Nothing scheduled'} />
-        <Kpi label="Last run" value={<span className="text-lg">{last ? ago(last.started_at) : 'never'}</span>} sub={last ? <span className="line-clamp-2">{last.outcome}</span> : 'Run now to start'} />
+        <Kpi label="Last run" value={<span className="text-lg">{st.running ? 'Running now' : last ? ago(last.started_at) : 'never'}</span>} sub={st.running ? st.step || 'working…' : last ? <span className="line-clamp-2">{last.outcome}</span> : 'Run now to start'} />
         <Kpi label="Changes" value={st.counts.promote ?? 0}
           sub={`${st.counts.rollback ?? 0} rolled back · ${st.counts.revert ?? 0} reverted · ${st.counts.reject ?? 0} rejected`} />
-      </div>
+        <Kpi label="Approval" value={<span className="text-lg">{st.approval_required ? 'Required' : 'Automatic'}</span>}
+          sub={st.approval_required ? 'Winners wait for you (72 h)' : 'Winners apply when every guardrail passes'} />
+      </KpiGroup>
       {st.proposed && <ProposalCard ch={st.proposed} token={token} onDone={reload} />}
-      <OverfitGuards st={st} token={token} onDone={reload} />
       {st.monitoring && (
         <Alert>
           <ShieldCheck />
@@ -605,36 +615,53 @@ function Body({ st, reload, token, setToken }: { st: AutopilotStatus; reload: ()
           </AlertDescription>
         </Alert>
       )}
-      <Card>
-        <CardHeader>
-          <CardTitle>Candidate leaderboard</CardTitle>
-          <CardDescription>
-            Ranked on the in-sample history; the top {3} eligible are replayed on the held-out recent sessions. The first that passes every guardrail is applied.
-          </CardDescription>
-          {st.running && <CardAction><Badge>Running</Badge></CardAction>}
-        </CardHeader>
-        <CardContent>
-          <PollView state={cands} what="autopilot candidates" skeleton="h-40">{(d) => <Leaderboard run={d.run} running={d.running} step={d.step} />}</PollView>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Change timeline</CardTitle>
-          <CardDescription>Every promotion, rollback, revert and rejection, with the before/after settings and the numbers behind it.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <PollView state={hist} what="autopilot history" skeleton="h-40">
-            {(d) =>
-              d.changes.length ? (
-                <ol className="space-y-3">{d.changes.map((ch) => <ChangeCard key={ch.id} ch={ch} token={token} onDone={reload} />)}</ol>
-              ) : (
-                <Empty>No decisions yet.</Empty>
-              )
-            }
-          </PollView>
-        </CardContent>
-      </Card>
-      <SettingsCard key={JSON.stringify(s)} s={s} st={st} token={token} setToken={setToken} onSaved={reload} />
+      <PageTabs
+        tabs={[
+          {
+            value: 'activity', label: 'Activity', content: (
+              <>
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Candidate leaderboard</CardTitle>
+                    <CardDescription>
+                      Ranked on the in-sample history; the top {3} eligible are replayed on the held-out recent sessions. The first that passes every guardrail is applied.
+                    </CardDescription>
+                    {st.running && <CardAction><Badge variant="info">Running</Badge></CardAction>}
+                  </CardHeader>
+                  <CardContent>
+                    <PollView state={cands} what="autopilot candidates" skeleton="h-40">{(d) => <Leaderboard run={d.run} running={d.running} step={d.step} />}</PollView>
+                  </CardContent>
+                </Card>
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Change timeline</CardTitle>
+                    <CardDescription>Every promotion, rollback, revert and rejection, with the before/after settings and the numbers behind it.</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <PollView state={hist} what="autopilot history" skeleton="h-40">
+                      {(d) =>
+                        d.changes.length ? (
+                          <ol className="space-y-3">{d.changes.map((ch) => <ChangeCard key={ch.id} ch={ch} token={token} onDone={reload} />)}</ol>
+                        ) : (
+                          <Empty>No decisions yet.</Empty>
+                        )
+                      }
+                    </PollView>
+                  </CardContent>
+                </Card>
+              </>
+            ),
+          },
+          {
+            value: 'guardrails', label: 'Guardrails', keep: true, content: (
+              <>
+                <OverfitGuards st={st} token={token} onDone={reload} />
+                <SettingsCard key={JSON.stringify(s)} s={s} st={st} token={token} onSaved={reload} />
+              </>
+            ),
+          },
+        ]}
+      />
     </div>
   )
 }
@@ -679,17 +706,13 @@ export function AutopilotBanner() {
   const ch = useRecentAutopilotChange()
   if (!ch) return null
   return (
-    <Alert>
-      <WandSparkles />
-      <AlertTitle>
+    <div role="status" className="border-info/30 bg-info/5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-4 py-2.5 text-sm">
+      <WandSparkles className="text-info size-4 shrink-0" aria-hidden />
+      <span className="font-medium">
         Autopilot {ch.action === 'rollback' ? 'rolled back' : 'changed'} {ch.strategy_id} {ago(ch.created_at)}
-      </AlertTitle>
-      <AlertDescription>
-        <p>
-          {ch.explanation}{' '}
-          <a href="#/autopilot" className="text-foreground font-medium underline underline-offset-4">Review or revert</a>
-        </p>
-      </AlertDescription>
-    </Alert>
+      </span>
+      <span className="text-muted-foreground min-w-0 flex-1 basis-60 truncate" title={ch.explanation}>{ch.explanation}</span>
+      <a href="#/autopilot" className="font-medium underline underline-offset-4">Review or revert</a>
+    </div>
   )
 }

@@ -45,7 +45,7 @@ function Chart({ bars, signals, fills }: { bars: Bar[]; signals: Signal[]; fills
       ...signals
         .filter((s) => ts(s.bar_start) >= first)
         .map((s): SeriesMarker<UTCTimestamp> => ({
-          time: barTime(s.bar_start), position: s.action === 'ENTER_LONG' ? 'belowBar' : 'aboveBar', color: c.c3,
+          time: barTime(s.bar_start), position: s.action === 'ENTER_LONG' ? 'belowBar' : 'aboveBar', color: c.c1,
           shape: s.action === 'ENTER_LONG' ? 'arrowUp' : 'arrowDown', text: s.action === 'ENTER_LONG' ? 'signal' : 'exit sig',
         })),
       ...fills

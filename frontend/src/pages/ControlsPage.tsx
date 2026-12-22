@@ -1,78 +1,55 @@
+import { ApiTokenField } from '@/components/ApiTokenField'
+import { friendlyError, PollView } from '@/components/LoadState'
+import { MarketFiltersCard } from '@/components/MarketFiltersCard'
+import { CalibrationPanel } from '@/components/OpsCard'
+import { PageTabs } from '@/components/PageTabs'
 import { RiskToleranceCard } from '@/components/RiskSwitch'
-import { KillSwitchPanel, brokerLabel, useSafeguards } from '@/components/SafeguardsCard'
+import { KillSwitchPanel, SafeguardsCard, useSafeguards } from '@/components/SafeguardsCard'
+import { ProtectionCard, RiskLimitsCard } from '@/components/settings/RiskLimits'
+import { useSettingsView } from '@/components/settings/form'
 import { SimControls } from '@/components/SimControls'
-import { Badge } from '@/components/ui/badge'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useApiToken } from '@/lib/token'
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { PollView } from '@/components/LoadState'
 import { usePolling } from '@/hooks/usePolling'
 import { usd } from '@/lib/format'
+import { useApiToken, type TokenState } from '@/lib/token'
 import { getSimulation } from '@/services/api'
 import type { SimulationView } from '@/types/api'
 
-function Rows({ rows }: { rows: [string, string][] }) {
+function Execution({ v }: { v: SimulationView }) {
+  const x = v.execution
+  const rows: [string, string][] = [
+    ['Market data feed', v.feed.toUpperCase()],
+    ['Slippage', `${x.slippage_bps} bps (min ${usd(x.min_slippage_cents)}/share)`],
+    ['Commission', usd(x.commission_cents)],
+    ['Sell-side fees', `${x.sell_fee_bps} bps`],
+    ['Partial fills', x.partial_fills ? 'Limited to displayed size' : 'Off'],
+    ['No-quote fallback spread', `${x.fallback_spread_bps} bps (exits only)`],
+    ['End-of-day exit', `${x.eod_exit_minutes} min before close`],
+    ['Fractional shares', v.limits.fractional_shares === false ? 'Off (whole shares only)' : 'On (min order $1)'],
+    ['Leverage · shorting · options', 'Disabled'],
+  ]
   return (
-    <dl className="divide-y text-sm">
-      {rows.map(([k, v]) => (
-        <div key={k} className="flex items-center justify-between gap-4 py-2 first:pt-0 last:pb-0">
+    <dl className="grid gap-x-10 text-sm md:grid-cols-2">
+      {rows.map(([k, val]) => (
+        <div key={k} className="flex items-center justify-between gap-4 border-b py-2">
           <dt className="text-muted-foreground">{k}</dt>
-          <dd className="font-medium tabular-nums">{v}</dd>
+          <dd className="text-right font-medium tabular-nums">{val}</dd>
         </div>
       ))}
     </dl>
   )
 }
 
-function Limits({ v }: { v: SimulationView }) {
-  const l = v.limits
-  return (
-    <Rows
-      rows={[
-        ['Max open positions', String(l.max_open_positions)],
-        ['Max total exposure', usd(l.max_exposure_cents)],
-        ['Max position value', usd(l.max_position_value_cents)],
-        ['Risk per trade (target / cap)', `${usd(l.risk_per_trade_min_cents)} / ${usd(l.risk_per_trade_max_cents)}`],
-        ['Daily loss shutdown', usd(l.daily_loss_limit_cents)],
-        ['Max entries per day', String(l.max_trades_per_day)],
-        ['Fractional shares', l.fractional_shares === false ? 'Off (whole shares only)' : 'On (min order $1)'],
-        ['Leverage · shorting · options', 'Disabled'],
-      ]}
-    />
-  )
-}
-
-function Execution({ v }: { v: SimulationView }) {
-  const x = v.execution
-  return (
-    <Rows
-      rows={[
-        ['Market data feed', v.feed.toUpperCase()],
-        ['Slippage', `${x.slippage_bps} bps (min ${usd(x.min_slippage_cents)}/share)`],
-        ['Commission', usd(x.commission_cents)],
-        ['Sell-side fees', `${x.sell_fee_bps} bps`],
-        ['Partial fills', x.partial_fills ? 'Limited to displayed size' : 'Off'],
-        ['No-quote fallback spread', `${x.fallback_spread_bps} bps (exits only)`],
-        ['End-of-day exit', `${x.eod_exit_minutes} min before close`],
-      ]}
-    />
-  )
-}
-
 /** The global kill switch, next to the simulation controls. */
-function KillSwitchCard() {
+function KillSwitchCard({ token }: { token: TokenState }) {
   const [view, error, reload] = useSafeguards()
-  const [token] = useApiToken()
   return (
     <Card>
       <CardHeader>
         <CardTitle>Kill switch</CardTitle>
-        <CardDescription>Blocks every new entry, across restarts, until released. Details and pre-trade checks are in Settings → Safeguards.</CardDescription>
-        {view && (
-          <CardAction>
-            <Badge variant="outline" className="font-mono text-[11px] tracking-wider">{brokerLabel(view.broker).toUpperCase()}</Badge>
-          </CardAction>
-        )}
+        <CardDescription>Blocks every new entry, across restarts, until you release it.</CardDescription>
       </CardHeader>
       <CardContent>
         {view ? <KillSwitchPanel view={view} token={token} onChange={reload} /> : error ? <p className="text-sm">{error}</p> : <Skeleton className="h-20 w-full" />}
@@ -81,30 +58,57 @@ function KillSwitchCard() {
   )
 }
 
+function LimitForms({ token, settings }: { token: TokenState; settings: ReturnType<typeof useSettingsView> }) {
+  const { view, setView, error, announce } = settings
+  if (error) return <Alert variant="destructive"><AlertTitle>Limits unavailable</AlertTitle><AlertDescription>{friendlyError(error)}</AlertDescription></Alert>
+  if (!view) return <Skeleton className="h-64 w-full" />
+  return (
+    <>
+      <RiskLimitsCard view={view} token={token} onSaved={(v) => (setView(v), announce(['risk']))} />
+      <ProtectionCard view={view} token={token} onSaved={setView} />
+    </>
+  )
+}
+
 export function ControlsPage() {
   const sim = usePolling(getSimulation, 5_000)
-  const v = sim.kind === 'ready' ? sim.data : undefined
+  const settings = useSettingsView()
+  const [token, setToken] = useApiToken()
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-2">
-      <div className="lg:col-span-2">
-        <SimControls view={v} />
-      </div>
-      <RiskToleranceCard />
-      <KillSwitchCard />
-      <Card>
-        <CardHeader>
-          <CardTitle>Risk limits</CardTitle>
-          <CardDescription>Deterministic; the AI cannot change them. Set by the risk tolerance above or edited in Settings.</CardDescription>
-        </CardHeader>
-        <CardContent><PollView state={sim} what="risk limits" skeleton="h-40">{(d) => <Limits v={d} />}</PollView></CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Execution model</CardTitle>
-          <CardDescription>Conservative fill assumptions. Set with SIM_* in .env.</CardDescription>
-        </CardHeader>
-        <CardContent><PollView state={sim} what="the execution model" skeleton="h-40">{(d) => <Execution v={d} />}</PollView></CardContent>
-      </Card>
+    <div className="space-y-6">
+      <ApiTokenField state={token} onChange={setToken} />
+      <PageTabs
+        tabs={[
+          {
+            value: 'controls', label: 'Controls', content: (
+              <>
+                <div className="grid gap-6 lg:grid-cols-2">
+                  <SimControls view={sim.kind === 'ready' ? sim.data : undefined} auth={token} />
+                  <KillSwitchCard token={token} />
+                </div>
+                <RiskToleranceCard />
+              </>
+            ),
+          },
+          { value: 'limits', label: 'Limits', keep: true, content: <LimitForms token={token} settings={settings} /> },
+          { value: 'filters', label: 'Market filters', keep: true, content: <MarketFiltersCard token={token} /> },
+          { value: 'safeguards', label: 'Safeguards', keep: true, content: <SafeguardsCard token={token} /> },
+          {
+            value: 'costs', label: 'Costs & fills', content: (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Execution model</CardTitle>
+                  <CardDescription>Conservative fill assumptions, used by the simulation and by backtests. Set with SIM_* in .env.</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-6">
+                  <PollView state={sim} what="the execution model" skeleton="h-40">{(d) => <Execution v={d} />}</PollView>
+                  <CalibrationPanel />
+                </CardContent>
+              </Card>
+            ),
+          },
+        ]}
+      />
     </div>
   )
 }

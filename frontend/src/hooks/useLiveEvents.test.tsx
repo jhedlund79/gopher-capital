@@ -69,7 +69,7 @@ describe('live events', () => {
     expect(load).toHaveBeenCalledTimes(1)
     act(() => FakeEventSource.last().emit('hello'))
     expect(indicator()).toHaveAttribute('data-status', 'live')
-    expect(indicator()).toHaveTextContent('Live')
+    expect(indicator()).toHaveTextContent('Streaming')
 
     act(() => FakeEventSource.last().emit('signal')) // not in refreshOn
     await act(() => vi.advanceTimersByTimeAsync(LIVE_DEBOUNCE_MS + 10))

@@ -46,7 +46,7 @@ export function FormDialog({ title, description, submit, onSubmit, onClose, chil
             <DialogDescription>{description}</DialogDescription>
           </DialogHeader>
           {children}
-          {msg && <p className="text-destructive text-sm" role="alert">{msg}</p>}
+          {msg && <p className="text-negative text-sm" role="alert">{msg}</p>}
           <DialogFooter>
             <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
             <Button type="submit" disabled={busy}>{submit}</Button>

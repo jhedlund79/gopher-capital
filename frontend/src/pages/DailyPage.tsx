@@ -3,8 +3,10 @@ import { useCallback, useMemo, useState } from 'react'
 
 import { ApiTokenField } from '@/components/ApiTokenField'
 import { CompareChart, type CompareSeries } from '@/components/CompareChart'
+import { Disclaimer } from '@/components/Disclaimer'
+import { PageTabs } from '@/components/PageTabs'
 import { friendlyError } from '@/components/LoadState'
-import { Empty, Kpi, Pnl } from '@/components/sim'
+import { Empty, Kpi, KpiGroup, Pnl } from '@/components/sim'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -17,7 +19,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useKept } from '@/hooks/useKept'
 import { usePolling } from '@/hooks/usePolling'
-import { ago, longDay, sessionDay, signedPct, usd } from '@/lib/format'
+import { ago, longDay, sessionDay, signedPct, tone, usd } from '@/lib/format'
 import { rememberManualToken, tokenOf, useApiToken } from '@/lib/token'
 import { getDaily, runDailyBacktest, startDailyPaper, stopDailyPaper } from '@/services/daily'
 import type { DailyBacktest, DailyPaper, DailyRule, DailyRuleResult, DailyView } from '@/types/daily'
@@ -27,37 +29,50 @@ const NO_EVENTS: readonly LiveEventType[] = []
 const at = (d: string) => `${d}T21:00:00Z`
 const VERDICTS = { beat: 'Beat SPY', calmer: 'Calmer, earned less', mixed: 'Ahead, maybe luck', worse: 'Did worse' } as const
 
-function RuleDetail({ r, benchmark }: { r: DailyRuleResult; benchmark: string }) {
+function RuleDetail({ r }: { r: DailyRuleResult }) {
   return (
     <div className="space-y-3 rounded-lg border p-4" data-testid={`rule-${r.id}`}>
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-semibold">{r.name}</h3>
-        <Badge variant={r.verdict === 'beat' ? 'default' : 'outline'}>{VERDICTS[r.verdict]}</Badge>
+        <Badge variant={r.verdict === 'beat' ? 'success' : 'outline'}>{VERDICTS[r.verdict]}</Badge>
       </div>
       <p className="text-muted-foreground text-sm">{r.description}</p>
       <p className="text-sm">{r.verdict_text}</p>
       <p className="text-muted-foreground text-xs">
         {r.trades} completed trades, {r.wins} won · invested {Math.round(r.in_market * 100)}% of days · {usd(r.costs_cents)} trading costs
       </p>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Period</TableHead>
-            <TableHead className="text-right">This rule</TableHead>
-            <TableHead className="text-right">{benchmark}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {[...r.halves.map((h, i) => ({ ...h, label: i === 0 ? 'First half' : 'Second half' })), ...r.years].map((y) => (
-            <TableRow key={y.label}>
-              <TableCell>{y.label}</TableCell>
-              <TableCell className={`text-right tabular-nums ${y.rule > y.benchmark ? 'font-semibold' : ''}`}>{signedPct(y.rule)}</TableCell>
-              <TableCell className="text-right tabular-nums">{signedPct(y.benchmark)}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
     </div>
+  )
+}
+
+/** Every rule against the benchmark, half by half and year by year, in one table. */
+function Periods({ b }: { b: DailyBacktest }) {
+  const label = (r: DailyRuleResult, i: number) => (i < r.halves.length ? (i === 0 ? 'First half' : 'Second half') : r.years[i - r.halves.length].label)
+  const of = (r: DailyRuleResult) => [...r.halves, ...r.years]
+  const first = b.rules[0]
+  if (!first) return null
+  return (
+    <Table data-testid="daily-periods">
+      <TableHeader>
+        <TableRow>
+          <TableHead>Period</TableHead>
+          {b.rules.map((r) => <TableHead key={r.id} className="text-right">{r.name}</TableHead>)}
+          <TableHead className="text-right">Hold {b.benchmark}</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {of(first).map((p, i) => (
+          <TableRow key={label(first, i)} className={i === first.halves.length ? 'border-t-2' : ''}>
+            <TableCell>{label(first, i)}</TableCell>
+            {b.rules.map((r) => {
+              const x = of(r)[i]
+              return <TableCell key={r.id} className={`text-right tabular-nums ${x && x.rule > x.benchmark ? 'text-positive font-medium' : ''}`}>{x ? signedPct(x.rule) : '—'}</TableCell>
+            })}
+            <TableCell className="text-muted-foreground text-right tabular-nums">{signedPct(p.benchmark)}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   )
 }
 
@@ -91,7 +106,7 @@ function SameDates({ b, symbols }: { b: DailyBacktest; symbols?: string[] }) {
           {rows.map(([name, v, note]) => (
             <TableRow key={name}>
               <TableCell className="whitespace-normal">{name}</TableCell>
-              <TableCell className="text-right tabular-nums">{signedPct(v)}</TableCell>
+              <TableCell className={`text-right tabular-nums ${tone(v)}`}>{signedPct(v)}</TableCell>
               <TableCell className="text-muted-foreground hidden text-right text-xs sm:table-cell">{note}</TableCell>
             </TableRow>
           ))}
@@ -110,7 +125,7 @@ function BacktestCard({ b, symbols, busy, onRun }: { b: DailyBacktest | null; sy
       b
         ? [
             ...b.rules.map((r) => ({ key: r.id, label: r.name, points: r.curve.map((p) => ({ time: at(p.date), equity_cents: p.value_cents })) })),
-            { key: 'bench', label: `Hold ${b.benchmark}`, points: b.benchmark_curve.map((p) => ({ time: at(p.date), equity_cents: p.value_cents })) },
+            { key: 'bench', label: `Hold ${b.benchmark}`, points: b.benchmark_curve.map((p) => ({ time: at(p.date), equity_cents: p.value_cents })), benchmark: true },
           ]
         : [],
     [b],
@@ -166,8 +181,13 @@ function BacktestCard({ b, symbols, busy, onRun }: { b: DailyBacktest | null; sy
               <SameDates b={b} symbols={symbols} />
             </section>
             <div className="grid gap-4 xl:grid-cols-3">
-              {b.rules.map((r) => <RuleDetail key={r.id} r={r} benchmark={b.benchmark} />)}
+              {b.rules.map((r) => <RuleDetail key={r.id} r={r} />)}
             </div>
+            <section className="space-y-2">
+              <h3 className="font-semibold">Period by period</h3>
+              <p className="text-muted-foreground text-sm">Green where a rule beat {b.benchmark}.</p>
+              <Periods b={b} />
+            </section>
             <Alert>
               <CircleAlert />
               <AlertTitle>Read these before trusting the numbers</AlertTitle>
@@ -230,7 +250,7 @@ function PaperCard({ p, v, busy, onStart, onStop }: { p: DailyPaper | null; v: D
       p && p.points.length > 1
         ? [
             { key: 'p', label: 'Paper run', points: p.points.map((x) => ({ time: at(x.date), equity_cents: x.value_cents })) },
-            { key: 'b', label: `Hold ${v.benchmark}`, points: p.points.map((x) => ({ time: at(x.date), equity_cents: x.benchmark_cents })) },
+            { key: 'b', label: `Hold ${v.benchmark}`, points: p.points.map((x) => ({ time: at(x.date), equity_cents: x.benchmark_cents })), benchmark: true },
           ]
         : [],
     [p, v.benchmark],
@@ -250,7 +270,7 @@ function PaperCard({ p, v, busy, onStart, onStop }: { p: DailyPaper | null; v: D
         </CardDescription>
         {p && (
           <CardAction className="flex items-center gap-2">
-            <Badge variant={p.active ? 'default' : 'outline'}>{p.active ? 'Running' : 'Stopped'}</Badge>
+            <Badge variant={p.active ? 'success' : 'outline'}>{p.active ? 'Running' : 'Stopped'}</Badge>
             {p.active && (
               <Dialog>
                 <DialogTrigger asChild><Button variant="outline" size="sm" disabled={busy}>Stop</Button></DialogTrigger>
@@ -272,13 +292,13 @@ function PaperCard({ p, v, busy, onStart, onStop }: { p: DailyPaper | null; v: D
       <CardContent className="space-y-5">
         {p && (
           <>
-            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <KpiGroup className="lg:grid-cols-4">
               <Kpi label="Value" value={usd(last?.value_cents ?? p.capital_cents)} sub={`started with ${usd(p.capital_cents)}`} />
-              <Kpi label="Return" value={signedPct((last?.value_cents ?? p.capital_cents) / p.capital_cents - 1)}
+              <Kpi label="Return" value={<span className={tone((last?.value_cents ?? p.capital_cents) - p.capital_cents)}>{signedPct((last?.value_cents ?? p.capital_cents) / p.capital_cents - 1)}</span>}
                 sub={`${v.benchmark} ${signedPct((last?.benchmark_cents ?? p.capital_cents) / p.capital_cents - 1)}`} />
               <Kpi label="Completed trades" value={p.trades.length} sub={`${p.trades.filter((t) => t.pnl_cents > 0).length} won`} />
               <Kpi label="Trading costs" value={usd(p.costs_cents)} sub={`${p.points.length} trading day${p.points.length === 1 ? '' : 's'}`} />
-            </div>
+            </KpiGroup>
             {p.active && !p.last_date && <Empty>The first decision is made after 5 PM or before 8 AM New York time.</Empty>}
             {p.missed > 0 && (
               <p className="text-muted-foreground text-sm">
@@ -307,7 +327,7 @@ function PaperCard({ p, v, busy, onStart, onStop }: { p: DailyPaper | null; v: D
                       <TableCell className="font-mono font-semibold">{x.symbol}</TableCell>
                       <TableCell>{sessionDay(x.since)}</TableCell>
                       <TableCell className="text-right tabular-nums">{usd(x.value_cents)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{signedPct(x.paid_cents ? x.value_cents / x.paid_cents - 1 : 0)}</TableCell>
+                      <TableCell className={`text-right tabular-nums ${tone(x.value_cents - x.paid_cents)}`}>{signedPct(x.paid_cents ? x.value_cents / x.paid_cents - 1 : 0)}</TableCell>
                     </TableRow>
                   ))}
                   <TableRow>
@@ -378,13 +398,9 @@ export function DailyPage() {
   const failed = msg || v.status.last_error
   return (
     <div className="space-y-6">
-      <Alert>
-        <CircleAlert />
-        <AlertTitle>Virtual money, free data</AlertTitle>
-        <AlertDescription>
-          These rules look at closing prices once a day, so they do not need the real-time feed{v.backtest?.monthly_data_cents ? ` (${usd(v.backtest.monthly_data_cents)} a month)` : ''}. SPY is the fund that holds the S&P 500. They place no orders and do not touch the 30-day run.
-        </AlertDescription>
-      </Alert>
+      <Disclaimer title="Virtual money, free data.">
+        These rules look at closing prices once a day, so they do not need the real-time feed{v.backtest?.monthly_data_cents ? ` (${usd(v.backtest.monthly_data_cents)} a month)` : ''}. SPY is the fund that holds the S&amp;P 500. They place no orders and do not touch the 30-day run.
+      </Disclaimer>
       {error && (
         <Alert>
           <CircleAlert />
@@ -406,10 +422,22 @@ export function DailyPage() {
           {!running && <AlertDescription>{friendlyError(failed ?? '')}</AlertDescription>}
         </Alert>
       )}
-      <BacktestCard b={v.backtest} symbols={v.symbols} busy={busy} onRun={() => void act(() => runDailyBacktest(tokenOf(token)))} />
-      <PaperCard p={v.paper} v={v} busy={busy}
-        onStart={(rule, cents, replace) => void act(() => startDailyPaper(rule, cents, replace, tokenOf(token)))}
-        onStop={() => void act(() => stopDailyPaper(tokenOf(token)))} />
+      <PageTabs
+        fallback={v.paper?.active ? 'paper' : 'backtest'}
+        tabs={[
+          {
+            value: 'backtest', label: 'Backtest',
+            content: <BacktestCard b={v.backtest} symbols={v.symbols} busy={busy} onRun={() => void act(() => runDailyBacktest(tokenOf(token)))} />,
+          },
+          {
+            value: 'paper', label: 'Paper run', content: (
+              <PaperCard p={v.paper} v={v} busy={busy}
+                onStart={(rule, cents, replace) => void act(() => startDailyPaper(rule, cents, replace, tokenOf(token)))}
+                onStop={() => void act(() => stopDailyPaper(tokenOf(token)))} />
+            ),
+          },
+        ]}
+      />
       <ApiTokenField state={token} onChange={setToken} />
     </div>
   )
