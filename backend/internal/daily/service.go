@@ -139,7 +139,7 @@ func New(ctx context.Context, o Options) *Service {
 func (s *Service) View() View {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	v := View{Available: s.o.Data != nil, Rules: Rules, Benchmark: Benchmark, Status: s.status, Backtest: s.backtest, Paper: s.paper}
+	v := View{Available: s.o.Data != nil, Rules: PaperRules(), Benchmark: Benchmark, Status: s.status, Backtest: s.backtest, Paper: s.paper}
 	if s.o.Symbols != nil {
 		v.Symbols = s.o.Symbols()
 	}

@@ -17,6 +17,7 @@ import {
   WandSparkles,
   ShieldCheck,
   TrendingUp,
+  Wallet,
 } from 'lucide-react'
 
 export interface Route {
@@ -38,6 +39,7 @@ export const routes: Route[] = [
   { path: '/scanner', title: 'Scanner & charts', description: 'Strategy evaluation per symbol and price charts', icon: CandlestickChart, group: 'Research', keywords: 'chart candles signals' },
   { path: '/backtest', title: 'Backtesting', description: 'Replay the strategy on history with the same risk rules and costs', icon: FlaskConical, group: 'Research', keywords: 'history replay' },
   { path: '/longterm', title: 'Long-term picks', description: 'Top large US stocks to hold for months, ranked from price history and AI-read news, backtested against SPY. Research only', icon: TrendingUp, group: 'Research', keywords: 'invest buy hold long term top 10 stocks spy news axp portfolio' },
+  { path: '/portfolios', title: 'Paper portfolios', description: 'Pick your own stocks, buy and sell them with virtual money, and compare several portfolios with SPY', icon: Wallet, group: 'Research', keywords: 'invest paper trade pick stocks buy sell long term medium mix etf dividend growth simulate' },
   { path: '/daily', title: 'Daily strategy', description: 'Slower strategies that decide once a day on free data, tested against SPY and the current strategy. Virtual money only', icon: CalendarClock, group: 'Research', keywords: 'free data iex swing rotation trend etf fund slow cheap spy' },
   { path: '/rsu', title: 'Company stock', description: 'Your RSU vests, cost basis, holding periods and how much of your savings is in one stock', icon: Building2, group: 'Analysis', keywords: 'rsu axp vest american express morgan stanley employee stock basis savings concentration import' },
   { path: '/autopilot', title: 'Autopilot', description: 'Automatic strategy tuning on the full backtest history, with guardrails, rollback and one-click revert', icon: WandSparkles, group: 'Research', keywords: 'tuner tune optimize parameters autonomous self-improve walk-forward' },

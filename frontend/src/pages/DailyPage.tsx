@@ -382,7 +382,7 @@ export function DailyPage() {
         <CircleAlert />
         <AlertTitle>Virtual money, free data</AlertTitle>
         <AlertDescription>
-          These rules look at closing prices once a day, so they do not need the real-time feed{v.backtest?.monthly_data_cents ? ` (${usd(v.backtest.monthly_data_cents)} a month)` : ''}. They place no orders and do not touch the 30-day run.
+          These rules look at closing prices once a day, so they do not need the real-time feed{v.backtest?.monthly_data_cents ? ` (${usd(v.backtest.monthly_data_cents)} a month)` : ''}. SPY is the fund that holds the S&P 500. They place no orders and do not touch the 30-day run.
         </AlertDescription>
       </Alert>
       {error && (

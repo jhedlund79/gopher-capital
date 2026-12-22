@@ -1,21 +1,21 @@
 import { CircleAlert, CircleX, FileUp, Loader2, LockKeyhole, Pencil, Plus, Trash2 } from 'lucide-react'
-import { Fragment, useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useRef, useState, type FormEvent } from 'react'
 
 import { ApiTokenField } from '@/components/ApiTokenField'
+import { Field, FormDialog } from '@/components/FormDialog'
 import { friendlyError } from '@/components/LoadState'
 import { Empty, Kpi, Pnl } from '@/components/sim'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useKept } from '@/hooks/useKept'
 import { usePolling } from '@/hooks/usePolling'
-import { longDay, shares, usd } from '@/lib/format'
+import { longDay, num, shares, usd } from '@/lib/format'
+import { need } from '@/lib/utils'
 import { rememberManualToken, tokenOf, useApiToken } from '@/lib/token'
 import { addSale, deleteSale, deleteVest, fileBase64, getRsu, importRsu, saveRsuSettings, saveVest } from '@/services/rsu'
 import { authed, request } from '@/services/request'
@@ -25,70 +25,6 @@ import type { RsuLot, RsuPlan, RsuView } from '@/types/rsu'
 const NO_EVENTS: readonly LiveEventType[] = []
 const priceFmt = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 4 })
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`
-/** A typed number ("1,234.5" or "$12") or NaN; empty is the fallback. "12,5" is refused, not read as 125. */
-const num = (s: string, empty = NaN) => {
-  const t = s.replace(/[$\s]/g, '')
-  if (t.includes(',') && !/^-?\d{1,3}(,\d{3})+(\.\d*)?$/.test(t)) return NaN
-  return t === '' ? empty : Number(t.replaceAll(',', ''))
-}
-
-function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: ReactNode }) {
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      {children}
-      {hint && <p className="text-muted-foreground text-xs">{hint}</p>}
-    </div>
-  )
-}
-
-/** A form in a dialog: it stays open and shows the message when saving fails. */
-function FormDialog({ title, description, submit, onSubmit, onClose, children }: {
-  title: string
-  description: string
-  submit: string
-  onSubmit: () => Promise<void>
-  onClose: () => void
-  children?: ReactNode
-}) {
-  const [msg, setMsg] = useState('')
-  const [busy, setBusy] = useState(false)
-  const go = async (e: FormEvent) => {
-    e.preventDefault()
-    setBusy(true)
-    setMsg('')
-    try {
-      await onSubmit()
-      onClose()
-    } catch (err) {
-      setMsg(err instanceof Error ? err.message : String(err))
-      setBusy(false)
-    }
-  }
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
-        <form onSubmit={(e) => void go(e)} className="space-y-4">
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>{description}</DialogDescription>
-          </DialogHeader>
-          {children}
-          {msg && <p className="text-destructive text-sm" role="alert">{msg}</p>}
-          <DialogFooter>
-            <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
-            <Button type="submit" disabled={busy}>{submit}</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-const need = (ok: boolean, msg: string) => {
-  if (!ok) throw new Error(msg)
-}
-
 function VestDialog({ lot, token, onDone, onClose }: { lot: RsuLot | null; token: string; onDone: () => void; onClose: () => void }) {
   const [date, setDate] = useState(lot?.date ?? '')
   const [grant, setGrant] = useState(lot?.grant ?? '')

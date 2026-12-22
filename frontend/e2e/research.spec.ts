@@ -20,11 +20,31 @@ test('company stock page lists vests and opens the add form', async ({ page }) =
   await expect(page.getByRole('dialog').getByLabel('Vest date')).toBeVisible()
 })
 
+test('paper portfolios compare with SPY and test a mix on past prices', async ({ page }) => {
+  await page.goto('/#/portfolios')
+  await expect(page.getByTestId('portfolio-list')).toContainText('Fast growers')
+  await page.getByRole('button', { name: 'Fast growers' }).click()
+  await expect(page.getByTestId('holdings')).toContainText('NVDA')
+  await page.getByRole('button', { name: 'New portfolio' }).click()
+  await page.getByLabel('Start from').click()
+  await page.getByRole('option', { name: /Whole market/ }).click()
+  await expect(page.getByTestId('mix-total')).toHaveText('100% invested')
+  await page.getByRole('button', { name: 'Test on past prices' }).click()
+  await expect(page.getByTestId('mix-simulation')).toContainText('Hold SPY')
+  if (process.env.SCREENS) {
+    await page.setViewportSize({ width: 1440, height: 2400 })
+    await page.getByTestId('portfolio-builder').screenshot({ path: `${process.env.SCREENS}/portfolio-builder.png` })
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  if (process.env.SCREENS) await page.getByTestId('portfolio-builder').screenshot({ path: `${process.env.SCREENS}/portfolio-builder-phone.png` })
+})
+
 test('company stock page fits a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  for (const path of ['/#/rsu', '/#/daily']) {
+  for (const path of ['/#/rsu', '/#/daily', '/#/portfolios']) {
     await page.goto(path)
-    await expect(page.getByTestId(path === '/#/rsu' ? 'rsu-lots' : 'daily-summary')).toBeVisible()
+    await expect(page.getByTestId({ '/#/rsu': 'rsu-lots', '/#/daily': 'daily-summary', '/#/portfolios': 'portfolio-detail' }[path]!)).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   }
 })

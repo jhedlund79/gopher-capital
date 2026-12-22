@@ -69,3 +69,10 @@ const longDayFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'nume
 
 /** A date (YYYY-MM-DD) as "Dec 18, 2026". */
 export const longDay = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? longDayFmt.format(new Date(`${d}T12:00:00Z`)) : d)
+
+/** A typed number ("1,234.5" or "$12") or NaN; empty is the fallback. "12,5" is refused, not read as 125. */
+export const num = (s: string, empty = NaN) => {
+  const t = s.replace(/[$\s]/g, '')
+  if (t.includes(',') && !/^-?\d{1,3}(,\d{3})+(\.\d*)?$/.test(t)) return NaN
+  return t === '' ? empty : Number(t.replaceAll(',', ''))
+}

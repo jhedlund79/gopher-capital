@@ -15,7 +15,7 @@ const curve = (perYear: number, swing: number) =>
 
 const rules = [
   { id: 'rotation', name: 'Strongest funds', description: 'Holds the 3 strongest of 10 broad funds (stocks, bonds, gold, commodities) and checks once a month.', symbols: ['SPY', 'QQQ', 'IWM', 'EFA', 'EEM', 'VNQ', 'TLT', 'IEF', 'GLD', 'DBC'], slots: 3 },
-  { id: 'trend', name: 'SPY with a trend filter', description: 'Holds SPY while it is above its 200-day average, and cash otherwise.', symbols: ['SPY'], slots: 1 },
+  { id: 'trend', name: 'S&P 500 with a trend filter', description: 'Holds SPY while it is above its 200-day average, and cash otherwise.', symbols: ['SPY'], slots: 1 },
   { id: 'dip', name: 'Buy short dips', description: 'Buys index funds after a sharp two-day drop inside an uptrend and sells on the bounce.', symbols: ['SPY', 'QQQ', 'IWM'], slots: 1 },
 ]
 const stats = (cagr: number, dd: number, vol: number, sharpe: number) => ({ total_return: (1 + cagr) ** 9.95 - 1, cagr, max_drawdown: dd, volatility: vol, sharpe })
@@ -27,7 +27,7 @@ const result = (i: number, st: ReturnType<typeof stats>, over: object) => ({
 })
 const paperDays = days(30)
 export const dailyView = {
-  available: true, rules, benchmark: 'SPY', status: { running: false },
+  available: true, rules: [...rules, { id: 'hold', name: 'Hold the S&P 500', description: 'Buys SPY, the fund that holds the S&P 500, and keeps it.', symbols: ['SPY'], slots: 1 }], benchmark: 'SPY', status: { running: false },
   backtest: {
     from: '2017-01-04', to: '2026-12-18', ran_at: '2026-12-21T14:00:00Z', feed: 'sip', capital_cents: 100_000, cost_bps: 10,
     benchmark: 'SPY', benchmark_stats: stats(0.142, 0.338, 0.18, 0.83), benchmark_final_cents: 374_491, benchmark_curve: curve(0.142, 0.08),
@@ -71,3 +71,35 @@ export const monthlyReports = { reports: [{ month: '2026-11', sent_at: '2026-12-
   month: '2026-11', complete: true, real_money: false, generated_at: '2026-12-01T15:00:00Z', title: 'November 2026 report',
   text: 'Trading run: -$12.40 (-1.2%), 41 trades, 13 won. SPY +1.9%.\nAfter $99.00 of market data: -$111.40.\nLong-term picks: +2.1%, now $1021.00. SPY +1.9%.',
 } }] }
+
+const invested = days(60)
+const mixes = [
+  { id: 'market', name: 'Whole market', horizon: 'long', rebalance: 'yearly', description: 'US stocks, foreign stocks and some bonds through three broad funds.', holdings: [{ symbol: 'VTI', weight_bps: 6000 }, { symbol: 'VXUS', weight_bps: 3000 }, { symbol: 'BND', weight_bps: 1000 }] },
+  { id: 'growth', name: 'Fast growers', horizon: 'medium', rebalance: 'quarterly', description: 'Large growth companies, mostly technology.', holdings: ['NVDA', 'MSFT', 'AMZN', 'META'].map((symbol) => ({ symbol, weight_bps: 2500 })) },
+]
+const paper = (id: number, name: string, symbols: string[], gain: number, over: object = {}) => {
+  const part = Math.round(960_000 / symbols.length)
+  const positions = symbols.map((symbol, i) => ({ symbol, since: invested[0], paid_cents: part, value_cents: Math.round(part * (1 + gain + (i - 1) * 0.02)), price: 100 }))
+  const value = positions.reduce((s, x) => s + x.value_cents, 40_000)
+  return {
+    id, name, created_at: '2026-09-28T15:00:00Z', capital_cents: 1_000_000, cash_cents: 40_000, positions, orders: [], targets: [], rebalance: 'none', last_date: '2026-12-18',
+    points: invested.map((date, i) => ({ date, value_cents: Math.round(1_000_000 + ((value - 1_000_000) * i) / 59 + Math.sin(i / 3) * 6_000 * (1 - i / 59)), benchmark_cents: Math.round(999_000 + i * 700 + Math.cos(i / 4) * 5_000) })),
+    trades: symbols.map((symbol) => ({ date: invested[0], symbol, side: 'buy', amount_cents: part, price: 100, fee_cents: 320, pnl_cents: 0, reason: 'start' })),
+    costs_cents: 960, stats: { value_cents: value, return: value / 1_000_000 - 1, benchmark_return: 0.041, max_drawdown: 0.034, benchmark_max_drawdown: 0.028 }, ...over,
+  }
+}
+export const portfoliosView = {
+  available: true, benchmark: 'SPY', cost_bps: 10, mixes,
+  portfolios: [
+    paper(1, 'My picks', ['COST', 'KO', 'AMZN'], 0.062, { orders: [{ id: 9, symbol: 'JNJ', side: 'buy', amount_cents: 35_000, placed_at: '2026-12-21T15:00:00Z' }] }),
+    paper(2, 'Whole market', ['VTI', 'VXUS', 'BND'], 0.031, { rebalance: 'yearly' }),
+    paper(4, 'ARKK for 30 days', ['ARKK'], 0.012, { ends: '2027-01-21' }),
+    paper(3, 'Fast growers', ['NVDA', 'MSFT', 'META'], -0.018, { rebalance: 'quarterly' }),
+  ],
+}
+export const mixSimulation = {
+  from: '2021-12-22', to: '2026-12-18', capital_cents: 1_000_000, final_cents: 1_512_300, benchmark_final_cents: 1_880_100,
+  stats: stats(0.086, 0.251, 0.15, 0.6), benchmark_stats: stats(0.135, 0.245, 0.17, 0.8), costs_cents: 2_100,
+  years: [2022, 2023, 2024, 2025, 2026].map((y, k) => ({ label: String(y), return: [-0.19, 0.21, 0.16, 0.18, 0.09][k], benchmark: [-0.182, 0.262, 0.249, 0.177, 0.079][k] })),
+  curve: weeks.slice(-250).map((date, i) => ({ date, value_cents: Math.round(1_000_000 * 1.086 ** (i / 50)), benchmark_cents: Math.round(1_000_000 * 1.135 ** (i / 50)) })),
+}

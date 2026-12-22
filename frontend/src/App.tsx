@@ -14,6 +14,7 @@ import { LabPage } from '@/pages/LabPage'
 import { LongTermPage } from '@/pages/LongTermPage'
 import { OverviewPage } from '@/pages/OverviewPage'
 import { PerformancePage } from '@/pages/PerformancePage'
+import { PortfoliosPage } from '@/pages/PortfoliosPage'
 import { ReportsPage } from '@/pages/ReportsPage'
 import { RsuPage } from '@/pages/RsuPage'
 import { ScannerPage } from '@/pages/ScannerPage'
@@ -26,6 +27,7 @@ const pages: Record<string, () => React.JSX.Element> = {
   '/scanner': ScannerPage,
   '/backtest': BacktestPage,
   '/longterm': LongTermPage,
+  '/portfolios': PortfoliosPage,
   '/daily': DailyPage,
   '/rsu': RsuPage,
   '/autopilot': AutopilotPage,

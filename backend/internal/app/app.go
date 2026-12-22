@@ -23,6 +23,7 @@ import (
 	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/daily"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/events"
+	"github.com/jhedlund79/microtrader-ai/backend/internal/invest"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/lab"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/live"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
@@ -82,13 +83,14 @@ type App struct {
 	// monthlyRetry is the month whose report still has to reach the phone.
 	// Used by monthlyLoop only.
 	monthlyRetry string
-	daily        *daily.Service // daily strategies on free data (research only, D-067)
-	rsu          *rsu.Service   // company stock tracker (D-069)
-	lab          *lab.Lab       // AI strategy lab (lab.go)
-	ops          *opsState      // heartbeat, phone kill switch, self-check (ops.go)
-	metrics      *api.Metrics   // API request/error/latency counts (ops.go)
-	corp         corpActions    // splits and halt watch (corpactions.go)
-	btSplits     splitCache     // splits for backtests (backtest.go)
+	invest       *invest.Service // the owner's paper portfolios (D-070)
+	daily        *daily.Service  // daily strategies on free data (research only, D-067)
+	rsu          *rsu.Service    // company stock tracker (D-069)
+	lab          *lab.Lab        // AI strategy lab (lab.go)
+	ops          *opsState       // heartbeat, phone kill switch, self-check (ops.go)
+	metrics      *api.Metrics    // API request/error/latency counts (ops.go)
+	corp         corpActions     // splits and halt watch (corpactions.go)
+	btSplits     splitCache      // splits for backtests (backtest.go)
 	// tradeStream wakes order processing on Alpaca trade_updates (paper only).
 	tradeStream *alpacapaper.TradeStream
 	orderKick   chan struct{}
@@ -147,6 +149,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.buildLongterm(ctx)
 	a.buildDaily(ctx)
 	a.buildRSU()
+	a.buildInvest(ctx)
 	if err := a.buildLab(ctx); err != nil {
 		db.Close()
 		return nil, err
@@ -223,6 +226,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Longterm:      a.longterm,
 		Daily:         a.daily,
 		RSU:           a.rsu,
+		Invest:        a.invest,
 		Ops:           a.OpsStatus,
 		Calibration:   a.CalibrationStatus,
 		Stops:         a.StopsStatus,
@@ -460,6 +464,9 @@ func (a *App) Run(ctx context.Context) error {
 	go a.liveLoop(ctx)
 	go a.longtermLoop(ctx)
 	go a.dailyLoop(ctx)
+	if a.invest != nil {
+		go a.investLoop(ctx)
+	}
 	go a.rsuLoop(ctx)
 	go a.monthlyLoop(ctx)
 	go a.autopilot.Loop(ctx)
