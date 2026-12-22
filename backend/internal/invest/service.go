@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -397,7 +398,7 @@ func (s *Service) Cancel(ctx context.Context, id, order int64) error {
 			return ErrNotFound
 		}
 		o := p.Orders[i]
-		if closedSince(cal, o.PlacedAt, p.LastDate, now) {
+		if closedSince(cal, o.PlacedAt, max(p.LastDate, o.NoClose), now) {
 			return input("the market has closed since this order was placed, so it is carried out at that closing price")
 		}
 		p.Orders = slices.Delete(p.Orders, i, i+1)
@@ -497,11 +498,20 @@ func (s *Service) update(ctx context.Context) error {
 					return fmt.Errorf("%s: %s was just added; trying again later", p.Name, sym)
 				}
 			}
+			if sym := p.missing(px); sym != "" {
+				return fmt.Errorf("%s: the download has no prices for %s; trying again later", p.Name, sym)
+			}
 			// A day is processed once, so the newest one waits until every
 			// stock that still trades has its close.
 			late := px.late(need)
 			if late != "" {
 				view = px.without(1)
+				newest := len(px.dates) - 1
+				for k := range p.Orders { // no price is known, so these can still be cancelled
+					if math.IsNaN(px.last(p.Orders[k].Symbol, newest, 1)) {
+						p.Orders[k].NoClose = px.dates[newest]
+					}
+				}
 			}
 			if err := p.advance(view, closing); err != nil {
 				return fmt.Errorf("%s: %w", p.Name, err)

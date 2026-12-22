@@ -14,6 +14,9 @@ type Mix struct {
 
 // Mixes are the ready-made portfolios.
 var Mixes = []Mix{
+	{ID: "sp500", Name: "S&P 500", Horizon: "long", Rebalance: "none",
+		Description: "The 500 largest US companies through one fund, SPY. This is also what every portfolio is compared with.",
+		Holdings:    []Target{{"SPY", 10_000}}},
 	{ID: "market", Name: "Whole market", Horizon: "long", Rebalance: "yearly",
 		Description: "US stocks, foreign stocks and some bonds through three broad funds. The plain choice to compare everything else with.",
 		Holdings:    []Target{{"VTI", 6000}, {"VXUS", 3000}, {"BND", 1000}}},

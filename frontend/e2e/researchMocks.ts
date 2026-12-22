@@ -15,7 +15,7 @@ const curve = (perYear: number, swing: number) =>
 
 const rules = [
   { id: 'rotation', name: 'Strongest funds', description: 'Holds the 3 strongest of 10 broad funds (stocks, bonds, gold, commodities) and checks once a month.', symbols: ['SPY', 'QQQ', 'IWM', 'EFA', 'EEM', 'VNQ', 'TLT', 'IEF', 'GLD', 'DBC'], slots: 3 },
-  { id: 'trend', name: 'SPY with a trend filter', description: 'Holds SPY while it is above its 200-day average, and cash otherwise.', symbols: ['SPY'], slots: 1 },
+  { id: 'trend', name: 'S&P 500 with a trend filter', description: 'Holds SPY while it is above its 200-day average, and cash otherwise.', symbols: ['SPY'], slots: 1 },
   { id: 'dip', name: 'Buy short dips', description: 'Buys index funds after a sharp two-day drop inside an uptrend and sells on the bounce.', symbols: ['SPY', 'QQQ', 'IWM'], slots: 1 },
 ]
 const stats = (cagr: number, dd: number, vol: number, sharpe: number) => ({ total_return: (1 + cagr) ** 9.95 - 1, cagr, max_drawdown: dd, volatility: vol, sharpe })
@@ -27,7 +27,7 @@ const result = (i: number, st: ReturnType<typeof stats>, over: object) => ({
 })
 const paperDays = days(30)
 export const dailyView = {
-  available: true, rules, benchmark: 'SPY', status: { running: false },
+  available: true, rules: [...rules, { id: 'hold', name: 'Hold the S&P 500', description: 'Buys SPY, the fund that holds the S&P 500, and keeps it.', symbols: ['SPY'], slots: 1 }], benchmark: 'SPY', status: { running: false },
   backtest: {
     from: '2017-01-04', to: '2026-12-18', ran_at: '2026-12-21T14:00:00Z', feed: 'sip', capital_cents: 100_000, cost_bps: 10,
     benchmark: 'SPY', benchmark_stats: stats(0.142, 0.338, 0.18, 0.83), benchmark_final_cents: 374_491, benchmark_curve: curve(0.142, 0.08),

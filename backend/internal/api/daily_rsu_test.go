@@ -40,7 +40,7 @@ func TestDailyAndRSUEndpoints(t *testing.T) {
 		return rr.Body.Bytes()
 	}
 	var dv daily.View
-	if err := json.Unmarshal(do("GET", "/api/v1/daily", "", false, 200), &dv); err != nil || dv.Available || len(dv.Rules) != 3 {
+	if err := json.Unmarshal(do("GET", "/api/v1/daily", "", false, 200), &dv); err != nil || dv.Available || len(dv.Rules) != 4 {
 		t.Fatalf("daily view %+v %v", dv, err)
 	}
 	do("POST", "/api/v1/daily/backtest", "", false, http.StatusUnauthorized)

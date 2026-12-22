@@ -75,7 +75,8 @@ type Order struct {
 	Amount   money.Cents `json:"amount_cents"`
 	All      bool        `json:"all,omitempty"` // sell everything
 	PlacedAt time.Time   `json:"placed_at"`
-	Start    bool        `json:"start,omitempty"` // part of the starting mix
+	Start    bool        `json:"start,omitempty"`    // part of the starting mix
+	NoClose  string      `json:"no_close,omitempty"` // a day found without a close to fill it at
 }
 
 // Target is one stock's share of the mix.
@@ -234,6 +235,32 @@ func (p *panel) late(symbols []string) string {
 	for _, s := range symbols {
 		if i > 0 && math.IsNaN(p.last(s, i, 1)) && !math.IsNaN(p.last(s, i-1, 1)) {
 			return s
+		}
+	}
+	return ""
+}
+
+// missing names a stock the download left out although it is held or ordered.
+// Several days in a row mean it is gone, and "" is returned.
+func (p *Portfolio) missing(px *panel) string {
+	last := len(px.dates) - 1
+	waited, created := 0, market.ExchangeDate(p.CreatedAt)
+	for _, d := range px.dates {
+		if d > p.LastDate && d >= created {
+			waited++
+		}
+	}
+	if waited == 0 || waited > staleDays {
+		return ""
+	}
+	for _, x := range p.Positions {
+		if _, ok := px.worth(x.Symbol, x.Basis, x.Worth, last); !ok && !x.Stale {
+			return x.Symbol
+		}
+	}
+	for _, o := range p.Orders {
+		if math.IsNaN(px.last(o.Symbol, last, last+1)) && p.position(o.Symbol) == nil {
+			return o.Symbol
 		}
 	}
 	return ""

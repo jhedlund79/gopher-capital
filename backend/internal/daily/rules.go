@@ -69,9 +69,9 @@ var Rules = []Rule{
 		Symbols:     rotationFunds,
 		Description: "Holds the 3 strongest of 10 broad funds (stocks, bonds, property, gold, commodities) by their average 3-, 6- and 12-month return, and only while they are above their 200-day average. A fund is sold when it drops out of the top 5 or below that average.",
 		decide:      rotation},
-	{ID: "trend", Name: "SPY with a trend filter", Slots: 1,
+	{ID: "trend", Name: "S&P 500 with a trend filter", Slots: 1,
 		Symbols:     []string{"SPY"},
-		Description: "Holds SPY while it closes above its 200-day average and stays in cash otherwise.",
+		Description: "Holds SPY, the S&P 500 fund, while it closes above its 200-day average and stays in cash otherwise.",
 		decide:      trend},
 	{ID: "dip", Name: "Buy short dips", Slots: len(dipFunds),
 		Symbols:     dipFunds,
@@ -79,9 +79,19 @@ var Rules = []Rule{
 		decide:      dip},
 }
 
+// Hold is the plain S&P 500 investment. It can be followed as a paper run;
+// the backtest already shows it as the benchmark.
+var Hold = Rule{ID: "hold", Name: "Hold the S&P 500", Slots: 1,
+	Symbols:     []string{Benchmark},
+	Description: "Buys SPY, the fund that holds the S&P 500, and keeps it.",
+	decide:      func(*Panel, int, []string) []string { return []string{Benchmark} }}
+
+// PaperRules are the rules a paper run can follow.
+func PaperRules() []Rule { return append(slices.Clone(Rules), Hold) }
+
 // RuleByID finds a rule.
 func RuleByID(id string) (Rule, bool) {
-	for _, r := range Rules {
+	for _, r := range PaperRules() {
 		if r.ID == id {
 			return r, true
 		}

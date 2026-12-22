@@ -337,4 +337,5 @@ Applies to every backtest, including those of the autopilot and the strategy lab
 - **Fills:** at the first official close after the order, 10 bps each way; no live quotes, so free data is enough. Sales are carried out before purchases of the same day. Dividends count as reinvested (adjusted prices). A day is processed once every stock that still trades has its close; a stock without prices for 5 trading days keeps its last value and can still be sold at it.
 - Trading by hand switches off the automatic return to the mix, which would undo the trade.
 - **Test on past prices** uses the same ledger, starts on the first day all stocks have prices, and always says that picking today's known winners flatters the result.
+- Jason 2026-12-22: "Can the daily strategy include investing in the s&p 500". The rules already used SPY; a fourth paper rule `hold` (buy SPY and keep it) was added to the daily page, and a "S&P 500" mix here. `hold` is left out of the daily backtest, where it is the benchmark.
 - The ready-made mixes are hand-picked examples, shown as such, not advice. No broker, no real orders, no AI, nothing shared with the 30-day run.

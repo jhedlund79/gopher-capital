@@ -394,3 +394,50 @@ func TestCancel(t *testing.T) {
 		t.Fatalf("reused the ID: %v", err)
 	}
 }
+
+func TestHaltedOrderCanBeCancelled(t *testing.T) {
+	ctx := context.Background()
+	halt := func(k int) float64 { // no price from 2026-02-02 (day 20) on
+		if k >= 20 {
+			return math.NaN()
+		}
+		return 50
+	}
+	s, f := setup(t, map[string][]market.Bar{"SPY": bars("SPY", 80, flat(500)), "AAA": bars("AAA", 80, halt)})
+	p, err := s.Create(ctx, "Halted", 1_000_000, []Target{{"AAA", 5000}}, "none")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.at("2026-02-02", 18)
+	s.Tick(ctx)
+	f.at("2026-02-03", 11)
+	if err := s.Cancel(ctx, p.ID, p.Orders[0].ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLeftOutOfADownload(t *testing.T) {
+	ctx := context.Background()
+	all := map[string][]market.Bar{"SPY": bars("SPY", 80, flat(500)), "AAA": bars("AAA", 80, flat(50))}
+	s, f := setup(t, all)
+	p, err := s.Create(ctx, "Gap", 1_000_000, []Target{{"AAA", 5000}}, "none")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.at("2026-02-02", 18)
+	s.Tick(ctx)
+	if err := s.Place(ctx, p.ID, Order{Symbol: "AAA", Side: "sell", All: true}); err != nil {
+		t.Fatal(err)
+	}
+	delete(all, "AAA")
+	f.at("2026-02-03", 18)
+	s.Tick(ctx)
+	if v := s.View(); v.Portfolios[0].LastDate != "2026-02-02" || !strings.Contains(v.LastError, "AAA") {
+		t.Fatalf("sold without a price: %+v %q", v.Portfolios[0], v.LastError)
+	}
+	f.at("2026-02-10", 18) // six trading days without: gone
+	s.Tick(ctx)
+	if q := s.View().Portfolios[0]; q.LastDate != "2026-02-10" || len(q.Positions) != 0 {
+		t.Fatalf("never gave up: %+v", q)
+	}
+}

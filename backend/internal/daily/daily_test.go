@@ -332,3 +332,15 @@ func TestPaperWaitsForLateClosesAndDecidesNothingWhileOff(t *testing.T) {
 		t.Fatalf("stop: %v", err)
 	}
 }
+
+func TestHoldIsForPaperOnly(t *testing.T) {
+	r, ok := RuleByID("hold")
+	if !ok || len(r.decide(nil, 0, nil)) != 1 || r.decide(nil, 0, nil)[0] != Benchmark {
+		t.Fatalf("hold rule %+v", r)
+	}
+	for _, x := range Rules {
+		if x.ID == "hold" {
+			t.Error("the backtest would show the benchmark twice")
+		}
+	}
+}
