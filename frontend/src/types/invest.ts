@@ -64,6 +64,8 @@ export interface PaperPortfolio {
   targets: MixPart[]
   rebalance: Rebalance
   last_date?: string
+  ends?: string
+  finished?: boolean
   points: PaperPoint[]
   trades: PaperTrade[]
   costs_cents: number

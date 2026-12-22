@@ -31,7 +31,10 @@ test('paper portfolios compare with SPY and test a mix on past prices', async ({
   await expect(page.getByTestId('mix-total')).toHaveText('100% invested')
   await page.getByRole('button', { name: 'Test on past prices' }).click()
   await expect(page.getByTestId('mix-simulation')).toContainText('Hold SPY')
-  if (process.env.SCREENS) await page.getByTestId('portfolio-builder').screenshot({ path: `${process.env.SCREENS}/portfolio-builder.png` })
+  if (process.env.SCREENS) {
+    await page.setViewportSize({ width: 1440, height: 2400 })
+    await page.getByTestId('portfolio-builder').screenshot({ path: `${process.env.SCREENS}/portfolio-builder.png` })
+  }
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   if (process.env.SCREENS) await page.getByTestId('portfolio-builder').screenshot({ path: `${process.env.SCREENS}/portfolio-builder-phone.png` })

@@ -58,7 +58,7 @@ it('starts a portfolio of own picks', async () => {
   expect(screen.getByTestId('mix-total')).toHaveTextContent('75.5% invested, 24.5% stays in cash')
   fireEvent.click(start)
   await waitFor(() => expect(sent('/portfolios')).toEqual({
-    name: 'Mine', capital_cents: 1_000_000, rebalance: 'none', holdings: [{ symbol: 'AXP', weight_bps: 5000 }, { symbol: 'KO', weight_bps: 2550 }],
+    name: 'Mine', capital_cents: 1_000_000, rebalance: 'none', days: 0, holdings: [{ symbol: 'AXP', weight_bps: 5000 }, { symbol: 'KO', weight_bps: 2550 }],
   }))
 })
 

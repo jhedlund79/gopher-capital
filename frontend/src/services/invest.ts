@@ -7,7 +7,7 @@ export const getPortfolios = (signal?: AbortSignal) =>
     return v
   })
 
-export const createPortfolio = (p: { name: string; capital_cents: number; holdings: MixPart[]; rebalance: Rebalance }, token: string) =>
+export const createPortfolio = (p: { name: string; capital_cents: number; holdings: MixPart[]; rebalance: Rebalance; days: number }, token: string) =>
   request<PortfoliosView>('/portfolios', authed('POST', token, p))
 
 export const deletePortfolio = (id: number, token: string) => request<PortfoliosView>(`/portfolios/${id}`, authed('DELETE', token))

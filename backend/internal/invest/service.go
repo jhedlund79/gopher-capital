@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -209,8 +208,8 @@ func (s *Service) save(ctx context.Context, p *Portfolio) error {
 }
 
 // Create starts a portfolio. Its mix, which may be empty, is bought at the
-// next close.
-func (s *Service) Create(ctx context.Context, name string, capital money.Cents, targets []Target, rebalance string) (*Portfolio, error) {
+// next close. It runs for a number of calendar days, or without end for 0.
+func (s *Service) Create(ctx context.Context, name string, capital money.Cents, targets []Target, rebalance string, days int) (*Portfolio, error) {
 	if s.o.Data == nil {
 		return nil, ErrUnavailable
 	}
@@ -227,6 +226,9 @@ func (s *Service) Create(ctx context.Context, name string, capital money.Cents, 
 	}
 	if err := checkRebalance(rebalance); err != nil {
 		return nil, err
+	}
+	if days != 0 && (days < 7 || days > 3660) {
+		return nil, input("a fixed length must be 7 to 3660 days")
 	}
 	if len(targets) == 0 {
 		rebalance = "none"
@@ -247,6 +249,9 @@ func (s *Service) Create(ctx context.Context, name string, capital money.Cents, 
 		return nil, input(fmt.Sprintf("there are already %d portfolios; delete one first", maxPortfolios))
 	}
 	p := newPortfolio(name, capital, targets, rebalance, s.o.Now())
+	if days > 0 {
+		p.Ends = market.ExchangeDate(p.CreatedAt.In(market.Exchange).AddDate(0, 0, days))
+	}
 	for _, x := range s.all {
 		if strings.EqualFold(x.Name, name) {
 			return nil, input("there is already a portfolio called " + x.Name)
@@ -362,6 +367,9 @@ func (s *Service) Place(ctx context.Context, id int64, o Order) error {
 		}
 	}
 	return s.change(ctx, id, func(p *Portfolio) error {
+		if p.Finished {
+			return input("this run is over")
+		}
 		if len(p.Orders) >= maxOrders {
 			return input("too many waiting orders")
 		}
@@ -460,8 +468,11 @@ func (s *Service) update(ctx context.Context) error {
 	s.updating.Lock()
 	defer s.updating.Unlock()
 	s.mu.Lock()
-	all := s.all
+	all := slices.DeleteFunc(slices.Clone(s.all), func(p *Portfolio) bool { return p.Finished })
 	s.mu.Unlock()
+	if len(all) == 0 {
+		return nil
+	}
 	now := s.o.Now()
 	from, symbols := now, []string{Benchmark}
 	for _, p := range all {
@@ -498,6 +509,7 @@ func (s *Service) update(ctx context.Context) error {
 			}
 			if sym := p.missing(px); sym != "" {
 				errs = append(errs, fmt.Errorf("%s: the download has no prices for %s; trying again later", p.Name, sym))
+				p.noClose(px)
 				return nil // saves since when
 			}
 			// A day is processed once, so the newest one waits until every
@@ -505,12 +517,7 @@ func (s *Service) update(ctx context.Context) error {
 			late := px.late(need)
 			if late != "" {
 				view = px.without(1)
-				newest := len(px.dates) - 1
-				for k := range p.Orders { // no price is known, so these can still be cancelled
-					if math.IsNaN(px.last(p.Orders[k].Symbol, newest, 1)) {
-						p.Orders[k].NoClose = px.dates[newest]
-					}
-				}
+				p.noClose(px)
 			}
 			if err := p.advance(view, closing); err != nil {
 				return fmt.Errorf("%s: %w", p.Name, err)

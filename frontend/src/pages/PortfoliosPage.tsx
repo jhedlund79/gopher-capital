@@ -25,6 +25,7 @@ import type { MixPart, MixSimulation, PaperPoint, PaperPortfolio, PortfoliosView
 
 const NO_EVENTS: readonly LiveEventType[] = []
 const REBALANCE: Record<Rebalance, string> = { none: 'Never', quarterly: 'Every quarter', yearly: 'Every year' }
+const LENGTHS: [string, string][] = [['0', 'No end'], ['30', '30 days'], ['90', '90 days'], ['365', '1 year']]
 const REASONS = { start: 'Starting mix', order: 'Your order', rebalance: 'Back to the mix', cancelled: 'Cancelled' } as const
 
 const curves = (name: string, benchmark: string, points: PaperPoint[]): CompareSeries[] => {
@@ -121,6 +122,7 @@ function Builder({ v, token, onCreated, onClose }: { v: PortfoliosView; token: s
   const [capital, setCapital] = useState('10000')
   const [rows, setRows] = useState<Row[]>(() => [row(), row(), row()])
   const [rebalance, setRebalance] = useState<Rebalance>('none')
+  const [days, setDays] = useState('0')
   const [years, setYears] = useState('5')
   const [busy, setBusy] = useState<'' | 'create' | 'simulate'>('')
   const [msg, setMsg] = useState('')
@@ -157,7 +159,7 @@ function Builder({ v, token, onCreated, onClose }: { v: PortfoliosView; token: s
       const cents = Math.round(num(capital) * 100)
       need(name.trim() !== '', 'Give the portfolio a name.')
       need(cents >= 10_000 && cents <= 1_000_000_000, 'The virtual money must be $100 to $10,000,000.')
-      onCreated(await createPortfolio({ name: name.trim(), capital_cents: cents, holdings: toMix(rows), rebalance }, token))
+      onCreated(await createPortfolio({ name: name.trim(), capital_cents: cents, holdings: toMix(rows), rebalance, days: Number(days) }, token))
     })
   const simulate = () =>
     run('simulate', async () => {
@@ -173,7 +175,7 @@ function Builder({ v, token, onCreated, onClose }: { v: PortfoliosView; token: s
         {onClose && <CardAction><Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}><X /></Button></CardAction>}
       </CardHeader>
       <CardContent className="space-y-5">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[1.6fr_1fr_1fr_1fr_1fr]">
           <Field id="p-from" label="Start from">
             <Select value={from} onValueChange={choose}>
               <SelectTrigger id="p-from" className="w-full"><SelectValue /></SelectTrigger>
@@ -185,6 +187,12 @@ function Builder({ v, token, onCreated, onClose }: { v: PortfoliosView; token: s
           </Field>
           <Field id="p-name" label="Name"><Input id="p-name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></Field>
           <Field id="p-capital" label="Virtual money ($)"><Input id="p-capital" inputMode="decimal" value={capital} onChange={(e) => setCapital(e.target.value)} /></Field>
+          <Field id="p-days" label="Run for">
+            <Select value={days} onValueChange={setDays}>
+              <SelectTrigger id="p-days" className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>{LENGTHS.map(([d, label]) => <SelectItem key={d} value={d}>{label}</SelectItem>)}</SelectContent>
+            </Select>
+          </Field>
           <Field id="p-rebalance" label="Return to this mix">
             <Select value={rebalance} onValueChange={(x) => setRebalance(x as Rebalance)}>
               <SelectTrigger id="p-rebalance" className="w-full"><SelectValue /></SelectTrigger>
@@ -276,6 +284,7 @@ function Detail({ p, v, token, onView }: { p: PaperPortfolio; v: PortfoliosView;
   const [msg, setMsg] = useState('')
   const series = useMemo(() => curves(p.name, v.benchmark, p.points), [p, v.benchmark])
   const locked = !token
+  const over = p.finished === true
   const close = () => setOpen(null)
   const cancel = async (id: number) => {
     setMsg('')
@@ -289,12 +298,12 @@ function Detail({ p, v, token, onView }: { p: PaperPortfolio; v: PortfoliosView;
   return (
     <Card data-testid="portfolio-detail">
       <CardHeader>
-        <CardTitle>{p.name}</CardTitle>
+        <CardTitle className="flex items-center gap-2">{p.name}{over && <Badge variant="outline">Finished</Badge>}</CardTitle>
         <CardDescription>
-          Started {longDay(new Date(p.created_at).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }))} with {usd(p.capital_cents)}{p.last_date ? ` · values from the ${sessionDay(p.last_date)} close` : ''}{p.rebalance !== 'none' ? ` · returns to its mix ${REBALANCE[p.rebalance].toLowerCase()}` : ''}
+          Started {longDay(new Date(p.created_at).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }))} with {usd(p.capital_cents)}{p.last_date ? ` · values from the ${sessionDay(p.last_date)} close` : ''}{p.ends ? ` · ${over ? 'ended' : 'ends'} ${longDay(p.ends)}` : ''}{p.rebalance !== 'none' ? ` · returns to its mix ${REBALANCE[p.rebalance].toLowerCase()}` : ''}
         </CardDescription>
         <CardAction className="flex gap-2">
-          <Button disabled={locked || !v.available} onClick={() => setOpen({ kind: 'buy', symbol: '' })}><Plus /> Buy</Button>
+          <Button disabled={locked || over || !v.available} onClick={() => setOpen({ kind: 'buy', symbol: '' })}><Plus /> Buy</Button>
           <Button variant="outline" size="icon" aria-label={`Delete ${p.name}`} disabled={locked} onClick={() => setOpen({ kind: 'delete' })}><Trash2 /></Button>
         </CardAction>
       </CardHeader>
@@ -345,8 +354,8 @@ function Detail({ p, v, token, onView }: { p: PaperPortfolio; v: PortfoliosView;
                   <TableCell className="hidden text-right tabular-nums sm:table-cell">{((x.value_cents / s.value_cents) * 100).toFixed(1)}%</TableCell>
                   <TableCell className="text-right tabular-nums">{signedPct(x.paid_cents ? x.value_cents / x.paid_cents - 1 : 0)}</TableCell>
                   <TableCell className="text-right whitespace-nowrap">
-                    <Button variant="ghost" size="sm" disabled={locked || !v.available} aria-label={`Buy more ${x.symbol}`} onClick={() => setOpen({ kind: 'buy', symbol: x.symbol })}>Buy</Button>
-                    <Button variant="ghost" size="sm" disabled={locked || !v.available} aria-label={`Sell ${x.symbol}`} onClick={() => setOpen({ kind: 'sell', symbol: x.symbol })}>Sell</Button>
+                    <Button variant="ghost" size="sm" disabled={locked || over || !v.available} aria-label={`Buy more ${x.symbol}`} onClick={() => setOpen({ kind: 'buy', symbol: x.symbol })}>Buy</Button>
+                    <Button variant="ghost" size="sm" disabled={locked || over || !v.available} aria-label={`Sell ${x.symbol}`} onClick={() => setOpen({ kind: 'sell', symbol: x.symbol })}>Sell</Button>
                   </TableCell>
                 </TableRow>
               ))}

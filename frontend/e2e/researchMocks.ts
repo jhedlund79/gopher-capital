@@ -93,6 +93,7 @@ export const portfoliosView = {
   portfolios: [
     paper(1, 'My picks', ['COST', 'KO', 'AMZN'], 0.062, { orders: [{ id: 9, symbol: 'JNJ', side: 'buy', amount_cents: 35_000, placed_at: '2026-12-21T15:00:00Z' }] }),
     paper(2, 'Whole market', ['VTI', 'VXUS', 'BND'], 0.031, { rebalance: 'yearly' }),
+    paper(4, 'ARKK for 30 days', ['ARKK'], 0.012, { ends: '2027-01-21' }),
     paper(3, 'Fast growers', ['NVDA', 'MSFT', 'META'], -0.018, { rebalance: 'quarterly' }),
   ],
 }

@@ -80,6 +80,7 @@ func (s *server) registerInvest(mux *http.ServeMux) {
 		var b struct {
 			Name      string          `json:"name"`
 			Capital   money.Cents     `json:"capital_cents"`
+			Days      int             `json:"days"` // 0 = no end
 			Holdings  []invest.Target `json:"holdings"`
 			Rebalance string          `json:"rebalance"`
 		}
@@ -89,7 +90,7 @@ func (s *server) registerInvest(mux *http.ServeMux) {
 		}
 		ctx, cancel := limit(r)
 		defer cancel()
-		_, err := v.Create(ctx, b.Name, b.Capital, b.Holdings, b.Rebalance)
+		_, err := v.Create(ctx, b.Name, b.Capital, b.Holdings, b.Rebalance, b.Days)
 		done(w, r, "created", err)
 	})
 	mux.HandleFunc("DELETE /api/v1/portfolios/{id}", func(w http.ResponseWriter, r *http.Request) {

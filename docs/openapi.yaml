@@ -2322,7 +2322,7 @@ paths:
       summary: Start a paper portfolio; its mix is bought at the next close
       operationId: createPortfolio
       security: [{ bearerToken: [] }]
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name, capital_cents], properties: { name: { type: string, maxLength: 60 }, capital_cents: { type: integer, minimum: 10000, maximum: 1000000000 }, holdings: { type: array, maxItems: 30, items: { type: object, required: [symbol, weight_bps], properties: { symbol: { type: string }, weight_bps: { type: integer, minimum: 1, maximum: 10000 } } } }, rebalance: { type: string, enum: [none, quarterly, yearly] } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name, capital_cents], properties: { name: { type: string, maxLength: 60 }, capital_cents: { type: integer, minimum: 10000, maximum: 1000000000 }, days: { type: integer, default: 0, description: "Length of the run in calendar days (7 to 3660), 0 = no end" }, holdings: { type: array, maxItems: 30, items: { type: object, required: [symbol, weight_bps], properties: { symbol: { type: string }, weight_bps: { type: integer, minimum: 1, maximum: 10000 } } } }, rebalance: { type: string, enum: [none, quarterly, yearly] } } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortfoliosView" } } } }
         "400": { description: Invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }

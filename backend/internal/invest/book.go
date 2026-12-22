@@ -49,12 +49,16 @@ type Portfolio struct {
 	BenchCost  money.Cents `json:"benchmark_cost_cents"`
 	BenchSince string      `json:"benchmark_since,omitempty"`
 	LastDate   string      `json:"last_date,omitempty"` // last trading day processed
-	// MissingSince is the day a download first left out a holding.
-	MissingSince string      `json:"missing_since,omitempty"`
-	Points       []Point     `json:"points"`
-	Trades       []Trade     `json:"trades"` // oldest first
-	Costs        money.Cents `json:"costs_cents"`
-	Stats        Stats       `json:"stats"`
+	// Missing is since when downloads have left out a stock.
+	Missing map[string]string `json:"missing,omitempty"`
+	// Ends is the last day of a run with a fixed length; Finished is set once
+	// it is over, and the portfolio then stays as it is.
+	Ends     string      `json:"ends,omitempty"`
+	Finished bool        `json:"finished,omitempty"`
+	Points   []Point     `json:"points"`
+	Trades   []Trade     `json:"trades"` // oldest first
+	Costs    money.Cents `json:"costs_cents"`
+	Stats    Stats       `json:"stats"`
 }
 
 // Position is one holding.
@@ -242,24 +246,44 @@ func (p *panel) late(symbols []string) string {
 	return ""
 }
 
-// missing names a holding the download left out. Once it has been missing for
-// several trading days it is gone, and "" is returned.
-func (p *Portfolio) missing(px *panel) string {
-	last := len(px.dates) - 1
-	for _, x := range p.Positions {
-		if _, ok := px.worth(x.Symbol, x.Basis, x.Worth, last); ok || x.Stale {
+// missing names a stock the download left out although its prices are needed.
+// One that stays out for several trading days is gone and no longer waited for.
+func (p *Portfolio) missing(px *panel) (waitFor string) {
+	last, seen := len(px.dates)-1, map[string]string{}
+	for _, sym := range p.symbols() {
+		x := p.position(sym)
+		if x != nil && x.Stale {
 			continue
 		}
-		if p.MissingSince == "" {
-			p.MissingSince = px.dates[last]
+		ok := !math.IsNaN(px.last(sym, last, last+1))
+		if x != nil {
+			_, ok = px.worth(sym, x.Basis, x.Worth, last)
 		}
-		if last >= staleDays && px.dates[last-staleDays] >= p.MissingSince {
-			return ""
+		if ok {
+			continue
 		}
-		return x.Symbol
+		since := p.Missing[sym]
+		if since == "" {
+			since = px.dates[last]
+		}
+		seen[sym] = since
+		if last < staleDays || px.dates[last-staleDays] < since {
+			waitFor = sym
+		}
 	}
-	p.MissingSince = ""
-	return ""
+	p.Missing = seen
+	return waitFor
+}
+
+// noClose notes which orders found no price on the newest day. They can still
+// be cancelled.
+func (p *Portfolio) noClose(px *panel) {
+	last := len(px.dates) - 1
+	for k := range p.Orders {
+		if math.IsNaN(px.last(p.Orders[k].Symbol, last, 1)) {
+			p.Orders[k].NoClose = px.dates[last]
+		}
+	}
 }
 
 func (p *panel) without(days int) *panel {
@@ -289,6 +313,10 @@ func (p *Portfolio) advance(px *panel, closing func(date string) time.Time) erro
 		if date <= p.LastDate || date < created {
 			continue
 		}
+		if p.Ends != "" && date > p.Ends {
+			p.finish()
+			break
+		}
 		for k := range p.Positions {
 			x := &p.Positions[k]
 			v, ok := px.worth(x.Symbol, x.Basis, x.Worth, i)
@@ -311,6 +339,15 @@ func (p *Portfolio) advance(px *panel, closing func(date string) time.Time) erro
 	}
 	p.stats()
 	return nil
+}
+
+// finish ends a run with a fixed length: waiting orders lapse.
+func (p *Portfolio) finish() {
+	p.Finished = true
+	for _, o := range p.Orders {
+		p.cancel(p.LastDate, o)
+	}
+	p.Orders = []Order{}
 }
 
 func (p *Portfolio) total() money.Cents {

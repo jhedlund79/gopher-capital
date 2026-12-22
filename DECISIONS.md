@@ -338,4 +338,5 @@ Applies to every backtest, including those of the autopilot and the strategy lab
 - A purchase or sale by hand switches off the automatic return to the mix, which would undo it (once carried out; a cancelled order does not). A holding without prices is left alone when returning to the mix.
 - **Test on past prices** uses the same ledger, starts on the first day all stocks have prices, and always says that picking today's known winners flatters the result.
 - Jason 2026-12-22: "Can the daily strategy include investing in the s&p 500". The rules already used SPY; a fourth paper rule `hold` (buy SPY and keep it) was added to the daily page, and a "S&P 500" mix here. `hold` is left out of the daily backtest, where it is the benchmark.
+- A portfolio can run for a fixed length (Jason 2026-12-22 wants $1,000 for 30 days in the S&P 500 and $1,000 for 30 days in ARKK): after its last day it stays as it is, with its result.
 - The ready-made mixes are hand-picked examples, shown as such, not advice. No broker, no real orders, no AI, nothing shared with the 30-day run.
