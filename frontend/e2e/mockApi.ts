@@ -32,10 +32,12 @@ function bars(symbol: string) {
 
 function snapshots() {
   const out = []
-  let eq = 100000
+  let walk = 100000
   const start = Date.parse('2026-12-21T14:35:00Z')
   for (let i = 0; i < 400; i++) {
-    eq += Math.round(Math.sin(i / 17) * 40 + Math.cos(i / 5) * 15 + 3)
+    walk += Math.round(Math.sin(i / 17) * 40 + Math.cos(i / 5) * 15 + 3)
+    // The walk ends at 101865; ease it to the 100190 the other mocks report as equity.
+    const eq = walk - Math.round((1675 * i) / 399)
     out.push({ taken_at: new Date(start + i * 1_800_000).toISOString(), cash_cents: eq, positions_value_cents: 0, equity_cents: eq,
       realized_pnl_cents: eq - 100000, unrealized_pnl_cents: 0, open_positions: 0 })
   }
