@@ -44,7 +44,7 @@ The results don't justify using real money yet. In a backtest of 2026 the intrad
 
 ## Safety
 
-To trade real money you need two settings in `.env`, live keys in the macOS Keychain and every item on a readiness checklist met. You then have to switch off a dry-run setting that blocks all orders, and type a phrase to arm it. The money at risk is capped at $100 unless you change it.
+To trade real money you need two settings in `.env`, live keys in the macOS Keychain and every item on a readiness checklist met. You then have to switch off a dry-run setting that blocks all orders, and type a phrase to arm it. The money at risk is capped, and you can change the limit.
 
 A kill switch blocks new trades from the dashboard, the terminal or, once you set it up, your phone. Trading also stops at a daily or weekly loss limit, or when the account falls too far from its peak. On an Alpaca account, each position the strategy opens has a stop order waiting at Alpaca, so it stays protected if the Mac goes offline.
 
