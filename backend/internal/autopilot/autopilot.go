@@ -14,10 +14,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/candidates"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/tuner"
+	"github.com/jhedlund79/gopher-capital/backend/internal/candidates"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/tuner"
 )
 
 // Limits on the history a run evaluates on.

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 )
 
 func has(t *testing.T, err error, want string) {

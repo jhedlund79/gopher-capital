@@ -46,7 +46,7 @@ func TestOffsiteCopyAndDrill(t *testing.T) {
 	if r := VerifyBackup(ctx, filepath.Join(odir, last.Name), ver+1, base); r.OK {
 		t.Fatal("schema mismatch must fail the drill")
 	}
-	bad := filepath.Join(dir, "microtrader-bad.db")
+	bad := filepath.Join(dir, "gopher-capital-bad.db")
 	if err := os.WriteFile(bad, []byte("not a database at all, just text padding padding"), 0o600); err != nil {
 		t.Fatal(err)
 	}

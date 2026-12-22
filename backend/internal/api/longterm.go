@@ -5,8 +5,8 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/longterm"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/longterm"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
 )
 
 // registerLongterm serves the long-term picks (research only, D-058):

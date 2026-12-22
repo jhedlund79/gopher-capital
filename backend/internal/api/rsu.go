@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/rsu"
+	"github.com/jhedlund79/gopher-capital/backend/internal/rsu"
 )
 
 // registerRSU serves the company stock tracker (D-069). The audit log records

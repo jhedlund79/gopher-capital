@@ -5,8 +5,8 @@ import (
 	"math"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/indicators"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/indicators"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 )
 
 // featureKey identifies one computed series.

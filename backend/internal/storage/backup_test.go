@@ -29,7 +29,7 @@ func TestBackupAndRotate(t *testing.T) {
 		}
 	}
 	list, err := ListBackups(bdir)
-	if err != nil || len(list) != 2 || list[0].Name != "microtrader-20261202-010000.db" {
+	if err != nil || len(list) != 2 || list[0].Name != "gopher-capital-20261202-010000.db" {
 		t.Fatalf("list %v %v", list, err)
 	}
 	cp, err := sql.Open("sqlite", filepath.Join(bdir, list[0].Name))

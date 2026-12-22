@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/screener"
+	"github.com/jhedlund79/gopher-capital/backend/internal/ai"
+	"github.com/jhedlund79/gopher-capital/backend/internal/risk"
+	"github.com/jhedlund79/gopher-capital/backend/internal/screener"
 )
 
 type memStore struct{ kv map[string]string }

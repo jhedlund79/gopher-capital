@@ -11,13 +11,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/events"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/leaderboard"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/settings"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
+	"github.com/jhedlund79/gopher-capital/backend/internal/ai"
+	"github.com/jhedlund79/gopher-capital/backend/internal/config"
+	"github.com/jhedlund79/gopher-capital/backend/internal/events"
+	"github.com/jhedlund79/gopher-capital/backend/internal/leaderboard"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/settings"
+	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
 )
 
 func TestShadowModelsNeverTouchTheDecision(t *testing.T) {

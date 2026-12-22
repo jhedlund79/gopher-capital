@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
+	"github.com/jhedlund79/gopher-capital/backend/internal/broker"
 )
 
 func at(s string) time.Time {

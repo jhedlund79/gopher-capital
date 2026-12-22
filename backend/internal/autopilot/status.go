@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/tuner"
+	"github.com/jhedlund79/gopher-capital/backend/internal/tuner"
 )
 
 // Status is the dashboard view of the autopilot.

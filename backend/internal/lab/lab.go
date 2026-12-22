@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/backtest"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/candidates"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/rules"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
+	"github.com/jhedlund79/gopher-capital/backend/internal/backtest"
+	"github.com/jhedlund79/gopher-capital/backend/internal/candidates"
+	"github.com/jhedlund79/gopher-capital/backend/internal/rules"
+	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
 )
 
 // Store persists rule strategies and lab runs.

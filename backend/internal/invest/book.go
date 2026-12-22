@@ -12,9 +12,9 @@ import (
 	"sort"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/longterm"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/longterm"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
 )
 
 // Benchmark is what every portfolio is compared with.

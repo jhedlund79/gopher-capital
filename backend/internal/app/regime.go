@@ -10,11 +10,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/ai"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/news"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/regime"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/risk"
+	"github.com/jhedlund79/gopher-capital/backend/internal/ai"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/news"
+	"github.com/jhedlund79/gopher-capital/backend/internal/regime"
+	"github.com/jhedlund79/gopher-capital/backend/internal/risk"
 )
 
 // Stored override keys (application_settings). They are separate from the

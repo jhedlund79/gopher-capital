@@ -12,13 +12,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/autopilot"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/candidates"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/config"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/strategy"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/tuner"
+	"github.com/jhedlund79/gopher-capital/backend/internal/autopilot"
+	"github.com/jhedlund79/gopher-capital/backend/internal/candidates"
+	"github.com/jhedlund79/gopher-capital/backend/internal/config"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/storage"
+	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
+	"github.com/jhedlund79/gopher-capital/backend/internal/tuner"
 )
 
 func newAutopilotApp(t *testing.T, days int) *App {

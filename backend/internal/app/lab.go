@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/backtest"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/lab"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/lab/labstore"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
+	"github.com/jhedlund79/gopher-capital/backend/internal/backtest"
+	"github.com/jhedlund79/gopher-capital/backend/internal/lab"
+	"github.com/jhedlund79/gopher-capital/backend/internal/lab/labstore"
+	"github.com/jhedlund79/gopher-capital/backend/internal/storage"
 )
 
 // buildLab wires the AI strategy lab (internal/lab) and registers the

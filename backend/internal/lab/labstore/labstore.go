@@ -11,9 +11,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/lab"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/rules"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/storage"
+	"github.com/jhedlund79/gopher-capital/backend/internal/lab"
+	"github.com/jhedlund79/gopher-capital/backend/internal/rules"
+	"github.com/jhedlund79/gopher-capital/backend/internal/storage"
 )
 
 // LabStore implements lab.Store with hand-written SQL.

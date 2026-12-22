@@ -13,11 +13,11 @@ import (
 // SessionCookie carries proof of the API token for requests a browser
 // cannot add a header to (links, the event stream). It holds an HMAC of a
 // fixed label keyed by the token, never the token itself.
-const SessionCookie = "mt_session"
+const SessionCookie = "gopher_session"
 
 func sessionValue(token string) string {
 	m := hmac.New(sha256.New, []byte(token))
-	m.Write([]byte("microtrader dashboard session v1"))
+	m.Write([]byte("gopher-capital dashboard session v1"))
 	return hex.EncodeToString(m.Sum(nil))
 }
 

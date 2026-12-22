@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/broker"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/broker/alpacapaper"
-	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/broker"
+	"github.com/jhedlund79/gopher-capital/backend/internal/broker/alpacapaper"
+	"github.com/jhedlund79/gopher-capital/backend/internal/money"
 )
 
 func (f *fakeAlpaca) stopOrders() []map[string]any {

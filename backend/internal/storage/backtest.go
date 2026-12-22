@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/storage/sqlcdb"
+	"github.com/jhedlund79/gopher-capital/backend/internal/storage/sqlcdb"
 )
 
 // ErrBacktestNotFound is returned for an unknown backtest run.

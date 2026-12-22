@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 )
 
 func TestMarketStoreBarsRoundTripAndUpsert(t *testing.T) {

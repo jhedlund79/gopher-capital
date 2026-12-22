@@ -239,6 +239,6 @@ export function productFixture(p: string, url: URL): unknown {
   if (p === '/screener') return screener
   if (p === '/scanner') return { scan }
   if (p === '/alerts') return alerts
-  if (p === '/backups') return { backups: [{ name: 'microtrader-20261219-213000.db', size_bytes: 4_200_000, created_at: '2026-12-19T21:30:00Z' }] }
+  if (p === '/backups') return { backups: [{ name: 'gopher-capital-20261219-213000.db', size_bytes: 4_200_000, created_at: '2026-12-19T21:30:00Z' }] }
   return undefined
 }

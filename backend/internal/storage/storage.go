@@ -38,9 +38,32 @@ func dsn(path string) string {
 	return "file:" + path + "?" + q.Encode()
 }
 
+// databaseName is the default file name; oldDatabaseName is what it was
+// before the app was renamed.
+const (
+	databaseName    = "gopher-capital.db"
+	oldDatabaseName = "microtrader.db"
+)
+
+// refuseUnmoved stops the app from starting on a new, empty database while
+// the one with the owner's data still has its old name next to it.
+func refuseUnmoved(path string) error {
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) || filepath.Base(path) != databaseName {
+		return nil
+	}
+	old := filepath.Join(filepath.Dir(path), oldDatabaseName)
+	if _, err := os.Stat(old); err != nil {
+		return nil
+	}
+	return fmt.Errorf("%s does not exist, but %s does: run `make upgrade` to move it to the new name", path, old)
+}
+
 // Open creates the parent directory if needed, opens the database, verifies
 // the connection and applies all pending migrations.
 func Open(ctx context.Context, path string) (*DB, error) {
+	if err := refuseUnmoved(path); err != nil {
+		return nil, err
+	}
 	if dir := filepath.Dir(path); dir != "" {
 		if err := os.MkdirAll(dir, 0o750); err != nil {
 			return nil, fmt.Errorf("create database dir: %w", err)

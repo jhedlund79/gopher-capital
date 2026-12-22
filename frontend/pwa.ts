@@ -19,7 +19,7 @@ function publicFiles(dir: string, prefix = ''): string[] {
 export function serviceWorker(): Plugin {
   let publicDir = ''
   return {
-    name: 'microtrader-service-worker',
+    name: 'gopher-capital-service-worker',
     apply: 'build',
     configResolved(c) {
       publicDir = c.publicDir
