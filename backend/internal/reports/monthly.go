@@ -170,7 +170,7 @@ func (s *Service) runMonth(ctx context.Context, id, month string, start, end tim
 		to = minTime(to, *sess.EndedAt)
 	}
 	m.DataCost = money.Cents(math.Round(float64(DataShare(s.dataCost, sess.StartingCapital)) * to.Sub(from).Hours() / 24 / daysPerMonth))
-	pnl, err := s.benchmarkPnL(ctx, sess.Feed, from, to, m.StartEquity)
+	pnl, err := s.benchmarkPnL(ctx, sess.Feed, from, to, sess.StartedAt.Before(start), m.StartEquity)
 	if err != nil {
 		return nil, err
 	}

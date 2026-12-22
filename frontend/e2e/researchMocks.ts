@@ -64,7 +64,7 @@ export const rsuView = {
       sales: [{ id: 1, vest_id: 2, date: '2026-05-14', shares: 5, proceeds_cents: 148_000, source: 'manual', gain_cents: 23_000, long_term: true }] }),
   ],
   totals: { held: 27, value_cents: 837_000, basis_cents: 616_000, long_term_held: 8, long_term_gain_cents: 48_000, short_term_held: 19, short_term_gain_cents: -13_000,
-    missing_price: 1, upcoming_shares: 20, upcoming_value_cents: 620_000, next_vest: '2027-02-01', share_of_savings: 0.1434 },
+    missing_price: 1, missing_withheld: 0, upcoming_shares: 20, upcoming_value_cents: 620_000, next_vest: '2027-02-01', share_of_savings: 0.1434 },
 }
 
 export const monthlyReports = { reports: [{ month: '2026-11', sent_at: '2026-12-01T15:00:00Z', phone: true, report: {

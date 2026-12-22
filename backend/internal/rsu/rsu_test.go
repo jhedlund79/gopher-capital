@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jhedlund79/microtrader-ai/backend/internal/market"
 	"github.com/jhedlund79/microtrader-ai/backend/internal/money"
@@ -70,7 +71,7 @@ func TestComputeLotsAndTotals(t *testing.T) {
 		t.Fatalf("lot 3: %+v", c)
 	}
 	tt := v.Totals
-	if tt.Held != sh(80) || tt.Value != 3_200_000 || tt.LongTermGain != 400_000 || tt.ShortTermGain != -60_000 || tt.MissingPrice != 1 ||
+	if tt.Held != sh(80) || tt.Value != 3_200_000 || tt.LongTermGain != 400_000 || tt.ShortTermGain != -60_000 || tt.MissingPrice != 1 || tt.MissingWithheld != 3 ||
 		tt.UpcomingShares != sh(80) || tt.UpcomingValue != 3_200_000 || tt.NextVest != "2027-01-15" {
 		t.Fatalf("totals: %+v", tt)
 	}
@@ -265,6 +266,31 @@ func TestSalesMatchEachStoredSaleOnce(t *testing.T) {
 	}
 }
 
+func TestOneOrderForSeveralLots(t *testing.T) {
+	const head = "Vest Date,Order Number,Quantity\n"
+	pl := planOf(t, head+"01/15/2026,7,10\n01/15/2026,7,20\n", nil, nil)
+	stored := []Vest{*pl.Changes[0].Vest, *pl.Changes[1].Vest}
+	stored[0].ID, stored[1].ID = 1, 2
+	if pl := planOf(t, head+"01/15/2026,7,20\n", stored, nil); pl.Same != 1 || pl.Changes[0].Vest.ID != 2 {
+		t.Fatalf("%+v", pl)
+	}
+	if pl := planOf(t, head+"01/15/2026,7,30\n", stored, nil); pl.Adds != 1 || pl.Changes[0].Reason == "" {
+		t.Fatalf("other shares: %+v", pl)
+	}
+}
+
+func TestSaleForTaxesInParts(t *testing.T) {
+	const head = "Date Acquired,Date Sold,Quantity,Total Proceeds\n"
+	vests := []Vest{{ID: 1, Date: "2026-01-15", Shares: sh(100), Withheld: sh(35)}}
+	pl := planOf(t, head+"01/15/2026,01/16/2026,20,6000\n01/15/2026,01/16/2026,15,4500\n01/15/2026,03/16/2026,5,1500\n", vests, nil)
+	if pl.Skips != 2 || pl.Adds != 1 || pl.Changes[2].Action != "add" || pl.Changes[2].Reason != "" {
+		t.Fatalf("%+v", pl)
+	}
+	if pl := planOf(t, head+"01/15/2026,01/16/2026,50,6000\n", vests, nil); pl.Adds != 1 || pl.Changes[0].Reason == "" {
+		t.Fatalf("an early sale of another size: %+v", pl)
+	}
+}
+
 func TestSharesSoldForTaxesAreNotSubtractedTwice(t *testing.T) {
 	vests := []Vest{{ID: 1, Date: "2026-01-15", Shares: sh(100), Withheld: sh(34.6)}}
 	pl := planOf(t, "Date Acquired,Date Sold,Quantity,Total Proceeds\n01/15/2026,01/16/2026,35,10500\n01/15/2026,06/16/2026,35,10500\n", vests, nil)
@@ -290,6 +316,12 @@ func TestWorkbookWithOneSheetPerGrant(t *testing.T) {
 		t.Fatal(err)
 	} else if pl := plan(q, nil, nil); pl.Adds != 2 || pl.Changes[1].Reason == "" || pl.Changes[0].Vest.Key == pl.Changes[1].Vest.Key {
 		t.Fatalf("without a grant column: %+v", pl)
+	} else {
+		stored := []Vest{*pl.Changes[0].Vest, *pl.Changes[1].Vest}
+		stored[0].ID, stored[1].ID = 1, 2
+		if again := planOf(t, "Vest Date,Quantity,Grant Number\n01/15/2026,20,A\n01/15/2026,20,B\n", stored, nil); again.Adds != 0 || again.Updates != 2 {
+			t.Fatalf("the same vests in another report: %+v", again)
+		}
 	}
 	pl := plan(p, nil, nil)
 	if pl.Kind != "vests" || pl.Adds != 2 || pl.Skips != 2 || pl.Changes[1].Reason != "also on sheet 2" || !strings.Contains(pl.Changes[3].Reason, "sales") {
@@ -298,6 +330,10 @@ func TestWorkbookWithOneSheetPerGrant(t *testing.T) {
 }
 
 func TestParseXLSX(t *testing.T) {
+	d1904, _ := time.Parse(time.DateOnly, "1904-01-01")
+	if d, err := parseDate("44575", d1904); err != nil || d != "2026-01-15" {
+		t.Fatalf("1904 dates: %s %v", d, err)
+	}
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)
 	put := func(name, body string) {

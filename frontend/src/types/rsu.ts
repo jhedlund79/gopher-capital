@@ -49,6 +49,7 @@ export interface RsuView {
     short_term_held: number
     short_term_gain_cents: number
     missing_price: number
+    missing_withheld: number
     upcoming_shares: number
     upcoming_value_cents: number
     next_vest?: string

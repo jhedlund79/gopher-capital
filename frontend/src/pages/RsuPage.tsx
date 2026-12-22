@@ -345,7 +345,7 @@ function LotsCard({ v, locked, open }: { v: RsuView; locked: boolean; open: (o: 
                   <Fragment key={l.id}>
                     <TableRow>
                       <TableCell>{longDay(l.date)}{l.grant && <span className="text-muted-foreground block max-w-40 truncate text-xs" title={l.grant}>{l.grant}</span>}</TableCell>
-                      <TableCell className="text-right tabular-nums">{shares(l.held)}<span className="text-muted-foreground block text-xs">of {shares(l.shares)}{l.withheld > 0 ? `, ${shares(l.withheld)} for taxes` : ''}</span></TableCell>
+                      <TableCell className="text-right tabular-nums">{shares(l.held)}<span className="text-muted-foreground block text-xs">of {shares(l.shares)}{l.withheld > 0 ? `, ${shares(l.withheld)} for taxes` : ''}</span>{!l.withheld_known && <Badge variant="outline">Taxes not entered</Badge>}</TableCell>
                       <TableCell className="text-right tabular-nums">{l.needs_price ? <Badge variant="outline">Missing</Badge> : priceFmt.format(l.price)}</TableCell>
                       <TableCell className="text-right tabular-nums">{l.needs_price ? '—' : usd(l.basis_cents)}</TableCell>
                       <TableCell className="text-right tabular-nums">{v.quote.date ? usd(l.value_cents) : '—'}</TableCell>
@@ -441,6 +441,15 @@ function Body({ v, error, reload }: { v: RsuView; error: string; reload: () => v
           <CircleAlert />
           <AlertTitle>Stock split</AlertTitle>
           <AlertDescription>{v.split_note}</AlertDescription>
+        </Alert>
+      )}
+      {t.missing_withheld > 0 && (
+        <Alert>
+          <CircleAlert />
+          <AlertTitle>Shares held may be too high</AlertTitle>
+          <AlertDescription>
+            For {t.missing_withheld} vest{t.missing_withheld === 1 ? '' : 's'} the shares withheld for taxes are not entered, so all shares count as yours. Import a newer file or edit the vest; enter 0 if none were withheld.
+          </AlertDescription>
         </Alert>
       )}
       {v.quote_error && (

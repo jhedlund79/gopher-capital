@@ -276,8 +276,9 @@ func (s *Service) Tick(ctx context.Context) {
 	}
 	bars, _, _, err := s.data.AdjustedDaily(ctx, []string{set.Symbol}, now.AddDate(0, 0, -14), now)
 	var splits []market.Split
+	var splitErr error
 	if err == nil && s.Splits != nil {
-		splits, err = s.Splits(ctx, []string{set.Symbol}, now.AddDate(-1, 0, 0), now)
+		splits, splitErr = s.Splits(ctx, []string{set.Symbol}, now.AddDate(-1, 0, 0), now)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -302,5 +303,10 @@ func (s *Service) Tick(ctx context.Context) {
 			return
 		}
 	}
-	s.quoteErr, s.checked, s.splits = "", key, splits
+	s.quoteErr, s.checked = "", key
+	if splitErr != nil { // the price is what matters; asked again tomorrow
+		s.log.Warn("company stock splits", "err", splitErr)
+	} else {
+		s.splits = splits
+	}
 }

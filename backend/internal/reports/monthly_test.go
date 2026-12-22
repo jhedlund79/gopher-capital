@@ -73,7 +73,7 @@ func TestMonthTradingCountsOnlyTheMonth(t *testing.T) {
 			trades: map[string][]broker.Trade{"old": {
 				{NetPnL: 500, OpenedAt: at(2, 27), ClosedAt: at(2, 27)}, {NetPnL: 700, OpenedAt: at(3, 3), ClosedAt: at(3, 3)}, {NetPnL: -200, OpenedAt: at(3, 12), ClosedAt: at(3, 12)},
 			}},
-			bars: []market.Bar{bar(3, 2, 100), bar(3, 12, 102)},
+			bars: []market.Bar{bar(2, 27, 98), bar(3, 2, 100), bar(3, 12, 102)},
 		},
 		snaps: map[string][]simulation.Snapshot{"old": {
 			{TakenAt: at(2, 27), Equity: 100_500}, {TakenAt: at(3, 3), Equity: 101_200}, {TakenAt: at(3, 12), Equity: 101_000},
@@ -92,7 +92,7 @@ func TestMonthTradingCountsOnlyTheMonth(t *testing.T) {
 	if m.DataCost < 4_000 || m.DataCost > 4_200 { // 12.6 days, not the whole month
 		t.Fatalf("data cost %s", m.DataCost)
 	}
-	if m.Benchmark == nil || signedPct(*m.Benchmark) != "+2.0%" {
+	if m.Benchmark == nil || signedPct(*m.Benchmark) != "+4.1%" {
 		t.Fatalf("benchmark %v", m.Benchmark)
 	}
 	// A second run in the same month is added, not shown instead.
@@ -103,7 +103,7 @@ func TestMonthTradingCountsOnlyTheMonth(t *testing.T) {
 	s.d = d
 	two, err := s.MonthTrading(context.Background(), "2026-03")
 	if err != nil || two.Runs != 2 || two.PnL != 1500 || two.Trades != 3 || two.From != "2026-03-03" || two.To != "2026-03-20" ||
-		signedPct(two.Return) != "+1.5%" || two.Benchmark == nil || signedPct(*two.Benchmark) != "+12.2%" || two.DataCost <= m.DataCost {
+		signedPct(two.Return) != "+1.5%" || two.Benchmark == nil || signedPct(*two.Benchmark) != "+14.5%" || two.DataCost <= m.DataCost {
 		t.Fatalf("two runs: %+v %v", two, err)
 	}
 	if m, err := s.MonthTrading(context.Background(), "2025-12"); m != nil || err != nil {

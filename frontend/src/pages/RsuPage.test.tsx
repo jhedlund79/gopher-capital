@@ -12,7 +12,7 @@ const view: RsuView = {
   lots: [{ id: 3, date: '2026-02-02', grant: 'G1', shares: 20, withheld: 7, withheld_known: true, price: 320, source: 'manual', upcoming: false, sold: 0, held: 13, income_cents: 640_000, basis_cents: 416_000,
     value_cents: 403_000, gain_cents: -13_000, long_term_on: '2027-02-03', long_term: false, days_to_long_term: 44, needs_price: false, sales: [] }],
   totals: { held: 13, value_cents: 403_000, basis_cents: 416_000, long_term_held: 0, long_term_gain_cents: 0, short_term_held: 13, short_term_gain_cents: -13_000,
-    missing_price: 0, upcoming_shares: 0, upcoming_value_cents: 0, share_of_savings: 0.0746 },
+    missing_price: 0, missing_withheld: 0, upcoming_shares: 0, upcoming_value_cents: 0, share_of_savings: 0.0746 },
 }
 const plan: RsuPlan = { kind: 'vests', adds: 1, updates: 0, same: 0, skips: 1, applied: false, changes: [
   { line: 2, action: 'add', vest: { id: 0, date: '2025-02-03', grant: 'G1', shares: 20, withheld: 7, withheld_known: true, price: 250.5, source: 'import' } },
@@ -66,6 +66,12 @@ it('keeps an open form when a refresh fails', async () => {
   h.rerender({ st: { kind: 'ready', data: 7 } })
   h.rerender({ st: { kind: 'error', message: 'down' } })
   expect(h.result.current).toEqual({ data: 7, error: 'down' })
+  const o = renderHook(({ st }) => useKept(st), { initialProps: { st: { kind: 'ready', data: { a: 1 } } as Parameters<typeof useKept<{ a: number }>>[0] } })
+  const first = o.result.current.data
+  o.rerender({ st: { kind: 'ready', data: { a: 1 } } })
+  expect(o.result.current.data).toBe(first)
+  o.rerender({ st: { kind: 'ready', data: { a: 2 } } })
+  expect(o.result.current.data).toEqual({ a: 2 })
 })
 
 it('adds a vest by hand and keeps the form open when it is refused', async () => {

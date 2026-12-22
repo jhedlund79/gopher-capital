@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -26,11 +27,12 @@ const (
 	maxCols     = 200
 )
 
-// table is one sheet as text cells. excel marks dates as serial numbers.
+// table is one sheet as text cells. epoch is set in Excel files, where dates are
+// numbers of days since then.
 type table struct {
 	name  string // of the sheet, when a workbook has several
 	rows  [][]string
-	excel bool
+	epoch time.Time
 }
 
 // readTables reads a CSV or Excel (.xlsx) file.
@@ -176,6 +178,23 @@ func readXLSX(data []byte) ([]table, error) {
 			}
 		}
 	}
+	epoch := time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC)
+	for _, f := range z.File {
+		if f.Name != "xl/workbook.xml" {
+			continue
+		}
+		var book struct {
+			Pr struct {
+				Date1904 string `xml:"date1904,attr"`
+			} `xml:"workbookPr"`
+		}
+		if err := read(f, &book); err != nil {
+			return nil, err
+		}
+		if v := book.Pr.Date1904; v == "1" || v == "true" { // older Mac workbooks
+			epoch = time.Date(1904, 1, 1, 0, 0, 0, 0, time.UTC)
+		}
+	}
 	var out []table
 	for _, f := range z.File {
 		if ok, _ := path.Match("xl/worksheets/*.xml", f.Name); !ok {
@@ -197,7 +216,7 @@ func readXLSX(data []byte) ([]table, error) {
 		if len(sheet.Rows) > maxRows {
 			return nil, errors.New("the file has too many rows or columns")
 		}
-		t := table{excel: true}
+		t := table{epoch: epoch}
 		for _, r := range sheet.Rows {
 			var row []string
 			for _, c := range r.C {

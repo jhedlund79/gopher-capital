@@ -219,6 +219,9 @@ type Totals struct {
 	// MissingPrice counts held lots without a price at vest; their gain is
 	// left out of the gains above.
 	MissingPrice int `json:"missing_price"`
+	// MissingWithheld counts held vests whose shares withheld are not known
+	// yet: all their shares count as held.
+	MissingWithheld int `json:"missing_withheld"`
 	// Upcoming is before tax withholding.
 	UpcomingShares money.Shares `json:"upcoming_shares"`
 	UpcomingValue  money.Cents  `json:"upcoming_value_cents"`
@@ -298,6 +301,9 @@ func Compute(set Settings, q Quote, vests []Vest, sales []Sale, today string) (V
 		if l.Held > 0 {
 			if l.NeedsPrice {
 				t.MissingPrice++
+			}
+			if !x.WithheldKnown {
+				t.MissingWithheld++
 			}
 			var g money.Cents
 			if l.Gain != nil {

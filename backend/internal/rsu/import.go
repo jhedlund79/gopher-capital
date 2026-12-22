@@ -182,7 +182,8 @@ func merge(all []parsed) (parsed, error) {
 	for _, p := range all {
 		p.key()
 		for _, r := range p.rows {
-			k := r.vest.Key + r.sale.Key
+			base := r.vest.Key // the sale has the same one
+			k := base
 			if first, dup := seen[k]; dup {
 				if r.order != "" || r.grant != "" {
 					p.skip(r.line, "also on "+first)
@@ -190,7 +191,7 @@ func merge(all []parsed) (parsed, error) {
 				}
 				r.note = "the same line is on " + first + ". Check that it is another grant"
 				for n := 2; dup; n++ {
-					k = r.vest.Key + r.sale.Key + "|sheet" + strconv.Itoa(n)
+					k = base + "|sheet" + strconv.Itoa(n)
 					_, dup = seen[k]
 				}
 				r.vest.Key, r.sale.Key = k, k
@@ -246,7 +247,7 @@ func parseRows(t table, header int, m map[field]int, symbol string) parsed {
 			out.skip(line, "not a vest: "+clip(get(fType), 30))
 			continue
 		}
-		date, err := parseDate(rawDate, t.excel)
+		date, err := parseDate(rawDate, t.epoch)
 		if err != nil {
 			if normalize(rawDate) != "" && !strings.ContainsAny(rawDate, "0123456789") {
 				continue // a footnote or a repeated title
@@ -265,7 +266,7 @@ func parseRows(t table, header int, m map[field]int, symbol string) parsed {
 			if acq == "" {
 				acq = get(fAcquired)
 			}
-			if r.acquired, err = parseDate(acq, t.excel); err != nil {
+			if r.acquired, err = parseDate(acq, t.epoch); err != nil {
 				out.skip(line, "no date acquired")
 				continue
 			}
@@ -327,7 +328,7 @@ func (p *parsed) key() {
 		case p.sales:
 			k = strings.Join([]string{"s", r.acquired, r.sale.Date, r.sale.Shares.String(), r.sale.Proceeds.String(), r.grant}, "|")
 		case r.order != "":
-			k = strings.Join([]string{"v", r.vest.Date, "#" + clip(r.order, 40)}, "|")
+			k = strings.Join([]string{"v", r.vest.Date, "#" + clip(r.order, 40), r.vest.Shares.String()}, "|") // one order can cover several lots
 		default:
 			k = strings.Join([]string{"v", r.vest.Date, r.vest.Shares.String(), r.grant}, "|")
 		}
@@ -360,12 +361,13 @@ var dateFormats = []string{
 	"2006-01-02 15:04:05", "2006-01-02T15:04:05", "1/2/2006 15:04", "1/2/2006 15:04:05", "1/2/2006 3:04:05 PM",
 }
 
-// parseDate reads US dates (month first) and, in Excel files, day numbers.
-func parseDate(s string, excel bool) (string, error) {
+// parseDate reads US dates (month first) and, in Excel files, numbers of days
+// since epoch.
+func parseDate(s string, epoch time.Time) (string, error) {
 	s = strings.TrimSpace(s)
-	if excel {
+	if !epoch.IsZero() {
 		if f, err := strconv.ParseFloat(s, 64); err == nil && f > 20_000 && f < 80_000 {
-			return time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC).AddDate(0, 0, int(f)).Format(time.DateOnly), nil
+			return epoch.AddDate(0, 0, int(f)).Format(time.DateOnly), nil
 		}
 	}
 	for _, f := range dateFormats {
@@ -516,6 +518,10 @@ func planVests(rows []parsedRow, vests []Vest, sales []Sale) []Change {
 		if at[i] < 0 {
 			if slices.ContainsFunc(vests, func(x Vest) bool { return sameLot(x, v) }) {
 				c.Reason = "a vest with this date and number of shares is already here under another order or grant. Check that it is not the same one"
+			} else if r.order != "" && slices.ContainsFunc(vests, func(x Vest) bool {
+				return strings.HasPrefix(x.Key, "v|"+v.Date+"|#"+clip(r.order, 40)+"|")
+			}) {
+				c.Reason = "another vest here has the same date and order number with other shares. Check that this one does not replace it"
 			} else {
 				c.Reason = r.note
 			}
@@ -565,13 +571,67 @@ func planVests(rows []parsedRow, vests []Vest, sales []Sale) []Change {
 // coverDays is how long after a vest its sale for taxes can be booked.
 const coverDays = 7
 
-// soldForTaxes reports whether a sale looks like the shares of v that were
-// sold to pay taxes. They are already left out as withheld.
-func soldForTaxes(s Sale, v Vest) bool {
-	vest, err1 := checkDate(v.Date)
-	sold, err2 := checkDate(s.Date)
-	d := s.Shares - v.Withheld
-	return err1 == nil && err2 == nil && v.Withheld > 0 && max(d, -d) < money.ShareUnit && !sold.After(vest.AddDate(0, 0, coverDays))
+func soonAfter(vest, sale string) bool {
+	v, err1 := checkDate(vest)
+	s, err2 := checkDate(sale)
+	return err1 == nil && err2 == nil && !s.After(v.AddDate(0, 0, coverDays))
+}
+
+// soldForTaxes finds the new sales that look like shares sold to pay taxes,
+// in one or several parts. They are already left out of the vest as withheld.
+func soldForTaxes(rows []parsedRow, at []int, vests []Vest) map[int]bool {
+	out := map[int]bool{}
+	about := func(a, b money.Shares) bool { return b > 0 && max(a-b, b-a) < money.ShareUnit }
+	early := map[string][]int{} // open lines by vest date
+	for i, r := range rows {
+		if at[i] < 0 && soonAfter(r.acquired, r.sale.Date) {
+			early[r.acquired] = append(early[r.acquired], i)
+		}
+	}
+	for date, lines := range early {
+		var open []Vest
+		for _, v := range vests {
+			if v.Date == date && v.Withheld > 0 {
+				open = append(open, v)
+			}
+		}
+		// take marks the lines that fit if together they are what want says.
+		take := func(want money.Shares, fit func(r parsedRow) bool) bool {
+			var sum money.Shares
+			var got []int
+			for _, i := range lines {
+				if !out[i] && fit(rows[i]) {
+					sum, got = sum+rows[i].sale.Shares, append(got, i)
+				}
+			}
+			if !about(sum, want) {
+				return false
+			}
+			for _, i := range got {
+				out[i] = true
+			}
+			return true
+		}
+		single := func(v Vest) bool {
+			for _, i := range lines {
+				if !out[i] && about(rows[i].sale.Shares, v.Withheld) {
+					out[i] = true
+					return true
+				}
+			}
+			return false
+		}
+		open = slices.DeleteFunc(open, func(v Vest) bool {
+			return take(v.Withheld, func(r parsedRow) bool { return r.grant != "" && r.grant == v.Grant })
+		})
+		open = slices.DeleteFunc(open, single)
+		var all money.Shares
+		for _, v := range open {
+			all += v.Withheld
+		}
+		take(all, func(parsedRow) bool { return true })
+	}
+	return out
 }
 
 func planSales(rows []parsedRow, vests []Vest, sales []Sale) []Change {
@@ -587,7 +647,7 @@ func planSales(rows []parsedRow, vests []Vest, sales []Sale) []Change {
 			(x.Proceeds == r.sale.Proceeds || rank == 2 && x.Source == "manual") // proceeds typed in may be before fees
 	})
 	all := slices.Clone(sales)
-	covered := map[int64]bool{}
+	taxes := soldForTaxes(rows, at, vests)
 	var out []Change
 	for i, r := range rows {
 		s := r.sale
@@ -608,8 +668,7 @@ func planSales(rows []parsedRow, vests []Vest, sales []Sale) []Change {
 			}
 		}
 		c.Reason = "no vest on " + r.acquired + " with that many shares left. Import or enter the vests first"
-		if k := slices.IndexFunc(of, func(v Vest) bool { return !covered[v.ID] && soldForTaxes(s, v) }); k >= 0 {
-			covered[of[k].ID] = true
+		if taxes[i] {
 			c.Reason = "looks like the shares sold for taxes, which are already left out of this vest. If it was your own sale, record it by hand"
 			out = append(out, c)
 			continue
@@ -619,6 +678,9 @@ func planSales(rows []parsedRow, vests []Vest, sales []Sale) []Change {
 			if err := checkSales(v, append(slices.Clone(all), s)); err == nil {
 				all = append(all, s)
 				c.Action, c.Reason = "add", r.note
+				if c.Reason == "" && v.Withheld > 0 && soonAfter(v.Date, s.Date) {
+					c.Reason = "soon after the vest. If these shares were sold for taxes, delete this sale after the import: they are already left out"
+				}
 				break
 			}
 		}
