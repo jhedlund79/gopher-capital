@@ -231,11 +231,14 @@ func (r parsedRow) sameNumbers(x parsedRow) bool {
 }
 
 // unreleased marks 0 shares withheld as not known yet for vests that have
-// not happened.
+// not happened, and drops their price: a schedule can show today's.
 func (p *parsed) unreleased(today string) {
 	for i := range p.rows {
 		if v := &p.rows[i].vest; v.Date >= today && v.Withheld == 0 {
 			v.WithheldKnown = false
+		}
+		if v := &p.rows[i].vest; v.Date > today {
+			v.Price = 0
 		}
 	}
 }
@@ -336,13 +339,14 @@ func parseRows(t table, header int, m map[field]int, symbol string) parsed {
 					continue
 				}
 				v.Withheld, v.WithheldKnown = microShares(math.Abs(w)), true
-			} else if raw := number(fNet); raw != "" {
+			}
+			if raw := number(fNet); raw != "" && v.Withheld == 0 { // also when another column than the one read has the taxes
 				n, err := parseNumber(raw)
 				if err != nil {
 					out.skip(line, "the net shares cannot be read")
 					continue
 				}
-				if n > 0 { // 0 before the release: not known yet
+				if n > 0 && (!v.WithheldKnown || microShares(n) < v.Shares) { // 0 before the release: not known yet
 					v.Withheld, v.WithheldKnown = v.Shares-microShares(n), true
 				}
 			}
@@ -706,6 +710,9 @@ func soldForTaxes(rows []parsedRow, at []int, vests []Vest) map[int]bool {
 	return out
 }
 
+// nearly allows for fees: 1% apart at most.
+func nearly(a, b money.Cents) bool { return max(a-b, b-a) <= max(a, b)/100 }
+
 // deletedBefore finds the new sales that were deleted here, also when they
 // come from another report that names a grant or leaves it out.
 func deletedBefore(rows []parsedRow, at []int, deleted map[string]bool) map[int]bool {
@@ -746,7 +753,7 @@ func planSales(rows []parsedRow, vests []Vest, sales []Sale, deleted map[string]
 			return x.Key == r.sale.Key
 		}
 		return lot[x.VestID].Date == r.acquired && x.Date == r.sale.Date && x.Shares == r.sale.Shares &&
-			(x.Proceeds == r.sale.Proceeds || rank == 2 && x.Source == "manual") // proceeds typed in may be before fees
+			(x.Proceeds == r.sale.Proceeds || rank == 2 && (x.Source == "manual" || nearly(x.Proceeds, r.sale.Proceeds))) // before or after fees
 	})
 	all := slices.Clone(sales)
 	taxes := soldForTaxes(rows, at, vests)
@@ -758,6 +765,8 @@ func planSales(rows []parsedRow, vests []Vest, sales []Sale, deleted map[string]
 		if at[i] >= 0 {
 			if c.Action = "same"; sales[at[i]].Source == "manual" {
 				c.Reason = "already entered by hand"
+			} else if sales[at[i]].Proceeds != s.Proceeds {
+				c.Reason = "already here with proceeds of " + sales[at[i]].Proceeds.String() + ", as before or after fees. That stays"
 			}
 			out = append(out, c)
 			continue
@@ -775,6 +784,9 @@ func planSales(rows []parsedRow, vests []Vest, sales []Sale, deleted map[string]
 				}
 			}
 		}
+		similar := slices.ContainsFunc(sales, func(x Sale) bool {
+			return lot[x.VestID].Date == r.acquired && x.Date == s.Date && x.Shares == s.Shares
+		})
 		c.Reason = "no vest on " + r.acquired + " with that many shares left. Import or enter the vests first"
 		if taxes[i] {
 			c.Reason = "looks like the shares sold for taxes, which are already left out of this vest. If it was your own sale, record it by hand"
@@ -791,6 +803,9 @@ func planSales(rows []parsedRow, vests []Vest, sales []Sale, deleted map[string]
 			if err := checkSales(v, append(slices.Clone(all), s)); err == nil {
 				all = append(all, s)
 				c.Action, c.Reason = "add", r.note
+				if c.Reason == "" && similar {
+					c.Reason = "a sale of as many shares of this vest on the same day is already here with other proceeds. Check that it is not the same one"
+				}
 				if c.Reason == "" && v.Withheld > 0 && soonAfter(v.Date, s.Date) {
 					c.Reason = "soon after the vest. If these shares were sold for taxes, delete this sale after the import: they are already left out"
 				}

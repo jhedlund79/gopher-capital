@@ -431,7 +431,27 @@ func TestSplitLookupIsRetried(t *testing.T) {
 	}
 }
 
+func TestSameSaleWithOtherProceeds(t *testing.T) {
+	vests := []Vest{{ID: 1, Date: "2026-01-15", Shares: sh(100), Withheld: sh(30), WithheldKnown: true}}
+	sales := []Sale{{ID: 1, VestID: 1, Date: "2026-06-02", Shares: sh(30), Proceeds: 900_000, Source: "import", Key: "s|a"}}
+	const head = "Date Acquired,Date Sold,Quantity,Net Proceeds\n01/15/2026,06/02/2026,30,"
+	if pl := planOf(t, head+"8998.50\n", vests, sales); pl.Same != 1 || pl.Changes[0].Reason == "" {
+		t.Errorf("after fees: %+v", pl)
+	}
+	if pl := planOf(t, head+"9500\n", vests, sales); pl.Adds != 1 || !strings.Contains(pl.Changes[0].Reason, "already here") {
+		t.Errorf("another price: %+v", pl)
+	}
+}
+
 func TestSmallImportTraps(t *testing.T) {
+	if v := planOf(t, "Vest Date,Quantity,Price,Shares Withheld,Net Shares\n01/15/2026,100,300,0,60\n", nil, nil).Changes[0].Vest; v.Withheld != sh(40) || !v.WithheldKnown {
+		t.Errorf("taxes in another column: %+v", v)
+	}
+	if q, err := parse([]byte("Vest Date,Quantity,Market Price\n01/31/2027,100,312\n"), "AXP"); err != nil {
+		t.Error(err)
+	} else if q.unreleased("2026-12-21"); q.rows[0].vest.Price != 0 {
+		t.Error("today's price became the price at a vest to come")
+	}
 	old := Vest{ID: 1, Date: "2026-01-15", Grant: "G1", Shares: sh(100), Key: "v|2026-01-15|100|G1"}
 	if pl := planOf(t, "Vest Date,Quantity,Grant Number\n01/15/2026,200,G1\n", []Vest{old}, nil); pl.Changes[0].Reason == "" {
 		t.Errorf("no hint after a split: %+v", pl)
