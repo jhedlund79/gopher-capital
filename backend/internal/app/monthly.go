@@ -69,14 +69,14 @@ func (a *App) MonthlyReport(ctx context.Context, month, lastDay string) (m repor
 	return m, upToDate, nil
 }
 
-// liveIn reports whether real orders were possible in the month: the live
-// broker was armed during it, which needs dry run off.
+// liveIn reports whether real money was at work in the month: the live broker
+// was armed during it, which needs dry run off, or filled an order.
 func (a *App) liveIn(ctx context.Context, month string) (bool, error) {
 	start, err := time.ParseInLocation("2006-01", month, market.Exchange)
 	if err != nil {
 		return false, err
 	}
-	return a.db.LiveArmedBetween(ctx, start, start.AddDate(0, 1, 0))
+	return a.db.RealMoneyBetween(ctx, start, start.AddDate(0, 1, 0))
 }
 
 // SendMonthNow sends the current month so far, for a look before month end.
@@ -143,7 +143,7 @@ func (a *App) monthlyStep(ctx context.Context, now time.Time) (bool, error) {
 	if err != nil && !nothing {
 		return false, err
 	}
-	if !upToDate && (day <= monthlyWait || now.Sub(a.monthlySince) < 24*time.Hour) { // the portfolios catch up in the evening
+	if !upToDate && (day <= monthlyWait || day <= 2*monthlyWait && now.Sub(a.monthlySince) < 24*time.Hour) { // the portfolios catch up in the evening
 		return false, nil
 	}
 	if nothing {

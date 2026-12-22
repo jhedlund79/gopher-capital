@@ -72,7 +72,7 @@ type Vest struct {
 	Price         Price  `json:"price"`  // market price at vest; 0 = not known
 	Source        string `json:"source"` // manual | import
 	Key           string `json:"-"`
-	Saved         string `json:"-"` // New York date of the last change, set by the store
+	Saved         string `json:"-"` // New York date the number of shares was entered or changed, set by the store
 }
 
 // Sale is shares of one vest that were sold.

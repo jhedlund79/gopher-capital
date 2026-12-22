@@ -490,7 +490,23 @@ func TestOwnSaleOfAnotherGrantIsNotForTaxes(t *testing.T) {
 	}
 }
 
+func TestTaxSaleIsTheFirstOfTwoAlike(t *testing.T) {
+	vests := []Vest{{ID: 1, Date: "2026-01-15", Shares: sh(100), Withheld: sh(35), WithheldKnown: true, Grant: "G2"}}
+	const head = "Date Acquired,Date Sold,Quantity,Total Proceeds\n"
+	pl := planOf(t, head+"01/15/2026,01/21/2026,35,11200\n01/15/2026,01/16/2026,35,10500\n", vests, nil)
+	if pl.Changes[0].Action != "add" || pl.Changes[1].Action != "skip" {
+		t.Fatalf("%+v", pl)
+	}
+	pl = planOf(t, "Date Acquired,Date Sold,Quantity,Total Proceeds,Grant Number\n01/15/2026,06/01/2026,50,15000,G1\n", vests, nil)
+	if !strings.Contains(pl.Changes[0].Reason, "grant G1") {
+		t.Fatalf("no hint about the other grant: %+v", pl)
+	}
+}
+
 func TestSmallImportTraps(t *testing.T) {
+	if v := planOf(t, "Vest Date,Quantity,Price,Shares Withheld,Shares Sold To Cover\n01/15/2026,100,300,0,35\n", nil, nil).Changes[0].Vest; v.Withheld != sh(35) {
+		t.Errorf("sold to cover: %+v", v)
+	}
 	if v := planOf(t, "Vest Date,Quantity,Price,Shares Withheld,Net Shares\n01/15/2026,100,300,0,60\n", nil, nil).Changes[0].Vest; v.Withheld != sh(40) || !v.WithheldKnown {
 		t.Errorf("taxes in another column: %+v", v)
 	}

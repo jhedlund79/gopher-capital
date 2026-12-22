@@ -22,7 +22,8 @@ func (a *App) buildDaily(ctx context.Context) {
 	o := daily.Options{Base: a.btCtx, Store: a.db.Daily(), MonthlyData: monthly, Symbols: a.settings.Symbols, Logger: a.log.With("component", "daily"),
 		Intraday: func(ctx context.Context) (*daily.Intraday, error) {
 			cfg := a.backtestConfig()
-			rules := RunRules{Limits: cfg.Limits, Regime: backtest.DescribeRegime(cfg.Regime)}
+			rules := RunRules{Limits: cfg.Limits, Regime: backtest.DescribeRegime(cfg.Regime), Costs: map[string]float64{
+				"slippage_bps": cfg.Execution.SlippageBps, "sell_fee_bps": cfg.Execution.SellFeeBps, "commission_cents": float64(cfg.Execution.CommissionCents)}}
 			id, hash, err := backtest.Identity(cfg)
 			if err != nil {
 				return nil, err
@@ -39,6 +40,9 @@ func (a *App) buildDaily(ctx context.Context) {
 type RunRules struct {
 	Limits risk.Limits
 	Regime string // the market filter, as in the run's assumptions
+	// Costs are today's, by their names in the assumptions. A run may have
+	// had higher ones, but not lower: slippage follows the real fills.
+	Costs map[string]float64
 }
 
 // LongestIntraday picks the saved backtest of the current strategies that
@@ -82,9 +86,14 @@ func LongestIntraday(ctx context.Context, st *storage.BacktestStore, symbols []s
 		}
 		regime, _ := r.Assumptions["market_regime"].(string)
 		if rules == nil {
-			rules = &RunRules{Limits: r.Limits, Regime: regime}
+			rules = &RunRules{Limits: r.Limits, Regime: regime, Costs: map[string]float64{}}
+			for _, name := range []string{"slippage_bps", "sell_fee_bps", "commission_cents"} {
+				if c, ok := r.Assumptions[name].(float64); ok {
+					rules.Costs[name] = c
+				}
+			}
 		}
-		if activeLimits(r.Limits) == activeLimits(rules.Limits) && regime == rules.Regime && (best == nil || fits[i].Metrics.Sessions > best.Metrics.Sessions) {
+		if activeLimits(r.Limits) == activeLimits(rules.Limits) && regime == rules.Regime && r.costsAtLeast(rules.Costs) && (best == nil || fits[i].Metrics.Sessions > best.Metrics.Sessions) {
 			best = &fits[i]
 		}
 	}
@@ -124,6 +133,15 @@ func loadRun(ctx context.Context, st *storage.BacktestStore, id string) (r saved
 		return r, err
 	}
 	return r, json.Unmarshal(raw, &r)
+}
+
+func (r savedRun) costsAtLeast(costs map[string]float64) bool {
+	for name, now := range costs {
+		if was, ok := r.Assumptions[name].(float64); !ok || was < now-0.5 { // half a basis point is noise
+			return false
+		}
+	}
+	return true
 }
 
 // usable reports whether the run has the costs of D-065 and every symbol

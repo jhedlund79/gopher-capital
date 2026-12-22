@@ -28,6 +28,7 @@ const (
 	fShares
 	fPrice
 	fWithheld
+	fCover
 	fNet
 	fOrder
 	fGrant
@@ -47,7 +48,8 @@ var titles = map[field][]string{
 	fVestDate:   {"vest date", "vesting date", "release date", "vested date", "date vested", "date released"},
 	fShares:     {"quantity", "shares vested", "vested shares", "vested qty", "vested quantity", "shares released", "quantity released", "released qty", "released quantity", "gross shares", "gross quantity", "number of shares", "shares", "qty"},
 	fPrice:      {"price", "release price", "vest price", "fmv", "fair market value", "vest fmv", "vest date fmv", "fmv at vest", "fair market value per share", "market value per share", "market price", "market price per share", "price per share", "taxable price"},
-	fWithheld:   {"shares withheld", "withheld shares", "withheld qty", "withheld quantity", "shares withheld for taxes", "shares traded for taxes", "shares sold for taxes", "shares sold to cover", "sharestraded"},
+	fWithheld:   {"shares withheld", "withheld shares", "withheld qty", "withheld quantity", "shares withheld for taxes"},
+	fCover:      {"shares sold to cover", "shares sold for taxes", "shares traded for taxes", "sharestraded"}, // read when none were withheld
 	fNet:        {"net share proceeds", "net shares", "net quantity", "shares issued", "shares delivered", "net shares released", "shares deposited"},
 	fOrder:      {"order number", "release reference number", "reference number", "release number", "confirmation number"},
 	fGrant:      {"grant name", "grant number", "grant id", "award number", "award id", "award", "grant", "plan", "plan name"},
@@ -344,7 +346,13 @@ func parseRows(t table, header int, m map[field]int, symbol string) parsed {
 				}
 				v.Price = PriceFromFloat(p)
 			}
-			if raw := number(fWithheld); raw != "" {
+			taxes := number(fWithheld)
+			if w, err := parseNumber(taxes); err != nil || w == 0 {
+				if c := number(fCover); c != "" && (taxes == "" || err == nil) {
+					taxes = c
+				}
+			}
+			if raw := taxes; raw != "" {
 				w, err := parseNumber(raw)
 				if err != nil {
 					out.skip(line, "the shares withheld cannot be read")
@@ -712,6 +720,7 @@ func soldForTaxes(rows []parsedRow, at []int, vests []Vest) map[int]bool {
 			same := func(v Vest) bool { return v.Date == date && v.Grant == r.grant }
 			return r.grant != "" && !slices.ContainsFunc(of, same) && slices.ContainsFunc(vests, same)
 		}
+		slices.SortStableFunc(lines, func(a, b int) int { return strings.Compare(rows[a].sale.Date, rows[b].sale.Date) }) // taxes come first
 		single := func(v Vest) bool {
 			for _, i := range lines {
 				if !out[i] && !other(rows[i], v) && about(rows[i].sale.Shares, v.Withheld) {
@@ -830,6 +839,9 @@ func planSales(rows []parsedRow, vests []Vest, sales []Sale, deleted map[string]
 			if err := checkSales(v, append(slices.Clone(all), s)); err == nil {
 				all = append(all, s)
 				c.Action, c.Reason = "add", r.note
+				if c.Reason == "" && r.grant != "" && v.Grant != "" && r.grant != v.Grant {
+					c.Reason = "the file says grant " + r.grant + ", but this goes to the vest of " + v.Grant + ". If that is another grant, import its vests first"
+				}
 				if c.Reason == "" && similar {
 					c.Reason = "a sale of as many shares of this vest on the same day is already here with other proceeds. Check that it is not the same one"
 				}

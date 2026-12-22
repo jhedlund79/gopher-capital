@@ -114,3 +114,35 @@ func TestRSUTrackerRoundTrip(t *testing.T) {
 		t.Fatalf("second delete: %v", err)
 	}
 }
+
+func TestVestSharesDate(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	st := db.RSU()
+	v := rsu.Vest{Date: "2027-01-15", Shares: money.WholeShares(10), Source: "manual"}
+	save := func(month time.Month) string {
+		t.Helper()
+		if err := st.SaveBatch(ctx, []rsu.Vest{v}, nil, time.Date(2026, month, 5, 17, 0, 0, 0, time.UTC)); err != nil {
+			t.Fatal(err)
+		}
+		all, err := st.Vests(ctx)
+		if err != nil || len(all) != 1 {
+			t.Fatalf("%+v %v", all, err)
+		}
+		v = all[0]
+		return v.Saved
+	}
+	if got := save(1); got != "2026-01-05" {
+		t.Error(got)
+	}
+	if v.Grant = "G"; save(2) != "2026-01-05" {
+		t.Error("another name moved the date of the shares")
+	}
+	if v.Shares = money.WholeShares(20); save(3) != "2026-03-05" {
+		t.Error("new shares kept the old date")
+	}
+}

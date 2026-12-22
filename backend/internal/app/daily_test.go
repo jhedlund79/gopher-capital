@@ -24,7 +24,7 @@ func TestLongestIntradayUsesTheConfiguredSymbols(t *testing.T) {
 	evaluated, capital := 99, money.Cents(100_000)
 	var gate *backtest.AIGateStats
 	limits := risk.DefaultLimits()
-	used, costs := limits, map[string]any{"spread_bps_average": "SPY 10", "market_regime": "off"}
+	used, costs := limits, map[string]any{"spread_bps_average": "SPY 10", "market_regime": "off", "slippage_bps": 10}
 	add := func(id, profile, hash string, sessions int, symbols ...string) {
 		x := backtest.Summary{ID: id, From: "2026-01-05", To: "2026-12-18", Symbols: symbols, Profile: profile, StrategyID: "momentum", ParamsHash: hash,
 			Metrics: backtest.Metrics{Sessions: sessions, StartingCapital: capital, NetPnL: -24_868, AIGate: gate}}
@@ -46,7 +46,7 @@ func TestLongestIntradayUsesTheConfiguredSymbols(t *testing.T) {
 	}
 	add("one-stock", "", "new", 251, "AXP")
 	add("preset", "aggressive", "new", 250, "SPY", "QQQ")
-	if got, err := LongestIntraday(ctx, db.Backtests(), []string{"SPY", "QQQ"}, "momentum", "new", &RunRules{Limits: limits, Regime: "off"}, 100_000, 9_900); got != nil || err != nil {
+	if got, err := LongestIntraday(ctx, db.Backtests(), []string{"SPY", "QQQ"}, "momentum", "new", &RunRules{Limits: limits, Regime: "off", Costs: map[string]float64{"slippage_bps": 10}}, 100_000, 9_900); got != nil || err != nil {
 		t.Fatalf("nothing comparable yet: %+v %v", got, err)
 	}
 	add("old settings", "", "old", 249, "SPY", "QQQ")
@@ -63,16 +63,18 @@ func TestLongestIntradayUsesTheConfiguredSymbols(t *testing.T) {
 	add("other limits", "", "new", 255, "SPY", "QQQ")
 	used, costs = limits, nil
 	add("old costs", "", "new", 256, "SPY", "QQQ")
-	costs = map[string]any{"spread_bps_average": "SPY 10", "market_regime": "off"}
+	costs = map[string]any{"spread_bps_average": "SPY 10", "market_regime": "off", "slippage_bps": 10}
 	costs["market_regime"] = "on: SPY"
 	add("other market filter", "", "new", 257, "SPY", "QQQ")
-	costs["market_regime"] = "off"
+	costs["market_regime"], costs["slippage_bps"] = "off", 5
+	add("cheaper", "", "new", 258, "SPY", "QQQ")
+	costs["slippage_bps"] = 10
 	used.RisingStopStartR = 0 // off, so it says nothing
 	add("short", "", "new", 20, "SPY", "QQQ")
 	if got, err := LongestIntraday(ctx, db.Backtests(), []string{"SPY", "QQQ"}, "", "", nil, 100_000, 9_900); err != nil || got == nil || got.RunID != "current" {
 		t.Fatalf("settings of the newest run: %+v %v", got, err)
 	}
-	got, err := LongestIntraday(ctx, db.Backtests(), []string{"SPY", "QQQ"}, "momentum", "new", &RunRules{Limits: limits, Regime: "off"}, 100_000, 9_900)
+	got, err := LongestIntraday(ctx, db.Backtests(), []string{"SPY", "QQQ"}, "momentum", "new", &RunRules{Limits: limits, Regime: "off", Costs: map[string]float64{"slippage_bps": 10}}, 100_000, 9_900)
 	if err != nil || got == nil || got.RunID != "current" || got.Return != -0.24868 || got.DataCost < 113_000 || got.DataCost > 114_000 {
 		t.Fatalf("%+v %v", got, err)
 	}
