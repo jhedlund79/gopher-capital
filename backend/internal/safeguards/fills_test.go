@@ -2,6 +2,7 @@ package safeguards
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -14,9 +15,13 @@ import (
 type histRemote struct {
 	fakeRemote
 	history []alpacapaper.Order
+	since   *time.Time // records the requested start, if set
 }
 
-func (h *histRemote) OrdersSince(context.Context, time.Time) ([]alpacapaper.Order, error) {
+func (h *histRemote) OrdersSince(_ context.Context, after time.Time) ([]alpacapaper.Order, error) {
+	if h.since != nil {
+		*h.since = after
+	}
 	return h.history, nil
 }
 
@@ -35,7 +40,7 @@ func TestFillReconciliation(t *testing.T) {
 	ctx := context.Background()
 	f, r, local := fillsFixture(t)
 	done := now.Add(-10 * time.Minute)
-	*local = []broker.Order{{ID: "o1", ClientOrderID: "entry|a", Symbol: "AAPL", Side: broker.Buy, Status: broker.StatusFilled,
+	*local = []broker.Order{{ID: "o1", ClientOrderID: "entry|a", Symbol: "AAPL", Side: broker.Buy, Status: broker.StatusFilled, CreatedAt: done,
 		FilledQty: money.WholeShares(2), AvgFillPrice: 10001, UpdatedAt: done}}
 	f.eng.positions = []broker.Position{{Symbol: "AAPL", Qty: money.WholeShares(2)}}
 	r.positions = []alpacapaper.Position{{Symbol: "AAPL", Qty: "2", Side: "long"}}
@@ -67,7 +72,7 @@ func TestProtectiveStopFillMapsToLocalExit(t *testing.T) {
 	ctx := context.Background()
 	f, r, local := fillsFixture(t)
 	done := now.Add(-10 * time.Minute)
-	*local = []broker.Order{{ID: "o2", ClientOrderID: "pstop|AAPL|1", Symbol: "AAPL", Side: broker.Sell, Status: broker.StatusFilled,
+	*local = []broker.Order{{ID: "o2", ClientOrderID: "pstop|AAPL|1", Symbol: "AAPL", Side: broker.Sell, Status: broker.StatusFilled, CreatedAt: done,
 		FilledQty: money.WholeShares(2), AvgFillPrice: 9791, UpdatedAt: done}}
 	r.history = []alpacapaper.Order{{ClientOrderID: alpacapaper.StopClientID("acct1", "AAPL", 1), Symbol: "AAPL", Side: "sell",
 		FilledQty: "2", FilledAvgPrice: str("97.91"), Status: "filled", UpdatedAt: done.Format(time.RFC3339Nano)}}
@@ -101,5 +106,114 @@ func TestCashReconciliation(t *testing.T) {
 	}
 	if s, _ := f.m.Reconcile(ctx); len(s.Problems) != 0 {
 		t.Fatalf("after rebase: %v", s.Problems)
+	}
+}
+
+// endedFixture has one buy that an ended session (acct0) booked, as the
+// broker still lists it.
+func endedFixture(t *testing.T) (*fixture, *histRemote, *[]broker.Order) {
+	t.Helper()
+	f, r, _ := fillsFixture(t)
+	done := now.Add(-10 * time.Minute)
+	ended := &[]broker.Order{{ID: "o0", AccountID: "acct0", ClientOrderID: "entry|old", Symbol: "MSFT", Side: broker.Buy,
+		Status: broker.StatusFilled, CreatedAt: done, FilledQty: money.WholeShares(1), AvgFillPrice: 50000, UpdatedAt: done}}
+	f.m.d.EndedOrders = func(context.Context, time.Time) ([]broker.Order, error) { return *ended, nil }
+	r.history = []alpacapaper.Order{{ClientOrderID: alpacapaper.ClientOrderID("acct0", "entry|old"), Symbol: "MSFT", Side: "buy",
+		FilledQty: "1", FilledAvgPrice: str("500.00"), Status: "filled", UpdatedAt: done.Format(time.RFC3339Nano)}}
+	return f, r, ended
+}
+
+func TestEndedSessionFillsAreKnown(t *testing.T) {
+	ctx := context.Background()
+	f, r, ended := endedFixture(t)
+	if s, err := f.m.Reconcile(ctx); err != nil || len(s.Problems) != 0 {
+		t.Fatalf("recorded fill of an ended session: %+v %v", s.Problems, err)
+	}
+	// An ended session's protective stop is known by its own id.
+	stop := (*ended)[0]
+	stop.ID, stop.ClientOrderID, stop.Side = "o1", "pstop|MSFT|1", broker.Sell
+	*ended = append(*ended, stop)
+	sr := r.history[0]
+	sr.ClientOrderID, sr.Side = alpacapaper.StopClientID("acct0", "MSFT", 1), "sell"
+	r.history = append(r.history, sr)
+	if s, err := f.m.Reconcile(ctx); err != nil || len(s.Problems) != 0 {
+		t.Fatalf("recorded stop of an ended session: %+v %v", s.Problems, err)
+	}
+}
+
+func TestEndedSessionsDoNotHideUnknownFills(t *testing.T) {
+	cases := []struct {
+		name, want string
+		change     func(r *histRemote, ended *[]broker.Order)
+	}{
+		{"trade made outside the app", "did not place", func(r *histRemote, _ *[]broker.Order) { r.history[0].ClientOrderID = "web-123" }},
+		{"same key on an account that is not ours", "did not place", func(r *histRemote, _ *[]broker.Order) {
+			r.history[0].ClientOrderID = alpacapaper.ClientOrderID("other", "entry|old")
+		}},
+		{"stop the ended session never booked", "no exit is booked", func(r *histRemote, _ *[]broker.Order) {
+			r.history[0].ClientOrderID = alpacapaper.StopClientID("acct0", "MSFT", 1)
+		}},
+		{"different quantity", "broker filled 3", func(r *histRemote, _ *[]broker.Order) { r.history[0].FilledQty = "3" }},
+		{"filled at the broker, canceled in the book", "local book 0", func(_ *histRemote, e *[]broker.Order) {
+			(*e)[0].FilledQty, (*e)[0].Status = 0, broker.StatusCanceled
+		}},
+		{"different price", "average price", func(r *histRemote, _ *[]broker.Order) { r.history[0].FilledAvgPrice = str("501.00") }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ctx := context.Background()
+			f, r, ended := endedFixture(t)
+			c.change(r, ended)
+			f.m.Reconcile(ctx)
+			s, err := f.m.Reconcile(ctx)
+			if err != nil || len(s.Problems) != 1 || !strings.Contains(s.Problems[0], c.want) || !s.Halted {
+				t.Fatalf("want a halt with %q: %+v %v", c.want, s, err)
+			}
+		})
+	}
+}
+
+func TestUnknownPositionStillHaltsAfterARestart(t *testing.T) {
+	ctx := context.Background()
+	f, r, _ := endedFixture(t)
+	r.positions = []alpacapaper.Position{{Symbol: "MSFT", Qty: "1", Side: "long"}}
+	f.m.Reconcile(ctx)
+	if s, _ := f.m.Reconcile(ctx); !s.Halted || len(s.Problems) != 1 {
+		t.Fatalf("position left by an ended session must halt: %+v", s)
+	}
+}
+
+func TestEndedOrdersErrorIsNotClean(t *testing.T) {
+	f, _, _ := endedFixture(t)
+	f.m.d.EndedOrders = func(context.Context, time.Time) ([]broker.Order, error) { return nil, errors.New("db") }
+	if s, err := f.m.Reconcile(context.Background()); err == nil || s.CleanSince != nil {
+		t.Fatalf("a failed read must not count as clean: %+v %v", s, err)
+	}
+}
+
+// A stop waits at the broker before it fills, and orders age past the
+// window: neither may turn a known order into an unknown one.
+func TestFillWindowEdges(t *testing.T) {
+	ctx := context.Background()
+	f, r, _ := fillsFixture(t)
+	var localSince, remoteSince time.Time
+	old := now.Add(-fillWindow - 30*time.Minute)
+	o := broker.Order{ID: "o1", ClientOrderID: "entry|a", Symbol: "AAPL", Side: broker.Buy, Status: broker.StatusFilled,
+		CreatedAt: old, UpdatedAt: old, FilledQty: money.WholeShares(1), AvgFillPrice: 10000}
+	f.m.d.LocalOrders = func(_ context.Context, _ string, since time.Time) ([]broker.Order, error) {
+		localSince = since
+		if o.CreatedAt.Before(since) {
+			return nil, nil
+		}
+		return []broker.Order{o}, nil
+	}
+	r.since = &remoteSince
+	r.history = []alpacapaper.Order{{ClientOrderID: alpacapaper.ClientOrderID("acct1", "entry|a"), Symbol: "AAPL", Side: "buy",
+		FilledQty: "1", FilledAvgPrice: str("100.00"), Status: "filled", UpdatedAt: old.Format(time.RFC3339Nano)}}
+	if s, err := f.m.Reconcile(ctx); err != nil || len(s.Problems) != 0 {
+		t.Fatalf("order just past the window: %+v %v", s.Problems, err)
+	}
+	if !localSince.Before(remoteSince) {
+		t.Fatalf("local orders from %s must reach further back than the broker's from %s", localSince, remoteSince)
 	}
 }

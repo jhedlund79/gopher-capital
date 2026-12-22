@@ -449,6 +449,38 @@ func (s *SimStore) AllFills(ctx context.Context, accountID string) ([]broker.Fil
 	return out, nil
 }
 
+// EndedOrders lists the orders created since t by sessions that have ended.
+func (s *SimStore) EndedOrders(ctx context.Context, since time.Time) ([]broker.Order, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT a.id FROM accounts a JOIN simulation_sessions s ON s.id = a.session_id
+		WHERE s.status IN ('completed', 'aborted') AND s.ended_at >= ?`, sinceTS(since))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var out []broker.Order
+	for _, id := range ids {
+		os, err := s.q.ListOrders(ctx, sqlcdb.ListOrdersParams{AccountID: id, Since: sinceTS(since), MaxRows: 5000})
+		if err != nil {
+			return nil, err
+		}
+		for _, o := range os {
+			out = append(out, orderFromRow(o))
+		}
+	}
+	return out, nil
+}
+
 // CountOrdersSince counts the account's orders created since t (entries
 // only when entriesOnly), whatever their status: the order-rate breaker
 // counts attempts, not fills.
