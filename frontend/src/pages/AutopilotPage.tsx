@@ -370,11 +370,10 @@ const numFields: { k: NumKey; label: string; help: string; scale?: number }[] = 
   { k: 'consistency_blocks', label: 'Consistency blocks', help: 'Holdout blocks; may trail in at most one' },
 ]
 
-function SettingsCard({ s, st, token, setToken, onSaved }: {
+function SettingsCard({ s, st, token, onSaved }: {
   s: AutopilotSettings
   st: AutopilotStatus
   token: TokenState
-  setToken: (t: string) => void
   onSaved: () => void
 }) {
   const [form, setForm] = useState<AutopilotSettings>(s)
@@ -434,7 +433,6 @@ function SettingsCard({ s, st, token, setToken, onSaved }: {
             </div>
           ))}
         </div>
-        <ApiTokenField state={token} onChange={setToken} />
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" disabled={!dirty || busy || !tokenOf(token)} onClick={() => save(form)}>Save guardrails</Button>
           {dirty && <Button size="sm" variant="ghost" onClick={() => setForm(s)}>Discard</Button>}
@@ -571,6 +569,7 @@ function Body({ st, reload, token, setToken }: { st: AutopilotStatus; reload: ()
   const last = st.last_run
   return (
     <div className="space-y-6">
+      <ApiTokenField state={token} onChange={setToken} />
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-2 rounded-lg border px-3 py-1.5">
           <Switch checked={s.enabled} disabled={!t || !!busy} onCheckedChange={(c) => act(c ? 'enable' : 'disable')} aria-label="Autopilot enabled" />
@@ -657,7 +656,7 @@ function Body({ st, reload, token, setToken }: { st: AutopilotStatus; reload: ()
             value: 'guardrails', label: 'Guardrails', keep: true, content: (
               <>
                 <OverfitGuards st={st} token={token} onDone={reload} />
-                <SettingsCard key={JSON.stringify(s)} s={s} st={st} token={token} setToken={setToken} onSaved={reload} />
+                <SettingsCard key={JSON.stringify(s)} s={s} st={st} token={token} onSaved={reload} />
               </>
             ),
           },

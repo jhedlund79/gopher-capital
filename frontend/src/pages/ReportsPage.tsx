@@ -38,7 +38,7 @@ function DayCard({ d }: { d: DailySummary }) {
       </CardHeader>
       <CardContent className="space-y-3 px-4">
         <div className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
-          <span>Equity {usd(d.day.end_equity_cents)}</span>
+          <span>Equity {usd(d.day.start_equity_cents)} → {usd(d.day.end_equity_cents)}</span>
           <span>Fees {usd(d.day.fees_cents)}</span>
           <span>Cumulative {usd(d.cumulative_pnl_cents, true)}</span>
           <span>{d.signals} entry signals</span>

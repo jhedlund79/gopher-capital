@@ -208,7 +208,7 @@ function BacktestCard({ bt, busy, onRun }: { bt: LongtermBacktest | null; busy: 
   )
 }
 
-function SettingsCard({ c, token, setToken, onSaved }: { c: LongtermConfig; token: TokenState; setToken: (t: string) => void; onSaved: () => void }) {
+function SettingsCard({ c, token, onSaved }: { c: LongtermConfig; token: TokenState; onSaved: () => void }) {
   const [topN, setTopN] = useState(String(c.top_n))
   const [holdings, setHoldings] = useState(c.holdings.join(', '))
   const [newsWeight, setNewsWeight] = useState(String(c.news_weight))
@@ -270,7 +270,6 @@ function SettingsCard({ c, token, setToken, onSaved }: { c: LongtermConfig; toke
             <Switch checked={auto} onCheckedChange={setAuto} /> Refresh every week, outside trading hours
           </label>
         </div>
-        <ApiTokenField state={token} onChange={setToken} />
         <div className="flex items-center gap-3">
           <Button onClick={() => void save()}>Save settings</Button>
           {msg && <span className="text-muted-foreground text-sm">{msg}</span>}
@@ -315,6 +314,7 @@ function Body({ v, token, setToken, reload }: { v: LongtermView; token: TokenSta
         </Alert>
       )}
 
+      <ApiTokenField state={token} onChange={setToken} />
       <PageTabs
         tabs={[
           {
@@ -387,7 +387,7 @@ function Body({ v, token, setToken, reload }: { v: LongtermView; token: TokenSta
           },
           {
             value: 'settings', label: 'Settings', keep: true, content: (
-              <SettingsCard key={JSON.stringify(v.config)} c={v.config} token={token} setToken={setToken} onSaved={reload} />
+              <SettingsCard key={JSON.stringify(v.config)} c={v.config} token={token} onSaved={reload} />
             ),
           },
         ]}

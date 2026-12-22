@@ -54,7 +54,7 @@ export function AlertsBell() {
       <PopoverContent align="end" className="w-96 p-0">
         <div className="flex items-center justify-between border-b px-4 py-3">
           <span className="text-sm font-semibold">Alerts</span>
-          <a href="#/settings" className="text-muted-foreground hover:text-foreground text-xs underline-offset-4 hover:underline">
+          <a href="#/settings?tab=alerts" className="text-muted-foreground hover:text-foreground text-xs underline-offset-4 hover:underline">
             Alert settings
           </a>
         </div>

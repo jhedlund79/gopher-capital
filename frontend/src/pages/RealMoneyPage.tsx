@@ -1,7 +1,11 @@
+import { CircleX } from 'lucide-react'
+
 import { ApiTokenField } from '@/components/ApiTokenField'
+import { friendlyError } from '@/components/LoadState'
 import { LiveReadinessCard } from '@/components/LiveReadinessCard'
 import { LiveTradingCard } from '@/components/LiveTradingCard'
 import { ProfitCheckCard } from '@/components/ProfitCheckCard'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { usePolling } from '@/hooks/usePolling'
 import { useApiToken } from '@/lib/token'
 import { getSettings } from '@/services/api'
@@ -19,6 +23,13 @@ export function RealMoneyPage() {
       <LiveTradingCard token={token} />
       {settings.kind === 'ready' && (
         <LiveReadinessCard tradingMode={settings.data.trading_mode} liveEnabled={settings.data.live_trading_enabled} />
+      )}
+      {settings.kind === 'error' && (
+        <Alert variant="destructive">
+          <CircleX />
+          <AlertTitle>What is still needed to arm could not be loaded</AlertTitle>
+          <AlertDescription>{friendlyError(settings.message)}</AlertDescription>
+        </Alert>
       )}
       <ProfitCheckCard />
     </div>

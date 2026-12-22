@@ -39,6 +39,31 @@ test('falls back to a token box when automatic sign-in is unavailable', async ({
   await expect(pause).toBeEnabled()
 })
 
+test('the token box is on the opening tab, next to the buttons that need it', async ({ page }) => {
+  await page.unrouteAll()
+  await mockApi(page, { autoToken: false })
+  for (const [path, button] of [['/#/longterm', 'Refresh ranking'], ['/#/autopilot', 'Run now']]) {
+    await page.goto(path)
+    await expect(page.getByRole('button', { name: button })).toBeVisible()
+    await expect(page.getByLabel('API token')).toBeVisible()
+    await expect(page.getByLabel('API token')).toHaveCount(1)
+  }
+})
+
+test('alert settings in the bell menu opens the Alerts tab', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: /alerts/i }).click()
+  await page.getByRole('link', { name: 'Alert settings' }).click()
+  await expect(page.getByRole('tab', { name: 'Alerts' })).toHaveAttribute('aria-selected', 'true')
+})
+
+test('real money says so when the arming checklist cannot be loaded', async ({ page }) => {
+  await page.route('**/api/v1/settings', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"database is locked"}' }))
+  await page.goto('/#/real-money')
+  await expect(page.getByText('What is still needed to arm could not be loaded')).toBeVisible()
+  await expect(page.getByTestId('live-trading')).toBeVisible()
+})
+
 test('backtesting page shows runs, metrics, curve and trades', async ({ page }) => {
   await page.goto('/#/backtest')
   await expect(page.getByRole('heading', { name: 'November, momentum + ORB' })).toBeVisible()
