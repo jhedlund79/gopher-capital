@@ -1,5 +1,5 @@
 import { CircleCheck, CircleDashed, CircleX, Loader2, LockOpen, ShieldOff, TriangleAlert, Zap } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { ApiTokenField } from '@/components/ApiTokenField'
 import { CompareChart, type CompareSeries } from '@/components/CompareChart'
@@ -41,12 +41,17 @@ function ModeTag({ v }: { v: MonthlyView }) {
 
 const money = (v: MonthlyView) => (v.mode === 'live' ? 'real money' : 'virtual money')
 
+/** The next month no longer fits in the total limit. A purchase that is still running does. */
+const limitReached = (v: MonthlyView) =>
+  !!v.plan && !v.purchases.some((p) => !p.done) && v.totals.cost_cents + v.plan.amount_cents > v.plan.limit_cents
+
 function nextLine(v: MonthlyView): string {
   if (!v.plan) return 'Save a plan to start.'
   if (!v.plan.on) return 'Paused. Nothing is bought until you switch the plan on.'
   if (v.mode === 'off') return 'The plan is saved. It starts once an Alpaca account is connected.'
   if (v.blocked) return `Nothing is bought now: ${v.blocked}.`
   if (v.waiting) return v.waiting
+  if (limitReached(v)) return `Nothing more is bought: ${usd(v.totals.cost_cents)} is invested, and another ${usd(v.plan.amount_cents)} would pass your total limit of ${usd(v.plan.limit_cents)}. Raise the limit to go on.`
   if (v.next_date) return `Next purchase: ${longDay(v.next_date)}${v.dry_run ? ', logged and not sent' : ''}.`
   return ''
 }
@@ -313,13 +318,20 @@ export function MonthlyInvestingPage() {
   const [token, setToken] = useApiToken()
   const [open, setOpen] = useState<{ kind: 'arm'; plan: MonthlyPlan } | { kind: 'buy'; plan: MonthlyPlan; parts: MonthlyPart[] } | { kind: 'accept' } | { kind: 'sell'; symbol: string } | null>(null)
   const load = useCallback((sig: AbortSignal) => getMonthly(sig), [n]) // eslint-disable-line react-hooks/exhaustive-deps -- n forces a reload
-  const { data: v, error } = useKept(usePolling(load, 15_000, NO_EVENTS))
+  const poll = usePolling(load, 15_000, NO_EVENTS)
+  const { data, error } = useKept(poll)
+  const latest = useRef(poll)
+  useEffect(() => { latest.current = poll }, [poll])
+  // What a change returned counts until a refresh after it succeeds.
+  const [changed, setChanged] = useState<{ view: MonthlyView; after: typeof poll } | null>(null)
+  const v = changed && (poll.kind !== 'ready' || poll === changed.after) ? changed.view : data
   if (!v && !error) return <Skeleton className="h-96 w-full" />
   if (!v) return <Alert variant="destructive"><CircleX /><AlertTitle>Monthly investing unavailable</AlertTitle><AlertDescription>{friendlyError(error)}</AlertDescription></Alert>
   const t = tokenOf(token)
   const act: Act = async (run) => {
     try {
-      await run()
+      const view = await run()
+      setChanged({ view, after: latest.current })
       rememberManualToken(token)
     } finally {
       setN((x) => x + 1)

@@ -22,15 +22,18 @@ const view = (over: Partial<MonthlyView> = {}): MonthlyView => ({
 let calls: { url: string; init?: RequestInit }[]
 let current: MonthlyView
 let fail: string
+let down: boolean // reading fails, changes work
 beforeEach(() => {
   calls = []
   fail = ''
+  down = false
   resetTokenCache()
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
     calls.push({ url, init })
     if (url.includes('/auth/local-token')) return Promise.resolve(new Response(JSON.stringify({ token: 'tok', configured: true })))
     if (init?.method && fail) return Promise.resolve(new Response(JSON.stringify({ error: fail }), { status: 409 }))
+    if (!init?.method && down) return Promise.resolve(new Response(JSON.stringify({ error: 'down' }), { status: 500 }))
     return Promise.resolve(new Response(JSON.stringify(current)))
   }))
 })
@@ -161,4 +164,31 @@ it('shows what was not bought, and does not offer a second purchase', async () =
   expect(await screen.findByTestId('monthly-purchases')).toHaveTextContent('VTI $60.00BND not bought yetBND: waiting for a reliable price')
   await waitFor(() => expect(screen.getByRole('button', { name: 'Sell' })).toBeEnabled())
   expect(screen.getByRole('button', { name: 'Buy now' })).toBeDisabled()
+})
+
+// Review of 2026-12-23: with the refresh after it failing, a saved plan was called unsaved.
+it('shows the saved plan also when the page cannot reload after saving', async () => {
+  current = view()
+  renderPage()
+  const save = await screen.findByRole('button', { name: 'Save plan' })
+  await waitFor(() => expect(save).toBeEnabled())
+  type('Ticker 1', 'VTI')
+  down = true
+  current = view({ plan: { ...plan, holdings: [{ symbol: 'VTI', weight_bps: 10_000 }] } })
+  fireEvent.click(save)
+  expect(await screen.findByText('Could not refresh')).toBeInTheDocument()
+  expect(screen.getByText('Saved: $100.00 a month in VTI.')).toBeInTheDocument()
+  expect(screen.queryByText(/Not saved yet/)).not.toBeInTheDocument()
+  expect(screen.getByTestId('monthly-next')).toHaveTextContent('Saved plan: $100.00 a month in VTI.')
+})
+
+it('says that the total limit is reached instead of naming a next purchase', async () => {
+  current = view({ month_bought: true, plan: { ...plan, limit_cents: 15_000 } })
+  const { unmount } = renderPage()
+  expect(await screen.findByTestId('monthly-next')).toHaveTextContent('Nothing more is bought: $100.00 is invested, and another $100.00 would pass your total limit of $150.00.')
+  expect(screen.getByTestId('monthly-next')).not.toHaveTextContent('Next purchase')
+  unmount()
+  current = view({ plan: { ...plan, limit_cents: 20_000 } }) // it just fits
+  renderPage()
+  expect(await screen.findByTestId('monthly-next')).toHaveTextContent('Next purchase')
 })
