@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -91,6 +92,33 @@ func TestMonthlyInvestingInTheSummary(t *testing.T) {
 	today, _ := r.Today("2027-02-04") // $100 bought today is not a gain
 	if today < .005 || today > .0053 || r.Total() < .055 || r.Total() > .056 || r.Notes[0] != "real money" {
 		t.Fatalf("%+v today %v", r, today)
+	}
+}
+
+// The strategy's own hurdles, such as its profit check, must not lock this
+// out: with only the shared items met, everything shared is met.
+func TestSharedSafeguardsLeaveOutTheStrategy(t *testing.T) {
+	a := newTestApp(t, nil)
+	r, err := a.guards.Readiness(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := false
+	for i := range r.Items {
+		r.Items[i].Status = "not_met"
+		if slices.Contains(autoinvestShared, r.Items[i].ID) {
+			r.Items[i].Status = "met"
+		}
+		seen = seen || r.Items[i].ID == "profit_check"
+	}
+	out, err := sharedItems(r.Items)
+	if err != nil || len(out) != 6 || !seen {
+		t.Fatalf("%v %v %v", out, err, seen)
+	}
+	for _, it := range out {
+		if !it.Met || strings.Contains(it.Title, "SPY") {
+			t.Errorf("%+v", it)
+		}
 	}
 }
 

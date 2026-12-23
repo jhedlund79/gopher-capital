@@ -95,7 +95,7 @@ test('theme toggle switches light and dark and is remembered', async ({ page }) 
 test('no page or tab is wider than a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   const paths = [
-    '/', '/trading', '/trading?tab=orders', '/trading?tab=fills', '/journal', '/performance', '/scanner', '/portfolios', '/monthly-investing',
+    '/', '/trading', '/trading?tab=orders', '/trading?tab=fills', '/journal', '/performance', '/performance?tab=run', '/scanner', '/portfolios', '/monthly-investing',
     '/longterm?tab=portfolio', '/longterm?tab=backtest', '/longterm?tab=settings', '/daily?tab=paper', '/ai', '/ai?tab=models', '/lab',
     '/backtest', '/autopilot', '/autopilot?tab=guardrails', '/reports', '/reports?tab=daily', '/activity', '/controls',
     '/controls?tab=limits', '/controls?tab=filters', '/controls?tab=safeguards', '/controls?tab=costs', '/real-money',

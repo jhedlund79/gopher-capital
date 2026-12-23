@@ -4,6 +4,8 @@ import { useMemo, useState } from 'react'
 
 import { BarList, DailyPnlChart, DrawdownChart } from '@/components/charts'
 import { EquityCurve } from '@/components/EquityCurve'
+import { PageTabs } from '@/components/PageTabs'
+import { ScoreboardView } from '@/components/ScoreboardView'
 import { SessionPicker } from '@/components/SessionPicker'
 import { StrategyResultsTable } from '@/components/StrategyResults'
 import { Empty, Kpi, KpiGroup, Pnl } from '@/components/sim'
@@ -72,7 +74,8 @@ function TradeLine({ label, t }: { label: string; t?: Trade }) {
   )
 }
 
-export function PerformancePage() {
+/** One trading run in detail. */
+function TradingRun() {
   const [session, setSession] = useState('')
   const load = useMemo(() => (s: AbortSignal) => getPerformance(session, s), [session])
   const perf = usePolling(load, 30_000)
@@ -195,5 +198,14 @@ export function PerformancePage() {
         Simulated results with virtual money. A short profitable period is not evidence of long-term profitability.
       </p>
     </div>
+  )
+}
+
+export function PerformancePage() {
+  return (
+    <PageTabs tabs={[
+      { value: 'scoreboard', label: 'Scoreboard', content: <ScoreboardView /> },
+      { value: 'run', label: 'Trading run', content: <TradingRun /> },
+    ]} />
   )
 }

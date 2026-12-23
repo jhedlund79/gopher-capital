@@ -108,6 +108,17 @@ test('company stock page fits a phone', async ({ page }) => {
   }
 })
 
+test('scoreboard is the first thing on Performance and links to each strategy', async ({ page }) => {
+  await page.goto('/#/performance')
+  await expect(page.getByTestId('score-runs')).toContainText('not by more than luck explains')
+  await expect(page.getByText('30 days is too short to prove that a strategy works')).toBeVisible()
+  await page.getByTestId('score-test-trend').getByRole('link').click()
+  await expect(page.getByTestId('daily-summary')).toBeVisible()
+  await page.goto('/#/performance')
+  await page.getByRole('tab', { name: 'Trading run' }).click()
+  await expect(page.getByText('Profit factor')).toBeVisible()
+})
+
 test('reports page has the monthly report', async ({ page }) => {
   await page.goto('/#/reports')
   await page.getByRole('tab', { name: 'Monthly' }).click()

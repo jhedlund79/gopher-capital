@@ -100,6 +100,7 @@ type App struct {
 	tradeStream *alpacapaper.TradeStream
 	orderKick   chan struct{}
 	calCache    calibrationCache // fill calibration report (calibration.go)
+	scoreCurve  intradayCurve    // the backtest on the scoreboard (scoreboard.go)
 }
 
 // New opens the database (running migrations) and builds the HTTP server.
@@ -225,6 +226,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		MarketContext: a.mctx,
 		Events:        &api.EventsOptions{Bus: a.bus},
 		Leaderboard:   &api.LeaderboardOptions{Board: a.Leaderboard},
+		Scoreboard:    a.Scoreboard,
 		Setup:         a.setupCheck,
 		Safeguards:    &api.SafeguardsOptions{Manager: a.guards},
 		Autopilot:     &api.AutopilotOptions{Service: a.autopilot, Base: a.btCtx},
