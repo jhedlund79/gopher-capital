@@ -393,6 +393,10 @@ func priceCents(s string, up bool) (money.Cents, error) {
 	return money.Cents(c), nil
 }
 
+// PriceMicros parses a price string to millionths of a dollar. Averages can
+// have fractions of a cent, which Amount drops.
+func PriceMicros(s string) (int64, error) { return parseMicros(s) }
+
 // Shares parses a share quantity string to micro-shares (exact up to 6
 // decimals; Alpaca reports up to 9, extra digits are rounded to nearest).
 func parseShares(s string) (money.Shares, error) {
