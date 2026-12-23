@@ -249,8 +249,10 @@ func TestAveragePriceRounding(t *testing.T) {
 			t.Errorf("%s: %q, %v", c.name, got, err)
 		}
 	}
+	// An unreadable price is a mismatch. As an error it would silently stop the
+	// whole comparison, positions and cash included.
 	bad := "abc"
-	if _, err := fillMismatch(broker.Order{FilledQty: money.WholeShares(1)}, alpacapaper.Order{FilledQty: "1", FilledAvgPrice: &bad}); err == nil {
-		t.Error("an unreadable broker price counts as a match")
+	if got, err := fillMismatch(broker.Order{FilledQty: money.WholeShares(1)}, alpacapaper.Order{FilledQty: "1", FilledAvgPrice: &bad}); err != nil || got == "" {
+		t.Errorf("unreadable broker price: %q, %v", got, err)
 	}
 }

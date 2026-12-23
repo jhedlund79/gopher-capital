@@ -70,7 +70,8 @@ func fillMismatch(o broker.Order, ro alpacapaper.Order) (string, error) {
 	}
 	avg, err := alpacapaper.PriceMicros(*ro.FilledAvgPrice)
 	if err != nil {
-		return "", fmt.Errorf("broker average price: %w", err)
+		// Not an error: that would stop every other comparison too.
+		return fmt.Sprintf("%s %s order %s: broker average price %q is unreadable", o.Symbol, o.Side, o.ID, *ro.FilledAvgPrice), nil
 	}
 	if d := avg - int64(o.AvgFillPrice)*microsPerCent; max(d, -d) > priceTolerance(rq) {
 		return fmt.Sprintf("%s %s order %s: broker average price $%s, local %s", o.Symbol, o.Side, o.ID, *ro.FilledAvgPrice, o.AvgFillPrice), nil

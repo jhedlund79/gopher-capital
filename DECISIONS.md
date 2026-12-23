@@ -445,4 +445,4 @@ Applies to every backtest, including those of the autopilot and the strategy lab
 ## D-081 Price check in reconciliation allows for whole-cent rounding — 2026-12-23
 - A 0.34239-share META buy at $729.758 blocked new buys on Jason's Mac at 17:19 UTC. The local book works in whole cents, so it had $249.87 for it, which is $729.78 a share. The check allowed 1 cent a share, however small the order.
 - The two averages may now differ by 2 cents a share plus 2 cents for the whole order, compared with the broker's exact price. The local book rounds the price once or twice and the amount up to twice, which adds up to that.
-- Real differences still block: 3 cents a share on 100 shares, 10 cents a share on a third of a share, any difference in quantity, and unknown trades. An unreadable broker price is now an error instead of a match. The separate cash comparison (D-045) is unchanged.
+- Real differences still block: 3 cents a share on 100 shares, 10 cents a share on a third of a share, any difference in quantity, and unknown trades. An unreadable broker price now blocks instead of counting as a match. The separate cash comparison (D-045) is unchanged.
