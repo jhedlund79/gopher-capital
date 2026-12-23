@@ -3,12 +3,14 @@ package autoinvest
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -92,30 +94,30 @@ func (p Plan) mixName(other string) string {
 // firstPlan is the number the only plan of an older version gets.
 const firstPlan = 1
 
-// loadPlans reads the saved plans, or the single plan of an older version.
-func loadPlans(kv map[string]string) (a Plans, err error) {
+// loadPlans reads the saved plans, or the single plan of an older version (old).
+func loadPlans(kv map[string]string) (a Plans, old bool, err error) {
 	if raw := kv[keyPlans]; raw != "" {
 		if err := json.Unmarshal([]byte(raw), &a); err != nil {
-			return a, fmt.Errorf("autoinvest: %s unreadable: %w", keyPlans, err)
+			return a, false, fmt.Errorf("autoinvest: %s unreadable: %w", keyPlans, err)
 		}
-		return a, nil
+		return a, false, nil
 	}
-	var old *struct {
+	var one *struct {
 		Plan
 		Limit money.Cents `json:"limit_cents"`
 	}
 	if raw := kv[keyOldPlan]; raw != "" {
-		if err := json.Unmarshal([]byte(raw), &old); err != nil {
-			return a, fmt.Errorf("autoinvest: %s unreadable: %w", keyOldPlan, err)
+		if err := json.Unmarshal([]byte(raw), &one); err != nil {
+			return a, true, fmt.Errorf("autoinvest: %s unreadable: %w", keyOldPlan, err)
 		}
 	}
-	if old == nil {
-		return a, nil
+	if one == nil {
+		return a, true, nil
 	}
-	p := old.Plan
+	p := one.Plan
 	p.ID, p.Name = firstPlan, p.mixName("My plan")
-	a.Limit = old.Limit
-	return a.with(p), nil
+	a.Limit = one.Limit
+	return a.with(p), true, nil
 }
 
 // putPlans saves and shows the plans. The single plan of an older version is
@@ -133,25 +135,34 @@ func (s *Service) putPlans(ctx context.Context, a Plans) error {
 }
 
 // adopt gives a book its own number, and what an older version bought to its
-// only plan. Orders carry the number: an older copy of this book asks Alpaca
-// for the same ids and is refused, and a book that was started over never
-// meets the ids of the one before.
+// only plan. Orders carry the number (see number): an older copy of this book
+// asks Alpaca for the same ids and is refused, and a book that was started over
+// never meets the ids of the one before.
 //
 // The older version kept what a plan before the saved one had bought. That
 // becomes a second plan, paused, so nothing is bought for it until the owner
 // switches it on. changed is set when there was something to take over.
-func (b *Book) adopt(plans Plans) (_ Plans, changed bool, err error) {
+//
+// When several plans were saved already (old is false), the app went back to
+// the older version in between, and recover sorts out what is whose.
+func (b *Book) adopt(plans Plans, old bool) (_ Plans, changed bool, err error) {
 	if b.Starts == nil {
 		b.Starts = map[int]string{}
 	}
 	if b.ID != "" {
 		return plans, false, nil
 	}
-	var nb [4]byte
-	if _, err := rand.Read(nb[:]); err != nil {
+	if b.ID, err = b.number(); err != nil {
 		return plans, false, err
 	}
-	b.ID = hex.EncodeToString(nb[:])
+	some := len(b.Holdings)+len(b.Purchases)+len(b.Orders) > 0
+	if !old {
+		b.From = ""
+		if some {
+			plans = b.recover(plans)
+		}
+		return plans, some, nil
+	}
 	if b.From != "" {
 		b.Starts[firstPlan], b.From = b.From, ""
 	}
@@ -182,7 +193,195 @@ func (b *Book) adopt(plans Plans) (_ Plans, changed bool, err error) {
 			o.Plan = owner(left(o.Symbol))
 		}
 	}
-	return plans, len(b.Holdings)+len(b.Purchases)+len(b.Orders) > 0, nil
+	return plans, some, nil
+}
+
+// number is the book's own number. For a book with a past it follows from that
+// past, so an older copy of it gets the same one; a new book gets a random one.
+func (b *Book) number() (string, error) {
+	for _, o := range b.Orders {
+		if m := orderID.FindStringSubmatch(o.ClientID); m != nil {
+			return m[1], nil
+		}
+	}
+	var nb [4]byte
+	if b.AccountID == "" && len(b.Orders) == 0 {
+		_, err := rand.Read(nb[:])
+		return hex.EncodeToString(nb[:]), err
+	}
+	facts := b.AccountID
+	if len(b.Orders) > 0 {
+		facts += fmt.Sprintf("|%s|%d", b.Orders[0].ClientID, b.Orders[0].CreatedAt.Unix())
+	}
+	sum := sha256.Sum256([]byte(facts))
+	return hex.EncodeToString(sum[:4]), nil
+}
+
+// orderID finds the book and the plan in an order's id.
+var orderID = regexp.MustCompile(`^gc-monthly-([0-9a-f]{8})-(?:\d{4}-\d{2}|sell)-p(\d+)-`)
+
+// recover puts the plan numbers back that an older version dropped when it
+// saved the book. Orders still have theirs in their id; purchases follow their
+// orders, and holdings what each plan's orders bought. What the older version
+// bought itself goes to the plan it fits, or to none. Every plan is paused: the
+// owner looks at it before anything is bought.
+func (b *Book) recover(plans Plans) Plans {
+	plans.List = slices.Clone(plans.List)
+	for i := range plans.List {
+		plans.List[i].On = false
+	}
+	const unknown = -1
+	for _, o := range b.Orders {
+		o.Plan = unknown
+		if m := orderID.FindStringSubmatch(o.ClientID); m != nil {
+			o.Plan, _ = strconv.Atoi(m[2])
+		}
+	}
+	b.recoverPurchases(plans, unknown)
+
+	net := map[string][]*Holding{} // what the orders left each plan with
+	for _, o := range b.Orders {
+		own := net[o.Symbol]
+		if o.Side == "sell" {
+			if o.Plan == unknown { // the older version sold all there was
+				o.Plan = 0
+				all := shares(own)
+				for _, h := range own {
+					if h.Qty > 0 {
+						o.Plan = h.Plan
+					}
+					h.Qty = max(0, h.Qty-money.Shares(money.Prorate(money.Cents(o.Filled), h.Qty, all)))
+				}
+				continue
+			}
+		} else if o.Plan == unknown {
+			o.Plan = 0
+		}
+		i := slices.IndexFunc(own, func(h *Holding) bool { return h.Plan == o.Plan })
+		if i < 0 {
+			own = append(own, &Holding{Plan: o.Plan, Symbol: o.Symbol})
+			net[o.Symbol], i = own, len(own)-1
+		}
+		if o.Side == "sell" {
+			own[i].Qty = max(0, own[i].Qty-o.Filled)
+		} else {
+			own[i].Qty += o.Filled
+		}
+	}
+	var syms []string
+	for _, h := range b.Holdings {
+		if !slices.Contains(syms, h.Symbol) {
+			syms = append(syms, h.Symbol)
+		}
+	}
+	var held []*Holding
+	for _, sym := range syms {
+		own := slices.DeleteFunc(net[sym], func(h *Holding) bool { return h.Qty <= 0 })
+		held = append(held, reassign(plans, own, b.owners(sym))...)
+	}
+	b.Holdings = held
+	b.recount()
+	return plans
+}
+
+// reassign gives a symbol's holdings back to the plans. Untouched ones are
+// exactly what a plan's orders left. Otherwise the sum is divided by shares, at
+// its average price.
+func reassign(plans Plans, own, held []*Holding) []*Holding {
+	rest, whole := slices.Clone(own), Holding{Symbol: held[0].Symbol}
+	exact := make([]*Holding, 0, len(held))
+	for _, h := range held {
+		whole.Qty, whole.Cost, whole.Value = whole.Qty+h.Qty, whole.Cost+h.Cost, whole.Value+h.Value
+		if i := slices.IndexFunc(rest, func(x *Holding) bool { return x.Qty == h.Qty }); i >= 0 {
+			exact = append(exact, &Holding{Plan: rest[i].Plan, Symbol: h.Symbol, Qty: h.Qty, Cost: h.Cost, Value: h.Value})
+			rest = slices.Delete(rest, i, i+1)
+		}
+	}
+	if len(exact) == len(held) && len(rest) == 0 {
+		return exact
+	}
+	return divide(plans, own, whole)
+}
+
+func (b *Book) recoverPurchases(plans Plans, unknown int) {
+	has := func(p *Purchase, sym string) bool {
+		return slices.ContainsFunc(p.Parts, func(x Part) bool { return x.Symbol == sym })
+	}
+	for _, p := range b.Purchases {
+		p.Plan = unknown
+	}
+	// Orders with a number: each plan's orders of a month belong to the
+	// purchase with those funds and the closest amounts.
+	type key struct {
+		plan   int
+		period string
+	}
+	groups, seen := []key{}, map[key]bool{}
+	for _, o := range b.Orders {
+		if k := (key{o.Plan, o.Period}); o.Side == "buy" && o.Plan != unknown && !seen[k] {
+			groups, seen[k] = append(groups, k), true
+		}
+	}
+	for _, k := range groups {
+		var best *Purchase
+		var off money.Cents
+		for _, p := range b.Purchases {
+			if p.Plan != unknown || p.Period != k.period {
+				continue
+			}
+			d, fits := money.Cents(0), true
+			first := map[string]bool{}
+			for _, o := range b.Orders {
+				if o.Side != "buy" || o.Plan != k.plan || o.Period != k.period || first[o.Symbol] {
+					continue
+				}
+				first[o.Symbol] = true
+				fits = fits && has(p, o.Symbol)
+				for _, x := range p.Parts {
+					if x.Symbol == o.Symbol {
+						d += max(x.Amount-o.Amount, o.Amount-x.Amount)
+					}
+				}
+			}
+			d += p.Amount / 1000 * money.Cents(len(p.Parts)-len(first)) // of two alike, the one without other funds
+			if fits && (best == nil || d < off) {
+				best, off = p, d
+			}
+		}
+		if best != nil {
+			best.Plan = k.plan
+		}
+	}
+	// The rest was bought by a version without numbers: to the plan with the
+	// same funds, or one that buys them all too.
+	for _, p := range b.Purchases {
+		if p.Plan == unknown {
+			best, off := 0, money.Cents(0)
+			for exact := range 2 {
+				for _, a := range plans.List {
+					taken := slices.ContainsFunc(b.Purchases, func(x *Purchase) bool { return x.Plan == a.ID && x.Period == p.Period })
+					fits := !slices.ContainsFunc(p.Parts, func(x Part) bool {
+						return !slices.ContainsFunc(a.Targets, func(t invest.Target) bool { return t.Symbol == x.Symbol })
+					})
+					if d := max(a.Amount-p.Amount, p.Amount-a.Amount); !taken && fits && (exact == 1 || len(a.Targets) == len(p.Parts)) && (best == 0 || d < off) {
+						best, off = a.ID, d
+					}
+				}
+				if best != 0 {
+					break
+				}
+			}
+			p.Plan = best
+			for _, o := range b.Orders {
+				if o.Side == "buy" && o.Plan == unknown && o.Period == p.Period && has(p, o.Symbol) {
+					o.Plan = best
+				}
+			}
+		}
+		if a, ok := plans.get(p.Plan); ok {
+			p.Name = a.Name
+		}
+	}
 }
 
 // earlier adds the paused plan for holdings the saved plan does not buy, and

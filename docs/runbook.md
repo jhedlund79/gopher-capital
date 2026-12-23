@@ -127,5 +127,7 @@ Buys funds or mixes with a set amount every month and keeps them. There can be s
 - `make autoinvest-disarm`, the button on the page or the kill switch stops purchases. None of them sells what the plan holds; *Sell* on the page does, one holding of one plan at a time, and pauses that plan. A plan that holds nothing can be removed.
 - A new plan, a higher amount or limit, or another mix disarms. Lower amounts keep it armed.
 - *Stopped: the account does not hold what the app bought* appears after a stock split, dividend reinvestment, a trade you made at Alpaca, or a new paper account. Check the account at Alpaca, then press *Use the account as it is*.
+- After a restored backup, *Use the account as it is* counts this month as bought for the plans whose funds the account has more of, so nothing is bought twice.
+- After `make rollback` to a version from before several plans, nothing is bought there. When you upgrade again, all plans are back but paused: check them and switch them on.
 - An order whose answer got lost is looked up at Alpaca by its id and never sent again.
 - Dividends stay in the account as cash and are used for later purchases. They are not in the result shown, nor in the SPY comparison.

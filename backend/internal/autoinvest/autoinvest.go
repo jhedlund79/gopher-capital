@@ -284,16 +284,20 @@ func New(ctx context.Context, o Options) (*Service, error) {
 			}
 		}
 	}
-	if s.plans, err = loadPlans(kv); err != nil {
+	var old bool
+	if s.plans, old, err = loadPlans(kv); err != nil {
 		return nil, err
 	}
-	plans, changed, err := s.book.adopt(s.plans)
+	plans, changed, err := s.book.adopt(s.plans, old)
 	if err != nil {
 		return nil, err
 	}
 	if s.plans = plans; changed { // plans and book in one go: they name each other
 		if err := s.takeOver(ctx); err != nil {
 			return nil, err
+		}
+		if !old && len(plans.List) > 0 {
+			go s.o.Alert(context.WithoutCancel(ctx), "Monthly investing paused", "An older version of the app ran in between. Check the plans on the Monthly investing page and switch them on again.")
 		}
 	}
 	if s.lock.Armed {

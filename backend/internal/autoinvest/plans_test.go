@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jhedlund79/gopher-capital/backend/internal/broker/alpacapaper"
 	"github.com/jhedlund79/gopher-capital/backend/internal/invest"
 	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 	"github.com/jhedlund79/gopher-capital/backend/internal/money"
@@ -306,8 +307,8 @@ func TestThePlanOfTheOldVersionCarriesOver(t *testing.T) {
 }
 
 // Jason's paper account on 2026-12-23: SPY was bought, then another mix saved.
-func TestHoldingsOfAnEarlierPlanGetTheirOwn(t *testing.T) {
-	ctx := context.Background()
+func jasons(t *testing.T) *rig {
+	t.Helper()
 	r := newRig(t, ModePaper, nil)
 	r.api.ask["VTI"] = 300
 	r.api.cash = 5000
@@ -318,6 +319,12 @@ func TestHoldingsOfAnEarlierPlanGetTheirOwn(t *testing.T) {
 		"orders":[{"client_id":"gc-monthly-2026-12-SPY-1","period":"2026-12","symbol":"SPY","side":"buy","qty":"1.363159","amount_cents":99999,"filled_qty":1.363159,"filled_cents":99798,"status":"filled"}]}`
 	r.now = et("2026-12-23 14:00")
 	r.start()
+	return r
+}
+
+func TestHoldingsOfAnEarlierPlanGetTheirOwn(t *testing.T) {
+	ctx := context.Background()
+	r := jasons(t)
 	check := func() {
 		t.Helper()
 		v := r.view()
@@ -527,5 +534,242 @@ func TestPausingWhileSendingStopsThatPlan(t *testing.T) {
 	}
 	if !slices.Equal(syms, []string{"SPY", "VXUS"}) {
 		t.Fatal(syms)
+	}
+}
+
+// back is what the version before D-082 makes of the settings: it saves the
+// book without what it does not know.
+func (r *rig) back() {
+	r.t.Helper()
+	var b map[string]any
+	if err := json.Unmarshal([]byte(r.store.kv[keyBook+ModePaper]), &b); err != nil {
+		r.t.Fatal(err)
+	}
+	for _, k := range []string{"id", "starts", "dry_periods", "warned_plans"} {
+		delete(b, k)
+	}
+	for _, list := range []string{"holdings", "purchases", "orders"} {
+		for _, x := range b[list].([]any) {
+			delete(x.(map[string]any), "plan")
+			delete(x.(map[string]any), "plan_name")
+		}
+	}
+	perMonth := map[any]float64{} // it adds up a month's orders for every row
+	for _, x := range b["purchases"].([]any) {
+		p := x.(map[string]any)
+		perMonth[p["period"]] += p["spent_cents"].(float64)
+	}
+	for _, x := range b["purchases"].([]any) {
+		p := x.(map[string]any)
+		p["spent_cents"] = perMonth[p["period"]]
+	}
+	raw, _ := json.Marshal(b)
+	r.store.kv[keyBook+ModePaper] = string(raw)
+}
+
+func (r *rig) switchOn() {
+	r.t.Helper()
+	for _, p := range r.s.currentPlans().List {
+		if p.On {
+			r.t.Fatalf("%s is still on", p.Name)
+		}
+		p.On = true
+		r.put(p)
+	}
+}
+
+func TestBackToTheOldVersionAndUpAgain(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t, ModePaper, nil)
+	r.api.cash = 5000
+	r.now = et("2027-01-14 11:00")
+	r.limit = 300_000
+	for _, p := range []Plan{mix("Both", "SPY", 6000, "BND", 4000), mix("Half", "SPY", 5000, "BND", 5000), mix("Foreign", "VXUS", 10_000), mix("Even", "SPY", 10_000), mix("Not yet", "BND", 10_000)} {
+		p.Day = 15
+		if p.Name == "Half" {
+			p.Amount = 50_000
+		}
+		if p.Name == "Not yet" {
+			p.Day = 28
+		}
+		r.add(p)
+	}
+	r.at("2027-01-15 11:00")
+	r.at("2027-01-15 11:01")
+	r.sent(6)
+	if err := r.s.Sell(ctx, 4, "SPY"); err != nil {
+		t.Fatal(err)
+	}
+	r.tick()
+	before, id := r.view(), r.s.book.ID
+	r.back()
+	r.start()
+	if r.s.book.ID != id {
+		t.Fatal("another number")
+	}
+	r.at("2027-01-15 11:05")
+	v := r.view()
+	if v.Halted || len(v.Problems) > 0 || len(v.Holdings) != len(before.Holdings) {
+		t.Fatalf("%+v", v)
+	}
+	for i, p := range before.Plans {
+		q := v.Plans[i]
+		if q.On || q.MonthBought != p.MonthBought || q.Cost-p.Cost > 1 || p.Cost-q.Cost > 1 {
+			t.Fatalf("%+v\n%+v", p, q)
+		}
+	}
+	for i, p := range before.Purchases {
+		if q := v.Purchases[i]; q.Plan != p.Plan || q.Spent != p.Spent || q.Name != p.Name {
+			t.Fatalf("%+v\n%+v", p, q)
+		}
+	}
+	r.switchOn()
+	r.at("2027-01-15 11:06")
+	for _, p := range r.s.currentPlans().List {
+		if p.Name != "Not yet" && r.s.BuyNow(ctx, p) == nil {
+			t.Fatalf("%s bought twice", p.Name)
+		}
+	}
+	r.sent(7)
+}
+
+// The same with the SPY that was bought before there were several plans.
+func TestBackAndUpAgainWithAnOldOrder(t *testing.T) {
+	ctx := context.Background()
+	r := jasons(t)
+	r.limit = 1_000_000
+	p, _ := r.s.currentPlans().get(2)
+	p.On = true
+	r.put(p)
+	r.back()
+	r.start()
+	r.tick()
+	v := r.view()
+	if len(v.Plans) != 2 || v.Plans[1].Cost != 99_798 || !v.Plans[1].MonthBought || v.Plans[0].MonthBought || v.Halted {
+		t.Fatalf("%+v", v)
+	}
+	r.switchOn()
+	r.tick()
+	if p, _ := r.s.currentPlans().get(2); r.s.BuyNow(ctx, p) == nil {
+		t.Fatal("bought twice")
+	}
+	r.sent(0)
+}
+
+// What the older version bought in between, for a plan entered there.
+func TestPurchaseMadeInTheOldVersionInBetween(t *testing.T) {
+	r := newRig(t, ModePaper, nil)
+	r.save(spy)
+	r.tick()
+	r.back()
+	var b map[string]any
+	_ = json.Unmarshal([]byte(r.store.kv[keyBook+ModePaper]), &b)
+	b["purchases"] = append(b["purchases"].([]any), map[string]any{"period": "2027-02", "amount_cents": 7_000, "done": true, "parts": []any{map[string]any{"symbol": "VXUS", "amount_cents": 7_000}}})
+	b["orders"] = append(b["orders"].([]any), map[string]any{"client_id": "gc-monthly-2027-02-VXUS-1", "period": "2027-02", "symbol": "VXUS", "side": "buy", "filled_qty": 1.4, "filled_cents": 7_000, "status": "filled"})
+	b["holdings"] = append(b["holdings"].([]any), map[string]any{"symbol": "VXUS", "qty": 1.4, "cost_cents": 7_000, "value_cents": 7_000})
+	raw, _ := json.Marshal(b)
+	r.store.kv[keyBook+ModePaper] = string(raw)
+	r.api.held["VXUS"] = &pos{1.4, 70}
+	r.now = et("2027-02-10 11:00")
+	r.start()
+	r.tick()
+	r.tick()
+	if v := r.view(); v.Halted || len(v.Problems) > 0 || r.held(0, "VXUS").Cost != 7_000 || v.Purchases[0].Plan != 0 || v.Purchases[0].Spent != 7_000 {
+		t.Fatalf("%+v", v)
+	}
+}
+
+// A backup from before a purchase, whichever version made either: the account
+// holds more, and taking that over must not buy the month again.
+func TestRestoredBackupThenAcceptDoesNotBuyAgain(t *testing.T) {
+	ctx := context.Background()
+	for _, old := range []bool{false, true} {
+		r := newRig(t, ModePaper, nil)
+		r.api.cash = 5000
+		p := spy
+		if old {
+			r.store.kv[keyOldPlan] = `{"holdings":[{"symbol":"SPY","weight_bps":10000}],"amount_cents":10000,"limit_cents":100000,"day":4,"on":true}`
+			r.store.kv[keyBook+ModePaper] = `{"account_id":"acct-1","from":"2027-01-01","holdings":[],"purchases":[],"orders":[]}`
+			r.start()
+		} else {
+			r.save(p)
+		}
+		backup := maps.Clone(r.store.kv)
+		if old {
+			backup[keyOldPlan] = `{"holdings":[{"symbol":"SPY","weight_bps":10000}],"amount_cents":10000,"limit_cents":100000,"day":4,"on":true}`
+			backup[keyBook+ModePaper] = `{"account_id":"acct-1","from":"2027-01-01","holdings":[],"purchases":[],"orders":[]}`
+			delete(backup, keyPlans)
+			// This month was bought by the old version, under its kind of id.
+			if _, err := r.api.PlaceOrder(ctx, alpacapaper.OrderRequest{Symbol: "SPY", Side: "buy", Qty: "0.199600", ClientOrderID: "gc-monthly-2027-01-SPY-1"}); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			r.tick()
+		}
+		r.sent(1)
+		r.store.kv = backup
+		r.start()
+		r.tick()
+		r.tick()
+		if !r.view().Halted {
+			t.Fatal("not halted")
+		}
+		if err := r.s.Accept(ctx); err != nil {
+			t.Fatal(err)
+		}
+		r.tick()
+		if err := r.s.BuyNow(ctx, r.plan()); err == nil {
+			t.Fatal("bought again")
+		}
+		r.at("2027-01-05 11:00")
+		r.sent(1)
+		if v := r.view(); v.Halted || v.Plans[0].Cost < 9_900 || v.Purchases[0].Note == "" {
+			t.Fatalf("%+v", v)
+		}
+		r.at("2027-02-04 11:00") // the next month goes on
+		r.sent(2)
+	}
+}
+
+func TestAnOldBookAlwaysGetsTheSameNumber(t *testing.T) {
+	number := func(b Book) string {
+		id, err := b.number()
+		if err != nil || len(id) != 8 {
+			t.Fatal(id, err)
+		}
+		return id
+	}
+	first := &Order{ClientID: "gc-monthly-2026-12-SPY-1", CreatedAt: et("2026-12-23 13:22")}
+	a := number(Book{AccountID: "x", Orders: []*Order{first}})
+	if a != number(Book{AccountID: "x", Orders: []*Order{first, {ClientID: "gc-monthly-2027-01-SPY-1"}}}) {
+		t.Fatal("changes with later orders")
+	}
+	later := *first
+	later.CreatedAt = later.CreatedAt.Add(time.Hour)
+	if a == number(Book{AccountID: "x", Orders: []*Order{&later}}) || a == number(Book{AccountID: "x"}) || number(Book{}) == number(Book{}) {
+		t.Fatal("the same for another book")
+	}
+}
+
+// The older version took the account as it was: one holding for both plans.
+func TestHoldingsTheOldVersionPutTogether(t *testing.T) {
+	r := newRig(t, ModePaper, nil)
+	r.save(spy)
+	half := mix("Half", "SPY", 10_000)
+	half.Amount = 5_000
+	half = r.add(half)
+	r.tick()
+	one, two := *r.held(1, "SPY"), *r.held(half.ID, "SPY")
+	r.back()
+	var b map[string]any
+	_ = json.Unmarshal([]byte(r.store.kv[keyBook+ModePaper]), &b)
+	b["holdings"] = []any{map[string]any{"symbol": "SPY", "qty": (one.Qty + two.Qty).Float(), "cost_cents": one.Cost + two.Cost, "value_cents": one.Value + two.Value}}
+	raw, _ := json.Marshal(b)
+	r.store.kv[keyBook+ModePaper] = string(raw)
+	r.start()
+	r.tick()
+	a, c := *r.held(1, "SPY"), *r.held(half.ID, "SPY")
+	if d := a.Qty - one.Qty; d < -1 || d > 1 || a.Qty+c.Qty != one.Qty+two.Qty || a.Cost+c.Cost != one.Cost+two.Cost || r.view().Halted {
+		t.Fatalf("%+v %+v", a, c)
 	}
 }

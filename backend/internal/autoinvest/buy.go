@@ -418,26 +418,28 @@ func split(total money.Cents, own []*Holding) []money.Cents {
 // share divides a position the owner accepted over the plans that hold it, by
 // their shares. What none holds goes to the first plan that buys it.
 func (s *Service) share(sym string, qty money.Shares, cost, value money.Cents) []*Holding {
-	own := s.book.owners(sym)
+	return divide(s.currentPlans(), s.book.owners(sym), Holding{Symbol: sym, Qty: qty, Cost: cost, Value: value})
+}
+
+func divide(plans Plans, own []*Holding, x Holding) []*Holding {
 	if len(own) == 0 {
-		h := &Holding{Symbol: sym, Qty: qty, Cost: cost, Value: value}
-		for _, p := range s.currentPlans().List {
-			if slices.ContainsFunc(p.Targets, func(t invest.Target) bool { return t.Symbol == sym }) {
-				h.Plan = p.ID
+		for _, p := range plans.List {
+			if slices.ContainsFunc(p.Targets, func(t invest.Target) bool { return t.Symbol == x.Symbol }) {
+				x.Plan = p.ID
 				break
 			}
 		}
-		return []*Holding{h}
+		return []*Holding{&x}
 	}
-	costs, values, all, left := split(cost, own), split(value, own), shares(own), qty
+	costs, values, all, left := split(x.Cost, own), split(x.Value, own), shares(own), x.Qty
 	out := make([]*Holding, len(own))
 	for i, h := range own {
-		q := money.Shares(money.Prorate(money.Cents(qty), h.Qty, all))
+		q := money.Shares(money.Prorate(money.Cents(x.Qty), h.Qty, all))
 		if i == len(own)-1 {
 			q = left
 		}
 		left -= q
-		out[i] = &Holding{Plan: h.Plan, Symbol: sym, Qty: q, Cost: costs[i], Value: values[i]}
+		out[i] = &Holding{Plan: h.Plan, Symbol: x.Symbol, Qty: q, Cost: costs[i], Value: values[i]}
 	}
 	return out
 }
@@ -461,7 +463,7 @@ func (s *Service) Accept(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	b, held := s.book, []*Holding{}
+	b, held, more := s.book, []*Holding{}, map[string]bool{}
 	for _, p := range ps {
 		qty, err := alpacapaper.ParseShares(p.Qty)
 		if err != nil {
@@ -470,6 +472,11 @@ func (s *Service) Accept(ctx context.Context) error {
 		if qty <= 0 || p.Side == "short" {
 			return refuse("the account has borrowed %s shares. Close that at Alpaca first", p.Symbol)
 		}
+		var known money.Cents
+		for _, h := range b.owners(p.Symbol) {
+			known += h.Cost
+		}
+		more[p.Symbol] = p.CostBasis.Cents() > known+minOrder
 		held = append(held, s.share(p.Symbol, qty, p.CostBasis.Cents(), p.MarketValue.Cents())...)
 	}
 	before := b.totals().Cost
@@ -479,9 +486,28 @@ func (s *Service) Accept(ctx context.Context) error {
 	} else {
 		b.BenchShares, b.BenchOwed = 0, after
 	}
+	s.closeMonth(more)
 	s.problems, s.mismatch = nil, 0
 	s.o.Audit(ctx, "autoinvest_accepted", map[string]any{"holdings": len(held)})
 	return s.save(ctx)
+}
+
+// closeMonth counts this month as bought for the plans that buy a fund the
+// account has paid more for than the book knew. After a backup was restored that
+// can be this very month's purchase. A split does not change what was paid.
+func (s *Service) closeMonth(more map[string]bool) {
+	b, period := s.book, periodOf(s.o.Now())
+	const note = "counted as bought: the account held more than the app knew"
+	for _, plan := range s.currentPlans().List {
+		if !slices.ContainsFunc(plan.Targets, func(t invest.Target) bool { return more[t.Symbol] }) {
+			continue
+		}
+		if p := b.purchase(plan.ID, period); p == nil {
+			b.Purchases = append(b.Purchases, &Purchase{Plan: plan.ID, Name: plan.Name, Period: period, Started: s.o.Now().UTC(), Amount: plan.Amount, Parts: []Part{}, Done: true, Note: note})
+		} else if !p.Done {
+			p.Done, p.Note = true, note
+		}
+	}
 }
 
 // Tick runs the plans. The app calls it every minute.
@@ -849,14 +875,20 @@ func (s *Service) send(ctx context.Context, o *Order) error {
 	return s.save(ctx)
 }
 
-// finish closes the purchases that have nothing left to do.
-func (s *Service) finish(ctx context.Context) {
-	b := s.book
+func (b *Book) recount() {
 	for _, p := range b.Purchases {
 		p.Spent = b.spent(p, "")
 		for i := range p.Parts {
 			p.Parts[i].Spent = b.spent(p, p.Parts[i].Symbol)
 		}
+	}
+}
+
+// finish closes the purchases that have nothing left to do.
+func (s *Service) finish(ctx context.Context) {
+	b := s.book
+	b.recount()
+	for _, p := range b.Purchases {
 		if p.Done {
 			continue
 		}
