@@ -142,6 +142,9 @@ func NewEngine(store Store, m Market, cfg Config) (*Engine, error) {
 	if cfg.StartingCapital <= 0 || cfg.DurationDays <= 0 {
 		return nil, errors.New("starting capital and duration must be positive")
 	}
+	if cfg.Execution.NoCosts != costFree(m) || (cfg.Execution.NoCosts && (cfg.NewBroker != nil || cfg.ManualOrders)) {
+		return nil, errors.New("trading without costs is only for a backtest on replayed prices")
+	}
 	if cfg.EODExitMinutes == 0 {
 		cfg.EODExitMinutes = 10
 	}

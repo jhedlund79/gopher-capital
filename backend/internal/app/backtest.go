@@ -240,6 +240,34 @@ func (a *App) Backtest(ctx context.Context, req backtest.Request, fetch bool) (b
 	return res, backtestStore{a.db.Backtests()}.SaveResult(ctx, res)
 }
 
+// BacktestNoCosts replays req twice on the same stored prices and settings,
+// with trading costs and without (D-077). Neither run is saved, so a result
+// without costs can never be mistaken for how the strategy trades.
+func (a *App) BacktestNoCosts(ctx context.Context, req backtest.Request, fetch bool) (with, without backtest.Result, err error) {
+	if err := req.Validate(); err != nil {
+		return with, without, err
+	}
+	if fetch {
+		if !a.cfg.AlpacaConfigured() {
+			return with, without, errors.New("FETCH=1 needs Alpaca keys in .env")
+		}
+		if err := a.prepareBacktest(ctx, req); err != nil {
+			return with, without, err
+		}
+	}
+	cfg, _, err := a.backtestVariant(a.backtestConfig(), req.Profile)
+	if err != nil {
+		return with, without, err
+	}
+	scratch := func(ctx context.Context) (backtest.Scratch, error) { return storage.OpenScratch(ctx) }
+	if with, err = backtest.Run(ctx, a.market, scratch, cfg, req); err != nil {
+		return with, without, err
+	}
+	cfg.NoCosts = true
+	without, err = backtest.Run(ctx, a.market, scratch, cfg, req)
+	return with, without, err
+}
+
 // Close releases the database (for tools that never call Run).
 func (a *App) Close() error {
 	a.btCancel()

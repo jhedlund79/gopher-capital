@@ -96,6 +96,11 @@ type Config struct {
 	// same function as the live simulation, on stored daily and intraday
 	// index bars visible at each simulated moment.
 	Regime *regime.Config
+	// NoCosts replays without spread, slippage, commission and fees, to see
+	// whether the strategies earn anything before costs (D-077). It is not
+	// part of a Request, so the API, the comparisons, the autopilot and the
+	// strategy lab cannot ask for it, and such a run is never saved.
+	NoCosts bool
 }
 
 // AIGateStats counts how stored AI reviews affected a gated run.
@@ -346,6 +351,10 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 	if err != nil {
 		return Result{}, err
 	}
+	cfg.Execution.NoCosts = cfg.NoCosts
+	if cfg.NoCosts {
+		cfg.Execution.SlippageBps, cfg.Execution.MinSlippageCents, cfg.Execution.CommissionCents, cfg.Execution.SellFeeBps = 0, 0, 0, 0
+	}
 	from, _ := time.ParseInLocation(time.DateOnly, req.From, market.Exchange)
 	to, _ := time.ParseInLocation(time.DateOnly, req.To, market.Exchange)
 	tfDur, err := cfg.Timeframe.Duration()
@@ -403,12 +412,20 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 		"history_sessions": cfg.HistorySessions,
 		"limits_scaled":    req.ScaleLimits && req.StartingCapitalCents != 0,
 	}
+	if cfg.NoCosts {
+		res.Assumptions["no_costs"] = true
+		res.Assumptions["quote_model"] = "no costs: every order fills at the last completed bar close; decisions at bar close"
+		res.Warnings = append(res.Warnings, NoCostsWarning)
+	}
 
 	// Load bars once (history for warm-up plus the range).
 	rp := &replay{cal: cal, bars: map[string][]market.Bar{}, tf: cfg.Timeframe, tfDur: tfDur, feed: feed,
-		validation: src.ValidationConfig(), spreadBps: cfg.QuoteSpreadBps}
+		validation: src.ValidationConfig(), spreadBps: cfg.QuoteSpreadBps, noCosts: cfg.NoCosts}
 	h := sha256.New()
-	fmt.Fprintf(h, "v2|%s|%s|%s|%v|%s|%s|%+v|%+v|%v|%d|%v|", feed, req.From, req.To, req.Symbols, cfg.Timeframe, res.ParamsHash, cfg.Limits, cfg.Execution, cfg.QuoteSpreadBps, cfg.StartingCapital, cfg.AIGate != nil)
+	// NoCosts only shows when it is on, so other runs keep the fingerprint
+	// they had before it existed.
+	execution := strings.Replace(fmt.Sprintf("%+v", cfg.Execution), " NoCosts:false", "", 1)
+	fmt.Fprintf(h, "v2|%s|%s|%s|%v|%s|%s|%+v|%s|%v|%d|%v|", feed, req.From, req.To, req.Symbols, cfg.Timeframe, res.ParamsHash, cfg.Limits, execution, cfg.QuoteSpreadBps, cfg.StartingCapital, cfg.AIGate != nil)
 	histFrom, lastDate := sessions[0].Open.AddDate(0, 0, -30), sessions[len(sessions)-1].Date
 	splitSyms, splitFrom, err := SplitScope(cfg, req.Symbols, sessions[0].Date)
 	if err != nil {
@@ -547,7 +564,9 @@ func Run(ctx context.Context, src Source, newScratch func(context.Context) (Scra
 	for i, sym := range req.Symbols {
 		spreads[i] = fmt.Sprintf("%s %.0f", sym, spreadSum[sym]/float64(len(sessions)))
 	}
-	res.Assumptions["spread_bps_average"] = strings.Join(spreads, ", ")
+	if !cfg.NoCosts {
+		res.Assumptions["spread_bps_average"] = strings.Join(spreads, ", ")
+	}
 
 	acct := eng.AccountID(ctx)
 	store := scratch.Simulation()

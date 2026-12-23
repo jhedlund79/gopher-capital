@@ -69,6 +69,11 @@ type Config struct {
 	// SellFeeBps covers regulatory sell-side fees (SEC/FINRA), rounded up to
 	// a whole cent per fill (default 0.3 bps, at least 1 cent).
 	SellFeeBps float64
+	// NoCosts fills at the middle price with no slippage, commission or fees
+	// and ignores the costs above. Only for a backtest that asks whether a
+	// strategy earns anything before costs (D-077); the engine refuses it on
+	// any market but a replay.
+	NoCosts bool
 	// PartialFills limits each fill to the displayed size at the touch.
 	PartialFills bool
 	// Fractional allows fills in fractions of a share (D-028).
@@ -102,14 +107,18 @@ func New(store Store, prices PriceSource, cfg Config) (*Broker, error) {
 	if cfg.AccountID == "" {
 		return nil, errors.New("sim: account id required")
 	}
-	if cfg.SlippageBps == 0 {
-		cfg.SlippageBps = 5
-	}
-	if cfg.MinSlippageCents == 0 {
-		cfg.MinSlippageCents = 1
-	}
-	if cfg.SellFeeBps == 0 {
-		cfg.SellFeeBps = 0.3
+	if cfg.NoCosts {
+		cfg.SlippageBps, cfg.MinSlippageCents, cfg.CommissionCents, cfg.SellFeeBps = 0, 0, 0, 0
+	} else {
+		if cfg.SlippageBps == 0 {
+			cfg.SlippageBps = 5
+		}
+		if cfg.MinSlippageCents == 0 {
+			cfg.MinSlippageCents = 1
+		}
+		if cfg.SellFeeBps == 0 {
+			cfg.SellFeeBps = 0.3
+		}
 	}
 	if cfg.QuoteSizeShares == 0 {
 		cfg.QuoteSizeShares = 1
@@ -291,11 +300,23 @@ func (b *Broker) priceProblem(p Price, now time.Time) string {
 	return ""
 }
 
+// buyBase is the price a buy executes from before slippage: the ask. Prices
+// round against the trader, or to the nearest cent without costs.
+func (b *Broker) buyBase(p Price) money.Cents {
+	if b.cfg.NoCosts {
+		return money.Nearest(p.Ask)
+	}
+	return money.Up(p.Ask)
+}
+
 // buyPrice is the simulated execution price for a buy (ask + slippage,
 // rounded up), capped at the limit price.
 func (b *Broker) buyPrice(p Price, o broker.Order) money.Cents {
-	base := money.Up(p.Ask)
-	px := money.Max(money.Up(p.Ask*(1+b.cfg.SlippageBps/10000)), base+b.cfg.MinSlippageCents)
+	base := b.buyBase(p)
+	px := base
+	if !b.cfg.NoCosts {
+		px = money.Max(money.Up(p.Ask*(1+b.cfg.SlippageBps/10000)), base+b.cfg.MinSlippageCents)
+	}
 	if o.Type == broker.Limit {
 		px = money.Min(px, o.LimitPrice)
 	}
@@ -314,8 +335,11 @@ func (b *Broker) EstimateSell(p Price) money.Cents {
 
 // sellBase is the price a sell executes from before slippage: the bid,
 // capped by WorstPrice (a stop that was hit between polls).
-func sellBase(p Price, o broker.Order) money.Cents {
+func (b *Broker) sellBase(p Price, o broker.Order) money.Cents {
 	base := money.Down(p.Bid)
+	if b.cfg.NoCosts {
+		base = money.Nearest(p.Bid)
+	}
 	if o.WorstPrice > 0 {
 		base = money.Min(base, o.WorstPrice)
 	}
@@ -323,8 +347,11 @@ func sellBase(p Price, o broker.Order) money.Cents {
 }
 
 func (b *Broker) sellPrice(p Price, o broker.Order) money.Cents {
-	base := sellBase(p, o)
-	px := money.Min(money.Down(base.Dollars()*(1-b.cfg.SlippageBps/10000)), base-b.cfg.MinSlippageCents)
+	base := b.sellBase(p, o)
+	px := base
+	if !b.cfg.NoCosts {
+		px = money.Min(money.Down(base.Dollars()*(1-b.cfg.SlippageBps/10000)), base-b.cfg.MinSlippageCents)
+	}
 	if o.Type == broker.Limit {
 		px = money.Max(px, o.LimitPrice)
 	}
@@ -336,9 +363,9 @@ func (b *Broker) marketable(p Price, o broker.Order) bool {
 		return true
 	}
 	if o.Side == broker.Buy {
-		return money.Up(p.Ask) <= o.LimitPrice
+		return b.buyBase(p) <= o.LimitPrice
 	}
-	return sellBase(p, o) >= o.LimitPrice
+	return b.sellBase(p, o) >= o.LimitPrice
 }
 
 // fill executes as much of o as the price allows and updates the book.
@@ -366,7 +393,7 @@ func (b *Broker) fill(ctx context.Context, tx Tx, o *broker.Order, p Price, now 
 		fee = b.cfg.CommissionCents
 	}
 	if o.Side == broker.Buy {
-		px, base = b.buyPrice(p, *o), money.Up(p.Ask)
+		px, base = b.buyPrice(p, *o), b.buyBase(p)
 		if afford := money.SharesFor(acct.Cash-fee, px); qty > afford {
 			qty = max(afford, 0)
 			if !b.cfg.Fractional {
@@ -378,8 +405,10 @@ func (b *Broker) fill(ctx context.Context, tx Tx, o *broker.Order, p Price, now 
 			return tx.UpdateOrder(ctx, *o)
 		}
 	} else {
-		px, base = b.sellPrice(p, *o), sellBase(p, *o)
-		fee += money.Max(money.MulBpsUp(money.ValueDown(px, qty), b.cfg.SellFeeBps), 1)
+		px, base = b.sellPrice(p, *o), b.sellBase(p, *o)
+		if !b.cfg.NoCosts {
+			fee += money.Max(money.MulBpsUp(money.ValueDown(px, qty), b.cfg.SellFeeBps), 1)
+		}
 	}
 	return ApplyFill(ctx, tx, o, Execution{Qty: qty, Price: px, Base: base, Fee: fee, Bid: p.Bid, Ask: p.Ask, Source: p.Source, At: now})
 }
