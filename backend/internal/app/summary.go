@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jhedlund79/gopher-capital/backend/internal/alerts"
+	"github.com/jhedlund79/gopher-capital/backend/internal/autoinvest"
 	"github.com/jhedlund79/gopher-capital/backend/internal/card"
 	"github.com/jhedlund79/gopher-capital/backend/internal/daily"
 	"github.com/jhedlund79/gopher-capital/backend/internal/market"
@@ -109,6 +110,12 @@ func (a *App) summaryOf(ctx context.Context, date string) (rs []reports.Running,
 			upToDate = upToDate && p.LastDate >= date
 		}
 	}
+	if a.autoinvest != nil {
+		if real, pts, ok := a.autoinvest.Running(); ok {
+			rs = append(rs, monthlyInvesting(real, pts))
+			upToDate = upToDate && pts[len(pts)-1].Date >= date
+		}
+	}
 	// Its prices are final only after midnight, so it shows the close before
 	// and is not waited for.
 	if p := a.longterm.View().Portfolio; p != nil && p.Active {
@@ -119,6 +126,20 @@ func (a *App) summaryOf(ctx context.Context, date string) (rs []reports.Running,
 		rs = append(rs, reports.FromPoints("Long-term picks", pts, p.Capital))
 	}
 	return rs, spy, upToDate, nil
+}
+
+// monthlyInvesting describes the monthly plan. What was put in counts as its
+// start, and what was bought today is not a gain of today.
+func monthlyInvesting(real bool, pts []autoinvest.Point) reports.Running {
+	last := pts[len(pts)-1]
+	r := reports.Running{Name: "Monthly investing", Date: last.Date, Value: last.Value, Before: last.Cost, Start: last.Cost}
+	if n := len(pts); n > 1 {
+		r.Before = pts[n-2].Value + last.Cost - pts[n-2].Cost
+	}
+	if real {
+		r.Notes = append(r.Notes, "real money")
+	}
+	return r
 }
 
 func tradeCount(n, won int) string {

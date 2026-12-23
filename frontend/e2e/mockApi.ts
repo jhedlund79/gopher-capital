@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 
 import { autopilotFixture } from './autopilotMocks'
 import { longtermView } from './longtermMocks'
-import { dailyView, mixSimulation, monthlyReports, portfoliosView, rsuView } from './researchMocks'
+import { dailyView, mixSimulation, monthlyInvesting, monthlyReports, portfoliosView, rsuView } from './researchMocks'
 import { labFixture } from './labMocks'
 import { presetFixture, type ProfileId } from './presetMocks'
 import { marketContextFixture } from './marketContextMocks'
@@ -130,6 +130,7 @@ export async function mockApi(page: Page, opts: { autoToken?: boolean } = {}) {
       case p === '/longterm': return json(longtermView)
       case p === '/daily': return json(dailyView)
       case p === '/portfolios': return json(portfoliosView)
+      case p === '/autoinvest': return json(monthlyInvesting)
       case p === '/scoreboard': return json(scoreboard)
       case p === '/rsu': return json(rsuView)
       case p === '/health': return json(health)

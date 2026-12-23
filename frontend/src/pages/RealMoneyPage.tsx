@@ -21,6 +21,9 @@ export function RealMoneyPage() {
     <div className="space-y-6">
       <ApiTokenField state={token} onChange={setToken} />
       <LiveTradingCard token={token} />
+      <p className="text-muted-foreground text-sm">
+        This is the lock of the trading strategy. <a className="text-foreground underline underline-offset-4" href="#/monthly-investing">Monthly investing</a> has its own account, lock and spending limit.
+      </p>
       {settings.kind === 'ready' && (
         <LiveReadinessCard tradingMode={settings.data.trading_mode} liveEnabled={settings.data.live_trading_enabled} />
       )}

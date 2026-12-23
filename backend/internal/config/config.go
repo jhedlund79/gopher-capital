@@ -92,6 +92,15 @@ type Config struct {
 	// API key id (account "key_id") and secret (account "secret").
 	LiveKeychainService string
 
+	// Monthly investing (D-077) has its own Alpaca account, apart from the
+	// trading strategy's: off, paper or live. Live also needs keys in the
+	// Keychain, AutoinvestDryRun=false and Jason's arming.
+	AutoinvestMode            string
+	AutoinvestDryRun          bool
+	AutoinvestPaperKeyID      string
+	AutoinvestPaperSecretKey  string
+	AutoinvestKeychainService string
+
 	// Risk limits (dollars unless noted; PROJECT.md §6 defaults).
 	RiskMaxOpenPositions int
 	RiskMaxExposure      float64
@@ -300,6 +309,11 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		LiveMaxCapitalIgnored:     get("LIVE_MAX_CAPITAL", ""),
 		LiveDryRun:                atob("LIVE_DRY_RUN", "true"),
 		LiveKeychainService:       get("LIVE_KEYCHAIN_SERVICE", "gopher-capital-alpaca-live"),
+		AutoinvestMode:            get("AUTOINVEST_MODE", "off"),
+		AutoinvestDryRun:          atob("AUTOINVEST_DRY_RUN", "true"),
+		AutoinvestPaperKeyID:      get("AUTOINVEST_PAPER_KEY_ID", ""),
+		AutoinvestPaperSecretKey:  get("AUTOINVEST_PAPER_SECRET_KEY", ""),
+		AutoinvestKeychainService: get("AUTOINVEST_KEYCHAIN_SERVICE", "gopher-capital-autoinvest-live"),
 		PaperBrokerEnabled:        atob("PAPER_BROKER_ENABLED", "false"),
 		PaperBrokerStops:          atob("BROKER_PROTECTIVE_STOPS", "true"),
 		PaperTradeStream:          atob("BROKER_TRADE_STREAM", "true"),
@@ -401,6 +415,9 @@ func (c Config) validate() []error {
 	}
 	if c.LiveTradingEnabled && c.TradingMode != "live" {
 		errs = append(errs, errors.New("LIVE_TRADING_ENABLED=true is only valid with TRADING_MODE=live"))
+	}
+	if m := c.AutoinvestMode; m != "off" && m != "paper" && m != "live" {
+		errs = append(errs, fmt.Errorf("AUTOINVEST_MODE must be off, paper or live, got %q", m))
 	}
 	if !(c.MarketDataMonthlyCost >= 0 && c.MarketDataMonthlyCost <= 10000) {
 		errs = append(errs, fmt.Errorf("MARKET_DATA_MONTHLY_COST must be between 0 and 10000 dollars, got %v", c.MarketDataMonthlyCost))

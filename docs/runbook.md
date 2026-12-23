@@ -105,3 +105,27 @@ The live broker is built and locked. Nothing below happens unless you do it. Do 
 8. **Back to paper:** set `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, restart. The arming state is cleared at startup.
 
 While live, every autopilot change waits for your approval, and the AI stays advisory only.
+
+## Monthly investing (D-077)
+
+Buys a fund or a mix with a set amount every month and keeps it. It has its own Alpaca account, lock and spending limit, and does not depend on `TRADING_MODE`, so the trading run can stay on paper. It needs no paid data feed.
+
+**Test it with virtual money first**
+
+1. In the Alpaca dashboard, click the paper account number, choose *Open New Paper Account*, and generate API keys for the new account. Do not use the trading run's account: that run stops when it finds stocks it did not buy. The app compares the two account numbers and refuses the same one.
+2. In `.env` set `AUTOINVEST_PAPER_KEY_ID`, `AUTOINVEST_PAPER_SECRET_KEY` and `AUTOINVEST_MODE=paper`. Restart.
+3. On the *Monthly investing* page choose the fund or mix, the monthly amount, the spending limit and the day, and save. It buys on that day or the next trading day, from 30 minutes after the open. *Buy now* makes this calendar month's purchase right away while the market is open, in place of the scheduled one. If the Mac is off from that day until the month ends, that month is skipped, so a day early in the month is safer.
+
+**Real money, only when you want it**
+
+4. Open a separate live Alpaca account for it, switch off dividend reinvestment there, and transfer the money. Run `make autoinvest-keys`.
+5. In `.env` set `AUTOINVEST_MODE=live` and keep `AUTOINVEST_DRY_RUN=true`. Restart. Purchases are logged on the page and not sent.
+6. Set `AUTOINVEST_DRY_RUN=false`, restart, check the list under *Account and lock*, press *Arm with real money* and type the phrase, e.g. `ARM MONTHLY INVESTING WITH $100.00 A MONTH UP TO $1000.00`.
+
+**Afterwards**
+
+- `make autoinvest-disarm`, the button on the page or the kill switch stops purchases. None of them sells what the plan holds; *Sell* on the page does, one holding at a time, and pauses the plan.
+- A higher amount or limit, or another mix, disarms. Lower amounts keep it armed.
+- *Stopped: the account does not hold what the app bought* appears after a stock split, dividend reinvestment, a trade you made at Alpaca, or a new paper account. Check the account at Alpaca, then press *Use the account as it is*.
+- An order whose answer got lost is looked up at Alpaca by its id and never sent again.
+- Dividends stay in the account as cash and are used for later purchases. They are not in the result shown, nor in the SPY comparison.

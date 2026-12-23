@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"github.com/jhedlund79/gopher-capital/backend/internal/autoinvest"
 	"github.com/jhedlund79/gopher-capital/backend/internal/daily"
 	"github.com/jhedlund79/gopher-capital/backend/internal/invest"
 	"github.com/jhedlund79/gopher-capital/backend/internal/longterm"
@@ -94,6 +95,8 @@ type Options struct {
 	RSU *rsu.Service
 	// Invest serves the owner's paper portfolios (optional).
 	Invest *invest.Service
+	// Autoinvest serves monthly investing in its own account (optional).
+	Autoinvest *autoinvest.Service
 }
 
 // symbols returns the live universe, or static when no provider is set.
@@ -139,6 +142,7 @@ func NewHandler(o Options) http.Handler {
 	s.registerDaily(mux)
 	s.registerRSU(mux)
 	s.registerInvest(mux)
+	s.registerAutoinvest(mux)
 	if o.Ops != nil {
 		mux.HandleFunc("GET /api/v1/ops", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, o.Ops(r.Context()))
