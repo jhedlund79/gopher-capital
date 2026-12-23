@@ -295,7 +295,7 @@ export function MonthlyInvestingPage() {
   const close = () => setOpen(null)
   return (
     <div className="space-y-6">
-      <Disclaimer title={v.mode === 'live' ? 'This page can use real money.' : 'Virtual money until you switch to real money.'}>
+      <Disclaimer title={v.mode === 'live' ? (v.lock.armed && !v.dry_run ? 'Real money: purchases are armed.' : 'Set up for real money, nothing is bought until you arm it.') : 'Virtual money until you switch to real money.'}>
         Buys a fund or a mix with the same amount every month and keeps it. No forecasts, no AI and no paid data feed. Funds can lose value for years. Dividends stay as cash and are left out of both results. Not financial advice.
       </Disclaimer>
       <ApiTokenField state={token} onChange={setToken} />

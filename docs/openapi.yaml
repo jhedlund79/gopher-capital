@@ -15,6 +15,27 @@ components:
       type: http
       scheme: bearer
   schemas:
+    MonthlyPlan:
+      type: object
+      required: [holdings, amount_cents, limit_cents, day, on]
+      properties:
+        holdings: { type: array, minItems: 1, maxItems: 10, items: { type: object, required: [symbol, weight_bps], properties: { symbol: { type: string }, weight_bps: { type: integer, minimum: 1, maximum: 10000 } } } }
+        amount_cents: { type: integer, minimum: 100 }
+        limit_cents: { type: integer, maximum: 10000000, description: The most that is ever invested in total }
+        day: { type: integer, minimum: 1, maximum: 28 }
+        "on": { type: boolean }
+    MonthlyInvesting:
+      type: object
+      description: See MonthlyView in frontend/src/types/autoinvest.ts
+      properties:
+        mode: { type: string, enum: ["off", paper, live] }
+        dry_run: { type: boolean }
+        connected: { type: boolean }
+        can_arm: { type: boolean }
+        halted: { type: boolean }
+        blocked: { type: string }
+        next_date: { type: string, format: date }
+        plan: { oneOf: [{ $ref: "#/components/schemas/MonthlyPlan" }, { type: "null" }] }
     LongtermView:
       type: object
       description: See frontend/src/types/longterm.ts for the full shape.
@@ -2361,6 +2382,81 @@ paths:
         "202": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DailyView" } } } }
         "401": { description: Missing or invalid token }
         "409": { description: None is running, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /autoinvest:
+    get:
+      summary: Monthly investing (D-077) - its plan, lock, holdings and purchases
+      operationId: getMonthlyInvesting
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyInvesting" } } } }
+  /autoinvest/plan:
+    put:
+      summary: Save the plan. A higher amount or limit, or another mix, disarms
+      operationId: saveMonthlyPlan
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyPlan" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyInvesting" } } } }
+        "400": { description: Invalid JSON, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: Refused; the error says why, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: Alpaca could not be reached, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /autoinvest/arm:
+    post:
+      summary: Allow real purchases. Needs the exact phrase and every requirement met
+      operationId: armMonthlyInvesting
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [phrase], properties: { phrase: { type: string } } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyInvesting" } } } }
+        "400": { description: Invalid JSON, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: Refused; the error says why, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: Alpaca could not be reached, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /autoinvest/disarm:
+    post:
+      summary: Stop real purchases now. Nothing is sold
+      operationId: disarmMonthlyInvesting
+      security: [{ bearerToken: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyInvesting" } } } }
+        "400": { description: Invalid JSON, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: Refused; the error says why, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: Alpaca could not be reached, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /autoinvest/buy:
+    post:
+      summary: Make this month's purchase now (market open). A month is bought once
+      operationId: buyMonthNow
+      security: [{ bearerToken: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyInvesting" } } } }
+        "400": { description: Invalid JSON, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: Refused; the error says why, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: Alpaca could not be reached, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /autoinvest/sell:
+    post:
+      summary: Sell everything of one holding at the market price and pause the plan
+      operationId: sellMonthlyHolding
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [symbol], properties: { symbol: { type: string } } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyInvesting" } } } }
+        "400": { description: Invalid JSON, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: Refused; the error says why, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: Alpaca could not be reached, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /autoinvest/accept:
+    post:
+      summary: Take over what the account holds after a difference stopped purchases
+      operationId: acceptMonthlyAccount
+      security: [{ bearerToken: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyInvesting" } } } }
+        "400": { description: Invalid JSON, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: Refused; the error says why, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: Alpaca could not be reached, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /portfolios:
     get:
       summary: The owner's paper portfolios (D-070, virtual money) and the ready-made mixes

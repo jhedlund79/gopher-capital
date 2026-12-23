@@ -34,6 +34,7 @@ With the default limits it holds at most two stocks, puts no more than $500 to w
 - The daily strategy page has four simple rules that decide once a day, after the close, so Alpaca's free data is enough. One of them just buys the S&P 500 and holds it.
 - Long-term picks ranks about 110 large US stocks each month on price history and recent news, and lists the top 10. You can follow the list with virtual money. It's research, not financial advice.
 - Each stock on that list is now marked Buy or Watch, with the reasons. A Buy needs a ranking that has beaten SPY and the average stock on the list in tests on past prices, plus recent news that the local AI rates as good or neutral. If the test or the news check is missing, the stock stays on Watch. The app follows every Buy for six months to see how it did against SPY.
+- Monthly investing buys an S&P 500 fund, or a mix you choose, with the same amount every month and keeps it. It uses its own Alpaca account, paper first. It can use real money later, with its own lock and spending limit, and it doesn't need the paid data feed.
 - The company stock page tracks RSU vests, taxes withheld, sales and holding periods. It imports CSV or Excel files you download from Morgan Stanley at Work and never asks for that login.
 - After each trading day, one card on your phone shows how every running strategy did. It needs a free [ntfy](https://ntfy.sh) topic in Settings.
 - A monthly report compares your results with the S&P 500 and can be sent to your phone.
@@ -44,11 +45,13 @@ With the default limits it holds at most two stocks, puts no more than $500 to w
 
 ## Results so far
 
-The results don't justify using real money yet. In a backtest of 2026 the intraday strategy lost 24.9%, and its trading costs were about as large as the loss. The best of the three daily rules tested from 2017 to 2026 made 9.0% a year, while SPY made 14.2%. [DECISIONS.md](DECISIONS.md) has the details under D-067. The long-term ranking did better over five years of past prices: its picks gained 12.8% on average over six months, against 7.3% for SPY. Only 51% of them beat SPY, so a few big winners made the difference, and the test uses today's large companies, which flatters the result (D-071). A 30-day run on an Alpaca paper account is in progress and ends on 2027-01-19.
+The results don't justify using real money yet. In a backtest of 2026 the intraday strategy lost 24.9%, and its trading costs were about as large as the loss. The best of the three daily rules tested from 2017 to 2026 made 9.0% a year, while SPY made 14.2%. [DECISIONS.md](DECISIONS.md) has the details under D-067. The long-term ranking did better over five years of past prices: its picks gained 12.8% on average over six months, against 7.3% for SPY. Only 51% of them beat SPY, so a few big winners made the difference, and the test uses today's large companies, which flatters the result (D-071). A 30-day run on an Alpaca paper account is in progress and ends on 2027-01-21.
 
 ## Safety
 
 To trade real money you need two settings in `.env`, live keys in the macOS Keychain and every item on a readiness checklist met. You then have to switch off a dry-run setting that blocks all orders, and type a phrase to arm it. The money at risk is capped at $1,000 for the strategy and another $1,000 for stocks you buy yourself. You can change both limits on the Real money page, and raising either one means arming again.
+
+Monthly investing has a separate lock. It needs its own live Alpaca account, a month bought on paper first and a typed phrase that names the monthly amount and the total limit. [The runbook](docs/runbook.md) has the steps. The kill switch stops its purchases but doesn't sell what it holds, and it has no loss limit: a fund you keep for years can fall a lot in between.
 
 A kill switch blocks new trades from the dashboard, the terminal or, once you set it up, your phone. Trading also stops at a daily or weekly loss limit, or when the account falls too far from its peak. On an Alpaca account, each position the strategy opens has a stop order waiting at Alpaca, so it stays protected if the Mac goes offline.
 
@@ -212,6 +215,7 @@ Settings come from environment variables, optionally loaded from `.env` (real en
 | `LOG_LEVEL` | `info` | debug, info, warn, error |
 | `TRADING_MODE` | `simulation` | `simulation`, `paper` or `live`. `paper` sends orders to Alpaca's paper account only with `PAPER_BROKER_ENABLED=true` |
 | `LIVE_TRADING_ENABLED` | `false` | Real money. Only accepted with `TRADING_MODE=live`; see [the runbook](docs/runbook.md) |
+| `AUTOINVEST_MODE` | `off` | Monthly investing: `off`, `paper` or `live`, in its own Alpaca account; see [the runbook](docs/runbook.md) |
 | `FRONTEND_DIR` | empty | Also serve the built dashboard (e.g. `frontend/dist`) from the API server; set by the launchd agent |
 
 Never commit `.env` or real API keys.
