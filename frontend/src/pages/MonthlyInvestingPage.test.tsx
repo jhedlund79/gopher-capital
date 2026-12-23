@@ -1,0 +1,126 @@
+import '@testing-library/jest-dom/vitest'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { resetTokenCache } from '@/lib/token'
+import { MonthlyInvestingPage } from '@/pages/MonthlyInvestingPage'
+import type { MonthlyView } from '@/types/autoinvest'
+
+vi.mock('@/components/CompareChart', () => ({ CompareChart: () => <div data-testid="compare-chart" /> }))
+
+const plan = { holdings: [{ symbol: 'SPY', weight_bps: 10_000 }], amount_cents: 10_000, limit_cents: 100_000, day: 1, on: true }
+const phrase = 'ARM MONTHLY INVESTING WITH $100.00 A MONTH UP TO $1000.00'
+const view = (over: Partial<MonthlyView> = {}): MonthlyView => ({
+  mode: 'paper', dry_run: false, connected: true, cash_cents: 50_000, plan, lock: { armed: false }, can_arm: false, requirements: [], test: null,
+  next_date: '2027-01-04', problems: [], halted: false, market_open: true, benchmark: 'SPY',
+  totals: { value_cents: 10_200, cost_cents: 10_000, gain_cents: 200, return: 0.02, benchmark_cents: 10_100, benchmark_return: 0.01, realized_cents: 0 },
+  holdings: [{ symbol: 'SPY', qty: 0.1379, cost_cents: 10_000, value_cents: 10_200 }], purchases: [], orders: [], points: [], dry_runs: [],
+  mixes: [{ id: 'sp500', name: 'S&P 500', horizon: 'long', description: 'One fund.', rebalance: 'none', holdings: [{ symbol: 'SPY', weight_bps: 10_000 }] }], ...over,
+})
+
+let calls: { url: string; init?: RequestInit }[]
+let current: MonthlyView
+let fail: string
+beforeEach(() => {
+  calls = []
+  fail = ''
+  resetTokenCache()
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+    calls.push({ url, init })
+    if (url.includes('/auth/local-token')) return Promise.resolve(new Response(JSON.stringify({ token: 'tok', configured: true })))
+    if (init?.method && fail) return Promise.resolve(new Response(JSON.stringify({ error: fail }), { status: 409 }))
+    return Promise.resolve(new Response(JSON.stringify(current)))
+  }))
+})
+afterEach(() => vi.unstubAllGlobals())
+const renderPage = () => render(<TooltipProvider><MonthlyInvestingPage /></TooltipProvider>)
+const sent = (path: string, method = 'POST') => JSON.parse(String(calls.find((c) => c.url.endsWith(path) && c.init?.method === method)?.init?.body ?? 'null'))
+const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+
+it('saves a first plan before any account is connected', async () => {
+  current = view({ mode: 'off', connected: false, plan: null, holdings: [], next_date: undefined })
+  renderPage()
+  const save = await screen.findByRole('button', { name: 'Save plan' })
+  await waitFor(() => expect(save).toBeEnabled())
+  expect(screen.getByTestId('monthly-mode')).toHaveTextContent('NOT CONNECTED')
+  expect(screen.getByLabelText('Ticker 1')).toHaveValue('SPY')
+  type('Every month ($)', '200')
+  type('Spending limit ($)', '100')
+  fireEvent.click(save)
+  expect(await screen.findByText(/at least the monthly amount/)).toBeInTheDocument()
+  expect(sent('/autoinvest/plan', 'PUT')).toBeNull()
+  type('Spending limit ($)', '2,400')
+  fireEvent.click(save)
+  await waitFor(() => expect(sent('/autoinvest/plan', 'PUT')).toEqual({ holdings: [{ symbol: 'SPY', weight_bps: 10_000 }], amount_cents: 20_000, limit_cents: 240_000, day: 1, on: true }))
+})
+
+it('buys the month and sells a holding only after a confirmation', async () => {
+  current = view()
+  renderPage()
+  expect(await screen.findByTestId('monthly-next')).toHaveTextContent('Next purchase')
+  const buy = screen.getByRole('button', { name: 'Buy now' })
+  await waitFor(() => expect(buy).toBeEnabled())
+  fireEvent.click(buy)
+  expect(sent('/autoinvest/buy')).toBeNull()
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Buy now' }))
+  await waitFor(() => expect(sent('/autoinvest/buy')).toEqual({}))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  fireEvent.click(screen.getByRole('button', { name: 'Sell' }))
+  const dialog = await screen.findByRole('dialog')
+  expect(dialog).toHaveTextContent('virtual money')
+  fail = 'the market is closed'
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Sell SPY' }))
+  expect(await within(dialog).findByText(/market is closed/)).toBeInTheDocument()
+  expect(sent('/autoinvest/sell')).toEqual({ symbol: 'SPY' })
+})
+
+it('arms only with the exact phrase and all requirements met', async () => {
+  const req = { title: 'Alerts reach a phone (ntfy)', met: false, detail: 'Not set up.' }
+  current = view({ mode: 'live', phrase, requirements: [req] })
+  const { unmount } = renderPage()
+  expect(await screen.findByTestId('monthly-requirements')).toHaveTextContent('Not set up.')
+  expect(screen.getByTestId('monthly-mode')).toHaveTextContent('LOCKED')
+  expect(screen.getByRole('button', { name: 'Arm with real money' })).toBeDisabled()
+  unmount()
+
+  current = view({ mode: 'live', phrase, can_arm: true, requirements: [{ ...req, met: true }] })
+  renderPage()
+  const arm = await screen.findByRole('button', { name: 'Arm with real money' })
+  await waitFor(() => expect(arm).toBeEnabled())
+  fireEvent.click(arm)
+  const dialog = await screen.findByRole('dialog')
+  type(`Type: ${phrase}`, 'arm monthly investing')
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Arm with real money' }))
+  expect(await within(dialog).findByText(/exactly as shown/)).toBeInTheDocument()
+  expect(sent('/autoinvest/arm')).toBeNull()
+  type(`Type: ${phrase}`, phrase)
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Arm with real money' }))
+  await waitFor(() => expect(sent('/autoinvest/arm')).toEqual({ phrase }))
+})
+
+it('disarms, and warns that a higher amount does too', async () => {
+  current = view({ mode: 'live', lock: { armed: true, armed_at: '2026-12-01T15:00:00Z' } })
+  renderPage()
+  const off = await screen.findByRole('button', { name: 'Disarm' })
+  await waitFor(() => expect(off).toBeEnabled())
+  expect(screen.queryByText(/disarms\. You arm again/)).not.toBeInTheDocument()
+  type('Every month ($)', '150')
+  expect(screen.getByText(/disarms\. You arm again/)).toBeInTheDocument()
+  fireEvent.click(off)
+  await waitFor(() => expect(sent('/autoinvest/disarm')).toEqual({}))
+})
+
+it('stops on a difference until the owner takes the account as it is', async () => {
+  current = view({ halted: true, problems: ['SPY: the account holds 1, the app bought 0.1379'], blocked: 'the account does not match' })
+  renderPage()
+  const box = await screen.findByTestId('monthly-halted')
+  expect(box).toHaveTextContent('the account holds 1')
+  expect(screen.getByRole('button', { name: 'Buy now' })).toBeDisabled()
+  const use = within(box).getByRole('button', { name: 'Use the account as it is' })
+  await waitFor(() => expect(use).toBeEnabled())
+  fireEvent.click(use)
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Use it' }))
+  await waitFor(() => expect(sent('/autoinvest/accept')).toEqual({}))
+})
