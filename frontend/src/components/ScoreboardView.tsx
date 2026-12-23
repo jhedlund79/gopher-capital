@@ -91,7 +91,31 @@ function Row({ r, reach }: { r: ScoreRow; reach: number }) {
   )
 }
 
-function Section({ id, title, about, s, empty, benchmark }: { id: string; title: string; about: string; s: ScoreSection; empty: React.ReactNode; benchmark: string }) {
+const link = 'underline underline-offset-4'
+
+/** Which tests the table lacks and where to run them. */
+function MissingTests({ rows }: { rows: ScoreRow[] }) {
+  const has = (kind: ScoreRow['kind']) => rows.some((r) => r.kind === kind)
+  const daily = <a className={link} href="#/daily?tab=backtest">Daily strategy</a>
+  const missing = [
+    !has('daily') && <li key="daily">Daily rules: run the test on {daily}.</li>,
+    !has('trading') && (
+      <li key="trading">
+        Current trading strategy: run a backtest with today's settings on <a className={link} href="#/backtest">Backtesting</a>, then the test on {daily}.
+      </li>
+    ),
+    !has('longterm') && <li key="longterm">Long-term picks: run the test on <a className={link} href="#/longterm?tab=backtest">Long-term picks</a>.</li>,
+  ].filter(Boolean)
+  if (missing.length === 0) return null
+  return (
+    <div className="text-muted-foreground text-sm" data-testid="missing-tests">
+      <p>Not tested yet:</p>
+      <ul className="list-disc space-y-1 pl-5">{missing}</ul>
+    </div>
+  )
+}
+
+function Section({ id, title, about, s, empty, benchmark, after }: { id: string; title: string; about: string; s: ScoreSection; empty: string; benchmark: string; after?: React.ReactNode }) {
   // One scale for the whole table, set by the luck ranges: a single ruinous
   // result would otherwise squeeze every other row into a dot.
   const ranges = s.rows.flatMap((r) => (r.luck_low === undefined || r.luck_high === undefined ? [] : [-r.luck_low, r.luck_high]))
@@ -125,6 +149,7 @@ function Section({ id, title, about, s, empty, benchmark }: { id: string; title:
             </Table>
           </>
         )}
+        {after}
         {!!s.left_out && (
           <p className="text-muted-foreground text-xs">
             Left out: {s.left_out} trading {s.left_out === 1 ? 'run' : 'runs'} stopped within a few days.
@@ -161,7 +186,7 @@ export function ScoreboardView() {
         about={`Each run next to the same money held in ${b.benchmark}, the fund that holds the S&P 500, over the same days.`} />
       <Section id="score-tests" title="Tests on past prices" benchmark={b.benchmark} s={b.tests}
         about="The same strategies over the longest history tested so far."
-        empty={<span>No tests yet. Run the backtests on <a className="underline underline-offset-4" href="#/daily?tab=backtest">Daily strategy</a> and <a className="underline underline-offset-4" href="#/longterm?tab=backtest">Long-term picks</a>.</span>} />
+        empty="No tests yet." after={<MissingTests rows={b.tests.rows} />} />
       <div className="text-muted-foreground space-y-1.5 text-xs">
         <p className="hidden lg:block">
           The gray bar is where a strategy without any skill ends up 9 times out of 10, given how much its results jump around. The blue dot is the

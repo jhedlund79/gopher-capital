@@ -409,4 +409,5 @@ Applies to every backtest, including those of the autopilot and the strategy lab
 - When several strategies are compared, the best one looks good by chance more often. The headline corrects for that (Sidak); the single rows do not.
 - The long-term test can never be called better than luck: it picks from today's large companies. A run that holds SPY itself is shown as the same as the S&P 500.
 - The page always says that 30 days is too short to prove a strategy works. It arms nothing and does not feed the profit check or the readiness list.
+- Tests that were never run are named below the table with a link to where they run (tribunal, 3ee2442), so a missing strategy is never silent.
 - Known limits: trading runs use SPY's stored prices without dividends (as in D-061); the t-test treats days as independent; strategies made in the Strategy lab are not listed until they trade in a run.

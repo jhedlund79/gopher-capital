@@ -24,6 +24,7 @@ it('shows each run next to the S&P 500 with what luck explains', async () => {
   expect(within(trading).getByRole('link')).toHaveAttribute('href', '#/performance?tab=run')
   expect(screen.getByTestId('score-daily')).toHaveTextContent('Too early')
   expect(within(screen.getByTestId('score-daily')).queryByRole('img')).toBeNull()
+  expect(screen.queryByTestId('missing-tests')).toBeNull()
   expect(screen.getByText(/1 trading run stopped within a few days/)).toBeInTheDocument()
 })
 
@@ -31,5 +32,14 @@ it('says what to do when nothing was tested yet', async () => {
   const none = { headline: 'No results yet.', rows: [] }
   show({ ...scoreboard, runs: none, tests: none })
   expect(await screen.findByText('No run has a closing value yet.')).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Daily strategy' })).toHaveAttribute('href', '#/daily?tab=backtest')
+  expect(screen.getByTestId('missing-tests')).toHaveTextContent(/Daily rules.*Current trading strategy.*Long-term picks/)
+})
+
+it('names the tests that are missing next to those that exist', async () => {
+  show({ ...scoreboard, tests: { ...scoreboard.tests, rows: scoreboard.tests.rows.filter((r) => r.kind === 'longterm') } })
+  const missing = await screen.findByTestId('missing-tests')
+  expect(missing).toHaveTextContent(/Daily rules.*Current trading strategy/)
+  expect(missing).not.toHaveTextContent('Long-term picks')
+  expect(within(missing).getAllByRole('link', { name: 'Daily strategy' })[0]).toHaveAttribute('href', '#/daily?tab=backtest')
+  expect(within(missing).getByRole('link', { name: 'Backtesting' })).toHaveAttribute('href', '#/backtest')
 })
