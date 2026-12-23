@@ -2,11 +2,11 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
 
+	"github.com/jhedlund79/gopher-capital/backend/internal/alerts"
 	"github.com/jhedlund79/gopher-capital/backend/internal/card"
 	"github.com/jhedlund79/gopher-capital/backend/internal/daily"
 	"github.com/jhedlund79/gopher-capital/backend/internal/market"
@@ -25,13 +25,16 @@ const (
 	// only the answer got lost, each try is one more copy.
 	summaryTries = 6
 	summaryWait  = 5 * time.Minute // before the second try, then doubling
+	// summaryAgain is the wait after a try that certainly did not arrive.
+	// Those are not limited: an outage may last all evening.
+	summaryAgain = 15 * time.Minute
 )
 
 // phoneRetry is a summary shown on this computer that the phone service has
 // not confirmed.
 type phoneRetry struct {
 	date  string
-	tries int
+	tries int // that may have arrived
 	next  time.Time
 }
 
@@ -176,14 +179,19 @@ func (a *App) summaryStep(ctx context.Context, now time.Time) (bool, error) {
 			a.log.Warn("daily summary card", "err", imgErr)
 		}
 		if al := a.alerts.SendImage(ctx, "daily_summary", title, text, img); slices.Contains(al.Failed, "ntfy") {
-			err = errors.New("the phone service did not confirm it")
+			err = al.Err
 		}
 	}
 	if err != nil {
 		r := &a.summaryRetry
-		r.date, r.tries = date, r.tries+1
+		r.date = date
+		wait := summaryAgain
+		if !alerts.NotDelivered(err) {
+			r.tries++
+			wait = summaryWait << (r.tries - 1)
+		}
 		if r.tries < summaryTries {
-			r.next = now.Add(summaryWait << (r.tries - 1))
+			r.next = now.Add(wait)
 			return false, fmt.Errorf("trying again at %s: %w", r.next.UTC().Format(time.RFC3339), err)
 		}
 		a.log.Warn("daily summary: giving up on the phone", "tries", r.tries, "err", err)

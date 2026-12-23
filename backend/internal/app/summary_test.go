@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -131,29 +132,42 @@ func TestDailySummaryTradingRun(t *testing.T) {
 }
 
 // A phone service that never answers when there is a picture gets the text
-// next, and one that never answers at all is not asked forever.
+// next, and one that never answers at all is not asked forever. One that
+// refuses or cannot be reached is asked until midnight.
 func TestDailySummaryPhoneWithoutAnswer(t *testing.T) {
 	for _, c := range []struct {
 		name            string
 		hangsOnText     bool
+		refuses, down   bool
 		pictures, texts int
-	}{{"picture", false, 1, 1}, {"everything", true, 1, summaryTries - 1}} {
+		done            bool
+	}{{name: "picture", pictures: 1, texts: 1, done: true},
+		{name: "everything", hangsOnText: true, pictures: 1, texts: summaryTries - 1, done: true},
+		{name: "refused", refuses: true, pictures: 1, texts: 28}, // 17:05 to 23:50, every 15 minutes
+		{name: "no connection", down: true}} {
 		t.Run(c.name, func(t *testing.T) {
 			ctx := context.Background()
-			var pictures, texts int
+			var pictures, texts atomic.Int32
 			ntfy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				_, _ = io.Copy(io.Discard, r.Body)
 				picture := r.Header.Get("Filename") != ""
 				if picture {
-					pictures++
+					pictures.Add(1)
 				} else {
-					texts++
+					texts.Add(1)
+				}
+				if c.refuses {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
 				}
 				if picture || c.hangsOnText {
 					panic(http.ErrAbortHandler) // received, but the answer is lost
 				}
 			}))
 			defer ntfy.Close()
+			if c.down {
+				ntfy.Close()
+			}
 			a := newTestApp(t, map[string]string{"ALERTS_NTFY_SERVER": ntfy.URL, "ALERTS_NTFY_TOPIC": "test-topic"})
 			if code, _, _ := call(t, a, "POST", "/api/v1/simulation/start", "tok", ""); code != http.StatusCreated {
 				t.Fatal("start failed")
@@ -165,11 +179,11 @@ func TestDailySummaryPhoneWithoutAnswer(t *testing.T) {
 				t.Fatal(err)
 			}
 			done := false
-			for at := evening; !done && at.Before(evening.Add(6*time.Hour)); at = at.Add(5 * time.Minute) {
+			for at := evening; !done && market.ExchangeDate(at) == date; at = at.Add(5 * time.Minute) {
 				done, _ = a.summaryStep(ctx, at)
 			}
-			if !done || pictures != c.pictures || texts != c.texts {
-				t.Errorf("done %v, %d pictures, %d texts", done, pictures, texts)
+			if done != c.done || int(pictures.Load()) != c.pictures || int(texts.Load()) != c.texts {
+				t.Errorf("done %v, %d pictures, %d texts", done, pictures.Load(), texts.Load())
 			}
 		})
 	}

@@ -13,6 +13,7 @@ import (
 	"io"
 	"log/slog"
 	"mime"
+	"net"
 	"net/http"
 	"os/exec"
 	"runtime"
@@ -35,6 +36,8 @@ type Alert struct {
 	Channels []string  `json:"channels"` // where it was delivered
 	// Failed lists wanted channels that did not accept it.
 	Failed []string `json:"failed,omitempty"`
+	// Err is why the phone is in Failed.
+	Err error `json:"-"`
 }
 
 // Recorder persists alerts (audit log). Optional.
@@ -119,7 +122,7 @@ func (n *Notifier) SendImage(ctx context.Context, kind, title, body string, png 
 	if wanted && cfg.NtfyTopic != "" && cfg.NtfyServer != "" {
 		if err := n.phone(ctx, cfg, a, png); err != nil {
 			n.log.Warn("ntfy alert failed", "err", err)
-			a.Failed = append(a.Failed, "ntfy")
+			a.Failed, a.Err = append(a.Failed, "ntfy"), err
 		} else {
 			a.Channels = append(a.Channels, "ntfy")
 		}
@@ -170,6 +173,14 @@ func (n *Notifier) Since(after int64) []Alert {
 
 // errRefused is an answer from the push service other than success.
 var errRefused = errors.New("refused")
+
+// NotDelivered tells whether err means that the message certainly did not
+// arrive: the service refused it, or there was no connection to it. After any
+// other error it may have arrived with only the answer lost.
+func NotDelivered(err error) bool {
+	var op *net.OpError
+	return errors.Is(err, errRefused) || errors.As(err, &op) && op.Op == "dial"
+}
 
 // phone sends a to the phone, with the picture if the server takes it: some
 // servers allow no attachments, or have a limit on them. Without an answer it
