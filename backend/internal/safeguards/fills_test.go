@@ -217,3 +217,40 @@ func TestFillWindowEdges(t *testing.T) {
 		t.Fatalf("local orders from %s must reach further back than the broker's from %s", localSince, remoteSince)
 	}
 }
+
+// Whole-cent rounding moves the average price of a fraction of a share by
+// several cents. That is not a mismatch, but a wrong price still is (D-081).
+func TestAveragePriceRounding(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		side   broker.Side
+		qty    string
+		local  money.Cents
+		remote string
+		ok     bool
+	}{
+		{"real META buy of 2026-12-23", broker.Buy, "0.34239", 72978, "729.758", true},
+		{"real META sell of 2026-12-23", broker.Sell, "0.34239", 72946, "729.474", true},
+		{"fraction, 10 cents off", broker.Buy, "0.34239", 72986, "729.758", false},
+		{"fraction, 10 cents under", broker.Sell, "0.34239", 72937, "729.474", false},
+		{"one share, 4 cents off", broker.Buy, "1", 10004, "100.00", true},
+		{"one share, 5 cents off", broker.Buy, "1", 10005, "100.00", false},
+		{"100 shares, 2 cents off", broker.Buy, "100", 10002, "100.00", true},
+		{"100 shares, 3 cents off", broker.Buy, "100", 10003, "100.00", false},
+		{"100 shares, 3 cents under", broker.Sell, "100", 9997, "100.00", false},
+	} {
+		q, err := parseQty(c.qty)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := fillMismatch(broker.Order{ID: "o", Symbol: "X", Side: c.side, FilledQty: q, AvgFillPrice: c.local},
+			alpacapaper.Order{FilledQty: c.qty, FilledAvgPrice: &c.remote})
+		if err != nil || (got == "") != c.ok {
+			t.Errorf("%s: %q, %v", c.name, got, err)
+		}
+	}
+	bad := "abc"
+	if _, err := fillMismatch(broker.Order{FilledQty: money.WholeShares(1)}, alpacapaper.Order{FilledQty: "1", FilledAvgPrice: &bad}); err == nil {
+		t.Error("an unreadable broker price counts as a match")
+	}
+}
