@@ -3,7 +3,7 @@
 // on the dashboard's Backtesting page). With -fetch it first downloads the
 // calendar and bars it needs from Alpaca (read-only market data).
 // With -no-costs it replays the range twice, with and without trading costs,
-// and prints both; nothing is saved (D-077).
+// and prints both; nothing is saved (D-079).
 // Run from the repository root: make backtest FROM=2026-11-01 TO=2026-11-30
 package main
 

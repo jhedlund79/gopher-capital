@@ -97,7 +97,7 @@ type Config struct {
 	// index bars visible at each simulated moment.
 	Regime *regime.Config
 	// NoCosts replays without spread, slippage, commission and fees, to see
-	// whether the strategies earn anything before costs (D-077). It is not
+	// whether the strategies earn anything before costs (D-079). It is not
 	// part of a Request, so the API, the comparisons, the autopilot and the
 	// strategy lab cannot ask for it, and such a run is never saved.
 	NoCosts bool

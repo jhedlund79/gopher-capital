@@ -372,7 +372,7 @@ func TestContinuousSessionKeepsRunning(t *testing.T) {
 }
 
 // Leaving costs out is refused on every market that is not a replay without
-// costs, so no paper or live run can do it (D-077).
+// costs, so no paper or live run can do it (D-079).
 func TestNoCostsOnlyInAReplay(t *testing.T) {
 	ev := newEnv(t, "", nil)
 	cfg := simulation.Config{Limits: risk.DefaultLimits(), Timeframe: "5Min", StartingCapital: 100000, DurationDays: 30}

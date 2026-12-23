@@ -1,6 +1,6 @@
 # NEXT_SESSION
 
-**Test without trading costs (branch `claude/project-thread-ey01rq`, 2026-12-23, D-077):** done on real prices: +1.23% without costs over 507 trades, no proven edge; -24.87% with costs. Waiting for Jason: retire the intraday strategy (stop developing it, never let it count toward real money) or keep it. The paper run goes on until 2027-01-21 either way.
+**Test without trading costs (branch `claude/project-thread-ey01rq`, 2026-12-23, D-079):** done on real prices: +1.23% without costs over 507 trades, no proven edge; -24.87% with costs. Waiting for Jason: retire the intraday strategy (stop developing it, never let it count toward real money) or keep it. The paper run goes on until 2027-01-21 either way.
 
 **Daily summary on the phone (branch `claude/project-thread-6sj29x`, 2026-12-22, D-076):** built and tested, no migration. One card per trading day after 17:00 New York time with every running strategy. Jason approved the PR, the tribunal review and the merge once its findings are fixed; he also said yes to installing it on his Mac after the merge. The tribunal findings on 09ed6f8 are fixed. It reaches the phone only when an ntfy topic is set in Settings → Alerts; none was set on 2026-12-22. After the install: check the first evening that the picture arrives on the phone; it was only tested against a fake ntfy server.
 

@@ -401,7 +401,7 @@ Applies to every backtest, including those of the autopilot and the strategy lab
 - The same numbers go along as text, for the lock screen and because ntfy.sh deletes pictures after 3 hours. A server that refuses the picture gets the text alone.
 - Company stock stays out, as in D-068: ntfy.sh is a public push service, and anyone who knows the topic can read it.
 
-## D-077 Backtest without trading costs — 2026-12-23
+## D-079 Backtest without trading costs — 2026-12-23
 - Jason approved a test of whether the intraday strategy earns anything before costs, and retiring it if it still loses. `make backtest NOCOSTS=1 ...` replays the same stored prices and settings twice, with costs and without, and prints both with the average trade in basis points.
 - **Without costs** means bid = ask = the last completed bar close, no slippage, commission or fees, fills rounded to the nearest cent. Amounts still round to whole cents (at most 2 cents a trade). Stops, risk limits, signals and timing are unchanged. The trades can still differ from the run with costs, because prices, sizes and the daily loss limit follow the account.
 - **How to read it, fixed before the first real run:** a loss or break-even means no edge; a gain within two standard errors of zero is not proven; a larger gain is an edge before costs, which still has to exceed the costs. Fewer than 30 trades is no answer.

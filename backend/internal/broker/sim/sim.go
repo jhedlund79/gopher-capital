@@ -71,7 +71,7 @@ type Config struct {
 	SellFeeBps float64
 	// NoCosts fills at the middle price with no slippage, commission or fees
 	// and ignores the costs above. Only for a backtest that asks whether a
-	// strategy earns anything before costs (D-077); the engine refuses it on
+	// strategy earns anything before costs (D-079); the engine refuses it on
 	// any market but a replay.
 	NoCosts bool
 	// PartialFills limits each fill to the displayed size at the touch.

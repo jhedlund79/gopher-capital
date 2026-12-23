@@ -241,7 +241,7 @@ func (a *App) Backtest(ctx context.Context, req backtest.Request, fetch bool) (b
 }
 
 // BacktestNoCosts replays req twice on the same stored prices and settings,
-// with trading costs and without (D-077). Neither run is saved, so a result
+// with trading costs and without (D-079). Neither run is saved, so a result
 // without costs can never be mistaken for how the strategy trades.
 func (a *App) BacktestNoCosts(ctx context.Context, req backtest.Request, fetch bool) (with, without backtest.Result, err error) {
 	if err := req.Validate(); err != nil {

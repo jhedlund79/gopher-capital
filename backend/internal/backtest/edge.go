@@ -7,7 +7,7 @@ import (
 	"github.com/jhedlund79/gopher-capital/backend/internal/broker"
 )
 
-// NoCostsWarning labels every run without trading costs (D-077).
+// NoCostsWarning labels every run without trading costs (D-079).
 const NoCostsWarning = "TEST WITHOUT TRADING COSTS: no spread, slippage, commission or fees. Nobody can trade like this, so the result only shows whether the strategy earns anything before costs."
 
 // Edge is what an average trade earned, as a share of the money put into it.
@@ -44,7 +44,7 @@ func EdgeOf(trades []broker.Trade) Edge {
 const edgeMinTrades = 30
 
 // NoCostsVerdict says what a run without costs means. The rule was fixed
-// before the first run on real prices (D-077): a strategy that loses or only
+// before the first run on real prices (D-079): a strategy that loses or only
 // breaks even without costs cannot be saved by cheaper trading, and a gain
 // within two standard errors of zero may be luck.
 func NoCostsVerdict(r Result) string {
