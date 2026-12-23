@@ -532,7 +532,8 @@ func (s *Service) buy(ctx context.Context, plan Plan, manual bool) error {
 		return nil
 	}
 	var errs []string
-	for _, part := range cur.Parts {
+	for i := range cur.Parts {
+		part := &cur.Parts[i]
 		n, today, open := b.sent(period, part.Symbol, s.today())
 		left := part.Amount - b.spent(period, part.Symbol)
 		if open || today || n >= tries || enough(left, part.Amount) {
@@ -540,6 +541,12 @@ func (s *Service) buy(ctx context.Context, plan Plan, manual bool) error {
 		}
 		if err := s.buyPart(ctx, plan, cur, part.Symbol, left, n); err != nil {
 			errs = append(errs, err.Error())
+			if part.Note != err.Error() { // not every minute again
+				s.o.Logger.Warn("monthly investing: not bought", "symbol", part.Symbol, "period", period, "reason", err)
+			}
+			part.Note = err.Error()
+		} else {
+			part.Note = ""
 		}
 	}
 	s.waiting = strings.Join(errs, " ")
@@ -649,6 +656,11 @@ func (s *Service) room(ctx context.Context, cost money.Cents) error {
 	if !ok {
 		return errors.New("there is no plan")
 	}
+	// An order sent a moment ago may have filled. Booking that first keeps it
+	// from being counted twice: as a holding and as an open order.
+	if err := s.settle(ctx); err != nil {
+		return errors.New("the open orders could not be read")
+	}
 	ps, err := s.o.API.Positions(ctx)
 	if err != nil {
 		return errors.New("the account could not be read")
@@ -657,10 +669,19 @@ func (s *Service) room(ctx context.Context, cost money.Cents) error {
 	if err != nil {
 		return errors.New("the account could not be read")
 	}
-	var in, open money.Cents
+	// Of each holding the higher cost counts, Alpaca's or the book's, because
+	// Alpaca's positions can be a moment behind a fill.
+	held := map[string]money.Cents{}
+	for _, h := range s.book.Holdings {
+		held[h.Symbol] = h.Cost
+	}
 	for _, p := range ps {
 		c := p.CostBasis.Cents()
-		in += max(c, -c)
+		held[p.Symbol] = max(held[p.Symbol], c, -c)
+	}
+	var in, open money.Cents
+	for _, c := range held {
+		in += c
 	}
 	for _, o := range s.book.Orders {
 		if o.Open && o.Side == "buy" {
@@ -712,6 +733,9 @@ func (s *Service) finish(ctx context.Context) {
 	b := s.book
 	for _, p := range b.Purchases {
 		p.Spent = b.spent(p.Period, "")
+		for i := range p.Parts {
+			p.Parts[i].Spent = b.spent(p.Period, p.Parts[i].Symbol)
+		}
 		if p.Done {
 			continue
 		}
@@ -787,8 +811,9 @@ func (s *Service) stopPurchase(ctx context.Context, note string) {
 }
 
 // BuyNow makes this calendar month's purchase right away, in place of the
-// scheduled one. A month is bought once.
-func (s *Service) BuyNow(ctx context.Context) error {
+// scheduled one. A month is bought once. seen is the mix and the amount the
+// owner was shown: if another plan is saved by now, nothing is bought.
+func (s *Service) BuyNow(ctx context.Context, seen Plan) error {
 	s.op.Lock()
 	defer s.op.Unlock()
 	if why := s.blocked(ctx, len(s.book.Halted) > 0); why != "" {
@@ -802,6 +827,9 @@ func (s *Service) BuyNow(ctx context.Context) error {
 		return refuse("%v", err)
 	}
 	plan, _ := s.currentPlan()
+	if plan.mix() != seen.mix() || plan.Amount != seen.Amount {
+		return refuse("nothing was bought: the saved plan is not the one you were shown. Check it and try again")
+	}
 	period := periodOf(now)
 	if p := s.book.purchase(period); p != nil {
 		return refuse("the purchase for %s was already made. Next: %s", period, s.book.next(plan, now, s.calendar(ctx), false))

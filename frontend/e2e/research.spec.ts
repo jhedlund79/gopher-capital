@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test'
 
 import { simView } from '../src/test/fixtures'
+import { emptyInstall } from './emptyMocks'
 import { mockApi } from './mockApi'
+import { monthlyInvesting } from './researchMocks'
 import { liveDryRunView } from './safeguardsMocks'
 
 test.beforeEach(async ({ page }) => mockApi(page))
@@ -141,4 +143,32 @@ test('reports page has the monthly report', async ({ page }) => {
   await page.getByRole('tab', { name: 'Monthly' }).click()
   await expect(page.getByTestId('monthly-reports')).toContainText('November 2026 report')
   if (process.env.SCREENS) await page.screenshot({ path: `${process.env.SCREENS}/monthly.png` })
+})
+
+test('a saved monthly plan keeps its name, is saved once and is what Buy now shows', async ({ page }) => {
+  const { mixes } = emptyInstall['/autoinvest'].body as { mixes: unknown } // the app's own list
+  let view = { ...monthlyInvesting, mixes, mode: 'paper', month_bought: false } as Record<string, unknown>
+  const saves: { holdings: { symbol: string }[] }[] = []
+  await page.route('**/api/v1/autoinvest', (route) => route.fulfill({ json: view }))
+  await page.route('**/api/v1/autoinvest/plan', (route) => {
+    const plan = route.request().postDataJSON()
+    saves.push(plan)
+    view = { ...view, plan, next_parts: plan.holdings.map((h: { symbol: string; weight_bps: number }) => ({ symbol: h.symbol, amount_cents: (plan.amount_cents * h.weight_bps) / 10_000, spent_cents: 0 })) }
+    return route.fulfill({ json: view })
+  })
+  await page.goto('/#/monthly-investing')
+  const what = page.getByLabel('What to buy')
+  const buy = page.getByRole('button', { name: 'Buy now' })
+  await expect(what).toContainText('Whole market')
+  await what.click()
+  await page.getByRole('option', { name: 'S&P 500' }).click()
+  await expect(page.getByTestId('monthly-plan')).toContainText('Not saved yet')
+  await expect(buy).toBeDisabled()
+  await page.getByRole('button', { name: 'Save plan' }).click()
+  await expect(page.getByTestId('monthly-plan')).toContainText('Saved: $100.00 a month in SPY.')
+  await expect(what).toContainText('S&P 500')
+  await page.waitForTimeout(1500)
+  expect(saves.map((s) => s.holdings.map((h) => h.symbol))).toEqual([['SPY']])
+  await buy.click()
+  await expect(page.getByTestId('monthly-buy-list')).toHaveText(/^SPYabout \$100.00$/)
 })

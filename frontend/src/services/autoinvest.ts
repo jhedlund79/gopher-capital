@@ -12,12 +12,14 @@ export const getMonthly = (signal?: AbortSignal) =>
 /** Saves the plan. A higher amount or limit, or another mix, disarms. */
 export const savePlan = (p: MonthlyPlan, token: string) => request<MonthlyView>('/autoinvest/plan', authed('PUT', token, p))
 
-/** Allows real purchases. The server checks everything again. */
-export const armMonthly = (phrase: string, token: string) => post('arm', token, { phrase })
+/** Allows real purchases of the plan that was shown. The server checks everything again. */
+export const armMonthly = (phrase: string, shown: MonthlyPlan, token: string) => post('arm', token, { phrase, holdings: shown.holdings })
 export const disarmMonthly = (token: string) => post('disarm', token)
 
-/** Makes this month's purchase right away; the server buys a month only once. */
-export const buyMonth = (token: string) => post('buy', token)
+/** Makes this month's purchase right away; the server buys a month only once,
+ * and nothing when the saved plan is no longer the one that was shown. */
+export const buyMonth = (shown: MonthlyPlan, token: string) =>
+  post('buy', token, { holdings: shown.holdings, amount_cents: shown.amount_cents })
 
 /** Sells everything of one holding and pauses the plan. */
 export const sellHolding = (symbol: string, token: string) => post('sell', token, { symbol })

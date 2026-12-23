@@ -70,15 +70,25 @@ func (s *server) registerAutoinvest(mux *http.ServeMux) {
 	})
 	change("POST /api/v1/autoinvest/arm", func(ctx context.Context, dec *json.Decoder) error {
 		var b struct {
-			Phrase string `json:"phrase"`
+			Phrase   string          `json:"phrase"`
+			Holdings []invest.Target `json:"holdings"` // as shown to the owner
 		}
 		if err := dec.Decode(&b); err != nil {
 			return badJSON{err}
 		}
-		return v.Arm(ctx, b.Phrase)
+		return v.Arm(ctx, b.Phrase, autoinvest.Plan{Targets: b.Holdings})
 	})
 	change("POST /api/v1/autoinvest/disarm", simple(func(ctx context.Context) error { return v.Disarm(ctx, "api") }))
-	change("POST /api/v1/autoinvest/buy", simple(v.BuyNow))
+	change("POST /api/v1/autoinvest/buy", func(ctx context.Context, dec *json.Decoder) error {
+		var b struct { // as shown to the owner
+			Holdings []invest.Target `json:"holdings"`
+			Amount   money.Cents     `json:"amount_cents"`
+		}
+		if err := dec.Decode(&b); err != nil {
+			return badJSON{err}
+		}
+		return v.BuyNow(ctx, autoinvest.Plan{Targets: b.Holdings, Amount: b.Amount})
+	})
 	change("POST /api/v1/autoinvest/accept", simple(v.Accept))
 	change("POST /api/v1/autoinvest/sell", func(ctx context.Context, dec *json.Decoder) error {
 		var b struct {

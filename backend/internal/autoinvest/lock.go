@@ -82,8 +82,9 @@ func (s *Service) Disarm(ctx context.Context, source string) error {
 	return s.save(ctx)
 }
 
-// Arm allows real purchases, up to the amounts in the phrase.
-func (s *Service) Arm(ctx context.Context, phrase string) error {
+// Arm allows real purchases, up to the amounts in the phrase. seen holds the
+// mix the owner was shown, which the phrase does not name.
+func (s *Service) Arm(ctx context.Context, phrase string, seen Plan) error {
 	switch {
 	case s.o.Mode != ModeLive:
 		return refuse("real money is not switched on: set AUTOINVEST_MODE=live in .env and restart")
@@ -108,6 +109,9 @@ func (s *Service) Arm(ctx context.Context, phrase string) error {
 	defer s.mu.Unlock()
 	if s.plan == nil || strings.Join(strings.Fields(phrase), " ") != Phrase(*s.plan) {
 		return refuse("the confirmation phrase does not match")
+	}
+	if s.plan.mix() != seen.mix() {
+		return refuse("not armed: the saved mix is not the one you were shown. Check it and try again")
 	}
 	var nb [16]byte
 	if _, err := rand.Read(nb[:]); err != nil {

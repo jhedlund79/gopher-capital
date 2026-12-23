@@ -97,6 +97,8 @@ type Order struct {
 type Part struct {
 	Symbol string      `json:"symbol"`
 	Amount money.Cents `json:"amount_cents"`
+	Spent  money.Cents `json:"spent_cents"`
+	Note   string      `json:"note,omitempty"` // why nothing was bought at the last try
 }
 
 // Purchase is one month's.
@@ -469,6 +471,8 @@ type View struct {
 	Blocked      string       `json:"blocked,omitempty"` // why nothing is bought now
 	Waiting      string       `json:"waiting,omitempty"` // what a due purchase waits for
 	NextDate     string       `json:"next_date,omitempty"`
+	NextParts    []Part       `json:"next_parts"`   // what Buy now or the next purchase buys, at today's values
+	MonthBought  bool         `json:"month_bought"` // this month's purchase was made or is running
 	Problems     []string     `json:"problems"`
 	Halted       bool         `json:"halted"`
 	Totals       Totals       `json:"totals"`
@@ -491,7 +495,7 @@ func (s *Service) View(ctx context.Context) View {
 	now := s.o.Now()
 	v := View{Mode: s.o.Mode, DryRun: s.o.Mode == ModeLive && s.o.DryRun, Connected: x.Connected, Error: x.Error, CheckedAt: x.Checked, Cash: x.Cash,
 		Plan: plan, Lock: lock, Test: test, Waiting: x.Waiting, Problems: x.Problems, Halted: len(x.Book.Halted) > 0, Totals: x.Book.totals(),
-		Holdings: x.Book.Holdings, Points: x.Book.Points, Benchmark: invest.Benchmark, Requirements: []Item{}}
+		Holdings: x.Book.Holdings, Points: x.Book.Points, Benchmark: invest.Benchmark, Requirements: []Item{}, NextParts: []Part{}, MonthBought: x.Book.purchase(periodOf(now)) != nil}
 	if v.Halted {
 		v.Problems = x.Book.Halted
 	}
@@ -513,6 +517,9 @@ func (s *Service) View(ctx context.Context) View {
 	if plan != nil {
 		if test != nil && test.Mix != plan.mix() {
 			v.Test = nil
+		}
+		if parts := allocate(plan.Amount, plan.Targets, x.Book.Holdings); parts != nil {
+			v.NextParts = parts
 		}
 		cal := s.calendar(ctx)
 		v.MarketOpen = cal != nil && cal.IsOpen(now)

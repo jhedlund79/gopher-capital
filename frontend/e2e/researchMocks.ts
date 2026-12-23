@@ -121,14 +121,14 @@ export const monthlyInvesting = {
     { title: 'Alerts reach a phone (ntfy)', met: true, detail: 'ntfy topic configured.' },
   ],
   test: { from: '2016-12-19', to: '2026-12-18', per_year: 0.112, worst_drop: 0.29, benchmark_per_year: 0.141, benchmark_worst_drop: 0.34 },
-  next_date: '2027-01-04', problems: [], halted: false,
+  next_date: '2027-01-04', month_bought: true, next_parts: [{ symbol: 'VTI', amount_cents: 5_962, spent_cents: 0 }, { symbol: 'VXUS', amount_cents: 3_003, spent_cents: 0 }, { symbol: 'BND', amount_cents: 1_035, spent_cents: 0 }], problems: [], halted: false,
   totals: { value_cents: 20_412, cost_cents: 19_958, gain_cents: 454, return: 0.0227, benchmark_cents: 20_510, benchmark_return: 0.0277, realized_cents: 0 },
   holdings: [
     { symbol: 'VTI', qty: 0.342118, cost_cents: 11_976, value_cents: 12_290 },
     { symbol: 'VXUS', qty: 0.801442, cost_cents: 5_986, value_cents: 6_121 },
     { symbol: 'BND', qty: 0.268103, cost_cents: 1_996, value_cents: 2_001 },
   ],
-  purchases: ['2026-12', '2026-11'].map((period) => ({ period, started_at: `${period}-02T15:00:00Z`, amount_cents: 10_000, spent_cents: 9_979, done: true, parts: ['VTI', 'VXUS', 'BND'].map((symbol) => ({ symbol, amount_cents: 0 })) })),
+  purchases: ['2026-12', '2026-11'].map((period) => ({ period, started_at: `${period}-02T15:00:00Z`, amount_cents: 10_000, spent_cents: 9_979, done: true, parts: [['VTI', 5_988], ['VXUS', 2_993], ['BND', 998]].map(([symbol, spent_cents]) => ({ symbol, amount_cents: spent_cents, spent_cents })) })),
   orders: [], dry_runs: [], market_open: true, benchmark: 'SPY',
   points: investDays.map((date, i) => {
     const cost = date < '2026-12-01' ? 9_979 : 19_958
