@@ -266,6 +266,9 @@ func (a *App) opsLoop(ctx context.Context) {
 	go a.ops.pinger.Run(ctx)
 	go a.ops.remote.Run(ctx)
 	a.awaitTradeStream(ctx, a.ops.streamWait)
+	if ctx.Err() != nil {
+		return // stopped while waiting: checks would only report the shutdown
+	}
 	a.selfCheck(ctx)
 	t := time.NewTicker(30 * time.Second)
 	defer t.Stop()

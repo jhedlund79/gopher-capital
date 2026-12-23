@@ -89,3 +89,28 @@ func TestStartupCheckWaitsForTradeStream(t *testing.T) {
 		})
 	}
 }
+
+// Stopping the app while it still waits for the stream is not a problem to
+// report.
+func TestStopWhileWaitingForTradeStreamDoesNotAlert(t *testing.T) {
+	a := newTestApp(t, nil)
+	ts, err := alpacapaper.NewTradeStream(alpacapaper.StreamConfig{KeyID: "k", SecretKey: "s", URL: "ws://127.0.0.1:1/stream"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.tradeStream = ts // never started, so it never connects
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); a.opsLoop(ctx) }()
+	time.Sleep(200 * time.Millisecond)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the loop did not stop")
+	}
+	var n int
+	if err := a.db.QueryRow(`SELECT count(*) FROM audit_events WHERE details LIKE '%Self-check:%'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("%d alerts while stopping, %v", n, err)
+	}
+}
