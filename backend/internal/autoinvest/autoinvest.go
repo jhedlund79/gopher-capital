@@ -1,16 +1,18 @@
-// Package autoinvest buys a fund, or a mix the owner chose, with a fixed
-// amount every month in its own Alpaca account (D-077). It holds what it buys;
-// only the owner sells.
+// Package autoinvest buys funds, or mixes the owner chose, with a fixed amount
+// every month in its own Alpaca account (D-077). There can be several plans;
+// they share the account, the lock and one total limit (D-082). It holds what
+// it buys; only the owner sells.
 //
 // It has nothing in common with the trading strategy's broker: its own
 // account and keys, its own switch (AUTOINVEST_MODE), its own lock and its own
 // spending limit. In live mode a purchase needs all of: AUTOINVEST_MODE=live,
 // live keys in the Keychain, AUTOINVEST_DRY_RUN=false and the owner's typed
-// phrase, which names the monthly amount and the limit. Nothing in the app arms
+// phrase, which names the monthly amount of all plans and the total limit. Nothing in the app arms
 // itself, and AI has no part in any of it.
 //
-// An order is saved before it is sent and has an id made from the month, so a
-// restart, a lost answer or an old database never buys twice.
+// An order is saved before it is sent and has an id made from the book, the
+// plan and the month, so a restart, a lost answer or an old database never
+// buys twice.
 package autoinvest
 
 import (
@@ -19,10 +21,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
-	"regexp"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -41,43 +42,26 @@ const (
 
 // Settings keys. Paper and real purchases are never in the same book.
 const (
-	keyPlan = "autoinvest.plan"
-	keyLock = "autoinvest.lock"
-	keyTest = "autoinvest.test"
-	keyBook = "autoinvest.book." // + mode
+	keyPlans   = "autoinvest.plans"
+	keyOldPlan = "autoinvest.plan" // the single plan before D-082
+	keyLock    = "autoinvest.lock"
+	keyTests   = "autoinvest.tests"
+	keyBook    = "autoinvest.book." // + mode
 )
 
 const (
 	maxHoldings             = 10
+	maxPlans                = 10
 	maxDay                  = 28
 	minOrder    money.Cents = 100
 	maxLimit    money.Cents = 10_000_000 // $100,000
 	keepPoints              = 2600       // ten years of trading days
 )
 
-// Plan is what the owner wants bought.
-type Plan struct {
-	Targets []invest.Target `json:"holdings"`
-	// Amount is invested every month, Limit is the most that may be invested
-	// at one time (what was paid for the holdings plus open purchases).
-	Amount money.Cents `json:"amount_cents"`
-	Limit  money.Cents `json:"limit_cents"`
-	Day    int         `json:"day"` // of the month, or the next trading day
-	On     bool        `json:"on"`
-}
-
-func (p Plan) mix() string {
-	parts := make([]string, len(p.Targets))
-	for i, t := range p.Targets {
-		parts[i] = fmt.Sprintf("%s:%d", t.Symbol, t.WeightBps)
-	}
-	slices.Sort(parts)
-	return strings.Join(parts, ",")
-}
-
 // Order is one order at Alpaca. It is saved before it is sent.
 type Order struct {
 	ClientID  string       `json:"client_id"`
+	Plan      int          `json:"plan"`
 	Period    string       `json:"period,omitempty"` // of a purchase
 	Symbol    string       `json:"symbol"`
 	Side      string       `json:"side"`
@@ -101,9 +85,11 @@ type Part struct {
 	Note   string      `json:"note,omitempty"` // why nothing was bought at the last try
 }
 
-// Purchase is one month's.
+// Purchase is one plan's in one month.
 type Purchase struct {
-	Period  string      `json:"period"` // YYYY-MM
+	Plan    int         `json:"plan"`
+	Name    string      `json:"plan_name"` // at the time
+	Period  string      `json:"period"`    // YYYY-MM
 	Started time.Time   `json:"started_at"`
 	Amount  money.Cents `json:"amount_cents"`
 	Manual  bool        `json:"manual,omitempty"` // the owner pressed Buy now
@@ -113,8 +99,11 @@ type Purchase struct {
 	Note    string      `json:"note,omitempty"`
 }
 
-// Holding is one position of the account.
+// Holding is what one plan bought of a symbol. Two plans can hold the same
+// one; the account has them as one position. Plan is 0 for something the owner
+// accepted that no plan buys.
 type Holding struct {
+	Plan   int          `json:"plan"`
 	Symbol string       `json:"symbol"`
 	Qty    money.Shares `json:"qty"`
 	Cost   money.Cents  `json:"cost_cents"`
@@ -132,6 +121,7 @@ type Point struct {
 // DryOrder is an order dry run logged instead of sending.
 type DryOrder struct {
 	At     time.Time   `json:"at"`
+	Plan   int         `json:"plan"`
 	Symbol string      `json:"symbol"`
 	Qty    string      `json:"qty"`
 	Limit  money.Cents `json:"limit_price_cents"`
@@ -139,14 +129,17 @@ type DryOrder struct {
 
 // Book is everything that happened in one account.
 type Book struct {
+	// ID is random and part of every order's id (adopt).
+	ID        string `json:"id,omitempty"`
 	AccountID string `json:"account_id,omitempty"`
-	// From is the first day a scheduled purchase may belong to: switching the
-	// plan on or arming never makes up for an earlier day.
-	From      string      `json:"from,omitempty"`
-	Holdings  []*Holding  `json:"holdings"`
-	Purchases []*Purchase `json:"purchases"` // oldest first
-	Orders    []*Order    `json:"orders"`    // oldest first
-	Points    []Point     `json:"points"`
+	// Starts is, per plan, the first day a scheduled purchase may belong to:
+	// switching a plan on or arming never makes up for an earlier day.
+	Starts    map[int]string `json:"starts,omitempty"`
+	From      string         `json:"from,omitempty"` // the same, from before there were several plans
+	Holdings  []*Holding     `json:"holdings"`
+	Purchases []*Purchase    `json:"purchases"` // oldest first
+	Orders    []*Order       `json:"orders"`    // oldest first
+	Points    []Point        `json:"points"`
 	// Realized is the result of everything sold.
 	Realized money.Cents `json:"realized_cents"`
 	// BenchShares is what the same money would have bought of SPY, BenchOwed
@@ -156,11 +149,12 @@ type Book struct {
 	BenchPrice  money.Cents  `json:"benchmark_price_cents"`
 	// Halted is set when the account does not hold what this book says; only
 	// the owner clears it.
-	Halted    []string   `json:"halted,omitempty"`
-	DryRuns   []DryOrder `json:"dry_runs,omitempty"`
-	DryPeriod string     `json:"dry_period,omitempty"`
-	// Warned is the last hold-up the owner was told about.
-	Warned string `json:"warned,omitempty"`
+	Halted  []string   `json:"halted,omitempty"`
+	DryRuns []DryOrder `json:"dry_runs,omitempty"`
+	// DryPeriods is, per plan, the last month logged in dry run.
+	DryPeriods map[int]string `json:"dry_periods,omitempty"`
+	// Warned is, per plan, the last hold-up the owner was told about.
+	Warned map[int]string `json:"warned_plans,omitempty"`
 }
 
 // Test is what the mix did in the past, next to SPY.
@@ -231,16 +225,16 @@ type Service struct {
 	problems  []string // the last comparison with the account
 	mismatch  int      // comparisons in a row that found a difference
 	refreshed time.Time
-	waiting   string
+	waiting   map[int]string // per plan
 	testAfter time.Time
 
-	// mu guards the plan, the lock and the snapshot the dashboard reads. It is
+	// mu guards the plans, the lock and the snapshot the dashboard reads. It is
 	// never held during a network call, so disarming does not wait.
-	mu   sync.Mutex
-	plan *Plan
-	lock Lock
-	test *Test
-	snap snapshot
+	mu    sync.Mutex
+	plans Plans
+	lock  Lock
+	tests map[string]Test // by mix
+	snap  snapshot
 }
 
 type snapshot struct {
@@ -250,7 +244,7 @@ type snapshot struct {
 	Cash      money.Cents
 	Problems  []string
 	Checked   *time.Time
-	Waiting   string
+	Waiting   map[int]string
 }
 
 // InputError is a message about what the owner asked for.
@@ -260,7 +254,7 @@ func (e InputError) Error() string { return string(e) }
 
 func refuse(format string, a ...any) error { return InputError(fmt.Sprintf(format, a...)) }
 
-// New loads the saved state. A live lock that does not match the plan or this
+// New loads the saved state. A live lock that does not match the plans or this
 // installation is taken off.
 func New(ctx context.Context, o Options) (*Service, error) {
 	if o.Store == nil {
@@ -278,16 +272,28 @@ func New(ctx context.Context, o Options) (*Service, error) {
 	if o.Audit == nil {
 		o.Audit = func(context.Context, string, map[string]any) {}
 	}
-	s := &Service{o: o, book: &Book{}, connErr: o.APIError}
+	s := &Service{o: o, book: &Book{}, connErr: o.APIError, waiting: map[int]string{}, tests: map[string]Test{}}
 	kv, err := o.Store.Settings(ctx)
 	if err != nil {
 		return nil, err
 	}
-	for key, into := range map[string]any{keyPlan: &s.plan, keyLock: &s.lock, keyTest: &s.test, keyBook + o.Mode: s.book} {
+	for key, into := range map[string]any{keyLock: &s.lock, keyTests: &s.tests, keyBook + o.Mode: s.book} {
 		if raw := kv[key]; raw != "" {
 			if err := json.Unmarshal([]byte(raw), into); err != nil {
 				return nil, fmt.Errorf("autoinvest: %s unreadable: %w", key, err)
 			}
+		}
+	}
+	if s.plans, err = loadPlans(kv); err != nil {
+		return nil, err
+	}
+	plans, changed, err := s.book.adopt(s.plans)
+	if err != nil {
+		return nil, err
+	}
+	if s.plans = plans; changed { // plans and book in one go: they name each other
+		if err := s.takeOver(ctx); err != nil {
+			return nil, err
 		}
 	}
 	if s.lock.Armed {
@@ -295,8 +301,8 @@ func New(ctx context.Context, o Options) (*Service, error) {
 		switch {
 		case o.Mode != ModeLive:
 			why = "monthly investing no longer uses real money"
-		case s.plan == nil || !s.lock.covers(*s.plan):
-			why = "the plan changed; arm again"
+		case !s.lock.covers(s.plans):
+			why = "the plans changed; arm again"
 		case !s.markerMatches():
 			why = "the arming record does not match this installation (database restored or copied?); arm again"
 		}
@@ -329,7 +335,7 @@ func (s *Service) save(ctx context.Context) error {
 // publish copies the state for the dashboard.
 func (s *Service) publish() {
 	b, _ := json.Marshal(s.book)
-	x := snapshot{Connected: s.connected, Error: s.connErr, Cash: s.cash, Problems: slices.Clone(s.problems), Waiting: s.waiting}
+	x := snapshot{Connected: s.connected, Error: s.connErr, Cash: s.cash, Problems: slices.Clone(s.problems), Waiting: maps.Clone(s.waiting)}
 	_ = json.Unmarshal(b, &x.Book)
 	if !s.refreshed.IsZero() {
 		t := s.refreshed.UTC()
@@ -338,95 +344,6 @@ func (s *Service) publish() {
 	s.mu.Lock()
 	s.snap = x
 	s.mu.Unlock()
-}
-
-func (s *Service) currentPlan() (Plan, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.plan == nil {
-		return Plan{}, false
-	}
-	return *s.plan, true
-}
-
-var symbolRE = regexp.MustCompile(`^[A-Z][A-Z.]{0,9}$`)
-
-func (p *Plan) clean() error {
-	if len(p.Targets) == 0 {
-		return refuse("pick at least one fund or stock")
-	}
-	if len(p.Targets) > maxHoldings {
-		return refuse("at most %d funds or stocks", maxHoldings)
-	}
-	sum, out := 0, []invest.Target{}
-	for _, t := range p.Targets {
-		t.Symbol = strings.ToUpper(strings.TrimSpace(t.Symbol))
-		if !symbolRE.MatchString(t.Symbol) {
-			return refuse("%q is not a ticker", t.Symbol)
-		}
-		if slices.ContainsFunc(out, func(x invest.Target) bool { return x.Symbol == t.Symbol }) {
-			return refuse("%s is in the list twice", t.Symbol)
-		}
-		if t.WeightBps < 1 || t.WeightBps > 10_000 {
-			return refuse("give %s a share above 0%% and up to 100%%", t.Symbol)
-		}
-		sum += t.WeightBps
-		out = append(out, t)
-	}
-	// Equal thirds add up to 99.99%.
-	if sum < 9_950 || sum > 10_000 {
-		return refuse("the shares add up to %.2f%%; they must add up to 100%%", float64(sum)/100)
-	}
-	p.Targets = out
-	switch {
-	case p.Amount < minOrder*money.Cents(len(out)):
-		return refuse("invest at least $1 a month for each fund or stock")
-	case p.Limit > maxLimit:
-		return refuse("the limit can be at most %s", maxLimit)
-	case p.Amount > p.Limit:
-		return refuse("the monthly amount is higher than the limit")
-	case p.Day < 1 || p.Day > maxDay:
-		return refuse("the day of the month must be 1 to %d", maxDay)
-	}
-	return nil
-}
-
-// SavePlan saves the plan. Raising the amount or the limit, or another mix,
-// disarms. What is held is never sold, and a purchase in progress stops.
-func (s *Service) SavePlan(ctx context.Context, p Plan) error {
-	if err := p.clean(); err != nil {
-		return err
-	}
-	// The plan and the lock change first, so a purchase running right now
-	// already meets them at its next order: a changed amount or mix stops it.
-	s.mu.Lock()
-	old := s.plan
-	changed := old == nil || old.mix() != p.mix() || old.Amount != p.Amount || old.Limit != p.Limit
-	var err error
-	if s.lock.Armed && !s.lock.covers(p) {
-		err = s.disarm(ctx, "the plan changed; arm again with the new amounts", "api")
-	}
-	if err == nil {
-		err = s.put(ctx, keyPlan, p)
-	}
-	if err == nil {
-		s.plan = &p
-	}
-	s.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	s.o.Audit(ctx, "autoinvest_plan", map[string]any{"mix": p.mix(), "amount_cents": int64(p.Amount), "limit_cents": int64(p.Limit), "day": p.Day, "on": p.On})
-	s.op.Lock()
-	defer s.op.Unlock()
-	if p.On && (old == nil || !old.On || old.Day != p.Day) {
-		s.book.From = s.today()
-	}
-	if old != nil && (changed || !p.On) {
-		s.stopPurchase(ctx, "stopped: the plan changed")
-	}
-	s.waiting = ""
-	return s.save(ctx)
 }
 
 // Totals of the account.
@@ -454,6 +371,18 @@ func (b *Book) totals() (t Totals) {
 	return t
 }
 
+// PlanView is a plan with what it holds and does next.
+type PlanView struct {
+	Plan
+	Value       money.Cents `json:"value_cents"`
+	Cost        money.Cents `json:"cost_cents"`
+	Test        *Test       `json:"test"`
+	Waiting     string      `json:"waiting,omitempty"` // what a due purchase waits for
+	NextDate    string      `json:"next_date,omitempty"`
+	NextParts   []Part      `json:"next_parts"`   // what Buy now or the next purchase buys, at today's values
+	MonthBought bool        `json:"month_bought"` // this month's purchase was made or is running
+}
+
 // View is GET /api/v1/autoinvest.
 type View struct {
 	Mode         string       `json:"mode"`
@@ -462,17 +391,14 @@ type View struct {
 	Error        string       `json:"error,omitempty"`
 	CheckedAt    *time.Time   `json:"checked_at,omitempty"`
 	Cash         money.Cents  `json:"cash_cents"`
-	Plan         *Plan        `json:"plan"`
+	Plans        []PlanView   `json:"plans"`
+	Limit        money.Cents  `json:"limit_cents"`   // of all plans together
+	Monthly      money.Cents  `json:"monthly_cents"` // of all plans, paused ones too
 	Lock         Lock         `json:"lock"`
 	Phrase       string       `json:"phrase,omitempty"`
 	CanArm       bool         `json:"can_arm"`
 	Requirements []Item       `json:"requirements"`
-	Test         *Test        `json:"test"`
 	Blocked      string       `json:"blocked,omitempty"` // why nothing is bought now
-	Waiting      string       `json:"waiting,omitempty"` // what a due purchase waits for
-	NextDate     string       `json:"next_date,omitempty"`
-	NextParts    []Part       `json:"next_parts"`   // what Buy now or the next purchase buys, at today's values
-	MonthBought  bool         `json:"month_bought"` // this month's purchase was made or is running
 	Problems     []string     `json:"problems"`
 	Halted       bool         `json:"halted"`
 	Totals       Totals       `json:"totals"`
@@ -489,17 +415,17 @@ type View struct {
 // View builds the dashboard view. It sends nothing to Alpaca.
 func (s *Service) View(ctx context.Context) View {
 	s.mu.Lock()
-	x, plan, lock, test := s.snap, s.plan, s.lock, s.test
+	x, plans, lock, tests := s.snap, s.plans, s.lock, s.tests
 	s.mu.Unlock()
 	lock.Nonce = ""
 	now := s.o.Now()
 	v := View{Mode: s.o.Mode, DryRun: s.o.Mode == ModeLive && s.o.DryRun, Connected: x.Connected, Error: x.Error, CheckedAt: x.Checked, Cash: x.Cash,
-		Plan: plan, Lock: lock, Test: test, Waiting: x.Waiting, Problems: x.Problems, Halted: len(x.Book.Halted) > 0, Totals: x.Book.totals(),
-		Holdings: x.Book.Holdings, Points: x.Book.Points, Benchmark: invest.Benchmark, Requirements: []Item{}, NextParts: []Part{}, MonthBought: x.Book.purchase(periodOf(now)) != nil}
+		Plans: []PlanView{}, Limit: plans.Limit, Monthly: plans.monthly(), Lock: lock, Problems: x.Problems, Halted: len(x.Book.Halted) > 0, Totals: x.Book.totals(),
+		Holdings: x.Book.Holdings, Points: x.Book.Points, Benchmark: invest.Benchmark, Requirements: []Item{}}
 	if v.Halted {
 		v.Problems = x.Book.Halted
 	}
-	v.Purchases, v.Orders, v.DryRuns = newest(x.Book.Purchases, 24), newest(x.Book.Orders, 24), newest(x.Book.DryRuns, 24)
+	v.Purchases, v.Orders, v.DryRuns = newest(x.Book.Purchases, 60), newest(x.Book.Orders, 24), newest(x.Book.DryRuns, 24)
 	if v.Holdings == nil {
 		v.Holdings = []*Holding{}
 	}
@@ -514,26 +440,33 @@ func (s *Service) View(ctx context.Context) View {
 			v.Mixes = append(v.Mixes, m)
 		}
 	}
-	if plan != nil {
-		if test != nil && test.Mix != plan.mix() {
-			v.Test = nil
+	cal := s.calendar(ctx)
+	v.MarketOpen = cal != nil && cal.IsOpen(now)
+	for _, p := range plans.List {
+		held := x.Book.of(p.ID)
+		pv := PlanView{Plan: p, Waiting: x.Waiting[p.ID], NextParts: allocate(p.Amount, p.Targets, held), MonthBought: x.Book.purchase(p.ID, periodOf(now)) != nil}
+		for _, h := range held {
+			pv.Value += h.Value
+			pv.Cost += h.Cost
 		}
-		if parts := allocate(plan.Amount, plan.Targets, x.Book.Holdings); parts != nil {
-			v.NextParts = parts
+		if t, ok := tests[p.mix()]; ok {
+			pv.Test = &t
 		}
-		cal := s.calendar(ctx)
-		v.MarketOpen = cal != nil && cal.IsOpen(now)
-		if plan.On {
-			v.NextDate = x.Book.next(*plan, now, cal, v.DryRun)
+		if pv.NextParts == nil {
+			pv.NextParts = []Part{}
 		}
+		if p.On {
+			pv.NextDate = x.Book.next(p, now, cal, v.DryRun)
+		}
+		v.Plans = append(v.Plans, pv)
 	}
 	v.Blocked = s.blocked(ctx, len(x.Book.Halted) > 0)
 	if s.o.Mode == ModeLive {
 		v.Requirements = s.requirements(ctx, x)
-		if plan != nil {
-			v.Phrase = Phrase(*plan)
+		if len(plans.List) > 0 {
+			v.Phrase = Phrase(plans)
 		}
-		v.CanArm = plan != nil && !lock.Armed && !s.o.DryRun && len(unmet(v.Requirements)) == 0
+		v.CanArm = len(plans.List) > 0 && !lock.Armed && !s.o.DryRun && len(unmet(v.Requirements)) == 0
 	}
 	return v
 }
@@ -567,30 +500,43 @@ func (s *Service) calendar(ctx context.Context) *market.Calendar {
 	return cal
 }
 
-// testMix looks the mix up on past prices once, and again after a change.
-func (s *Service) testMix(ctx context.Context) {
-	p, ok := s.currentPlan()
+// testMixes looks every plan's mix up on past prices once, and again after a
+// change.
+func (s *Service) testMixes(ctx context.Context) {
 	now := s.o.Now()
 	s.mu.Lock()
-	have := s.test != nil && ok && s.test.Mix == p.mix()
+	plans, have := s.plans, maps.Clone(s.tests)
 	s.mu.Unlock()
-	if !ok || have || s.o.Simulate == nil || now.Before(s.testAfter) {
+	if s.o.Simulate == nil || now.Before(s.testAfter) {
 		return
 	}
-	s.testAfter = now.Add(15 * time.Minute)
-	r, err := s.o.Simulate(ctx, p.Targets)
-	if err != nil {
-		s.o.Logger.Warn("monthly investing: test on past prices", "err", err)
+	tests, added := map[string]Test{}, false
+	for _, p := range plans.List {
+		mix := p.mix()
+		if t, ok := have[mix]; ok {
+			tests[mix] = t
+			continue
+		}
+		r, err := s.o.Simulate(ctx, p.Targets)
+		if err != nil {
+			s.o.Logger.Warn("monthly investing: test on past prices", "plan", p.ID, "err", err)
+			s.testAfter = now.Add(15 * time.Minute)
+			continue
+		}
+		tests[mix] = Test{Mix: mix, At: now.UTC(), From: r.From, To: r.To, PerYear: finite(r.Stats.CAGR), Drop: finite(r.Stats.MaxDrawdown),
+			BenchPerYear: finite(r.BenchmarkStats.CAGR), BenchDrop: finite(r.BenchmarkStats.MaxDrawdown)}
+		added = true
+	}
+	if !added {
 		return
 	}
-	t := &Test{Mix: p.mix(), At: now.UTC(), From: r.From, To: r.To, PerYear: finite(r.Stats.CAGR), Drop: finite(r.Stats.MaxDrawdown),
-		BenchPerYear: finite(r.BenchmarkStats.CAGR), BenchDrop: finite(r.BenchmarkStats.MaxDrawdown)}
-	if err := s.put(ctx, keyTest, t); err != nil {
+	if err := s.put(ctx, keyTests, tests); err != nil {
+		s.testAfter = now.Add(15 * time.Minute)
 		s.o.Logger.Warn("monthly investing: test on past prices", "err", err)
 		return
 	}
 	s.mu.Lock()
-	s.test = t
+	s.tests = tests
 	s.mu.Unlock()
 }
 

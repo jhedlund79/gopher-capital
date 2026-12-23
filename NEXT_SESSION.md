@@ -1,6 +1,6 @@
 # NEXT_SESSION
 
-**Monthly investing bought the wrong funds (branch `claude/project-thread-g54zn1`, 2026-12-23, end of D-077):** merged (PR 29) and installed on Jason's Mac 2026-12-23 at main 1cc5ac6. **Next exact task, a separate change Jason asked for:** several monthly plans at once. Keep the saved plan, one total limit over all plans, a lock as strict as now. Order ids must become unique per plan and purchase: today they are month, symbol and try, so after a reset (the paper book was reset by hand on 2026-12-23) buying VTI again in December would repeat an old id, and two plans with one fund would clash. A retry must still never buy twice. Also fix there (P3): `MonthlyInvestingPage` never clears `changed`, so a refresh that fails hours later shows the old answer to the last save instead of the newest data.
+**Several monthly plans (branch `claude/project-thread-g54zn1`, 2026-12-23, D-082):** built and tested, no migration. **Next exact task:** tribunal, then Jason's yes for merge and install. At the upgrade the saved plan becomes plan 1 and the SPY in Jason's paper account becomes a second, paused plan "S&P 500". After the install check that, that the account comparison is clean and that the mode is still paper. To run both, Jason raises the total limit and switches the S&P 500 plan on. The wrong-funds fix is PR 29, merged on 2026-12-23 (1cc5ac6).
 
 **False reconciliation halt (PR 28, D-081):** merged, installed 2026-12-23 at main 1cc5ac6, and the halt was lifted at 18:31 UTC; the next two comparisons with Alpaca were clean. Nothing left to do.
 

@@ -1,6 +1,7 @@
 package autoinvest
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -78,27 +79,38 @@ func slot(now time.Time, months, day int, cal *market.Calendar) (planned time.Ti
 	return planned, d.Format(time.DateOnly)
 }
 
-func (b *Book) purchase(period string) *Purchase {
+func (b *Book) purchase(plan int, period string) *Purchase {
 	for _, p := range b.Purchases {
-		if p.Period == period {
+		if p.Plan == plan && p.Period == period {
 			return p
 		}
 	}
 	return nil
 }
 
+// of is what a plan holds.
+func (b *Book) of(plan int) (out []*Holding) {
+	for _, h := range b.Holdings {
+		if h.Plan == plan {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
 // due tells whether the scheduled purchase of this month may start.
 func (b *Book) due(p Plan, now time.Time, cal *market.Calendar) bool {
 	planned, first := slot(now, 0, p.Day, cal)
 	today := market.ExchangeDate(now)
-	return b.From != "" && first >= b.From && today >= first && today <= planned.AddDate(0, 0, catchUp).Format(time.DateOnly)
+	start := b.Starts[p.ID]
+	return start != "" && first >= start && today >= first && today <= planned.AddDate(0, 0, catchUp).Format(time.DateOnly)
 }
 
 // next is the day of the next purchase.
 func (b *Book) next(p Plan, now time.Time, cal *market.Calendar, dry bool) string {
 	period := periodOf(now)
-	cur := b.purchase(period)
-	made := cur != nil || dry && b.DryPeriod == period
+	cur := b.purchase(p.ID, period)
+	made := cur != nil || dry && b.DryPeriods[p.ID] == period
 	if cur != nil && !cur.Done || !made && b.due(p, now, cal) {
 		day := now.In(market.Exchange)
 		if cal != nil {
@@ -110,7 +122,7 @@ func (b *Book) next(p Plan, now time.Time, cal *market.Calendar, dry bool) strin
 			return d.Format(time.DateOnly)
 		}
 	}
-	if _, first := slot(now, 0, p.Day, cal); !made && first > market.ExchangeDate(now) && first >= b.From {
+	if _, first := slot(now, 0, p.Day, cal); !made && first > market.ExchangeDate(now) && first >= b.Starts[p.ID] {
 		return first
 	}
 	_, first := slot(now, 1, p.Day, cal)
@@ -170,9 +182,9 @@ func final(status string) bool {
 	return false
 }
 
-func (b *Book) holding(sym string) *Holding {
+func (b *Book) holding(plan int, sym string) *Holding {
 	for _, h := range b.Holdings {
-		if h.Symbol == sym {
+		if h.Plan == plan && h.Symbol == sym {
 			return h
 		}
 	}
@@ -197,10 +209,10 @@ func (b *Book) apply(o *Order, r alpacapaper.Order) error {
 		}
 		total = money.Nearest(float64(avg) * qty.Float())
 		dq, dc := qty-o.Filled, total-o.Total
-		h := b.holding(o.Symbol)
+		h := b.holding(o.Plan, o.Symbol)
 		if o.Side == "buy" {
 			if h == nil {
-				h = &Holding{Symbol: o.Symbol}
+				h = &Holding{Plan: o.Plan, Symbol: o.Symbol}
 				b.Holdings = append(b.Holdings, h)
 			}
 			h.Qty, h.Cost, h.Value = h.Qty+dq, h.Cost+dc, h.Value+dc
@@ -344,11 +356,11 @@ func (s *Service) compare(account string, open []alpacapaper.Order, ps []alpacap
 			return fmt.Errorf("position %s: %w", p.Symbol, err)
 		}
 		seen[p.Symbol] = true
-		h := b.holding(p.Symbol)
-		have := money.Shares(0)
-		if h != nil {
-			have = h.Qty
-			h.Value = p.MarketValue.Cents()
+		own := b.owners(p.Symbol)
+		have := shares(own)
+		value := p.MarketValue.Cents()
+		for i, part := range split(value, own) {
+			own[i].Value = part
 		}
 		if d := qty - have; !busy[p.Symbol] && (d > qtySlack || d < -qtySlack) {
 			diff = append(diff, fmt.Sprintf("The account holds %s %s; the app bought %s.", qty, p.Symbol, have))
@@ -370,6 +382,64 @@ func (s *Service) compare(account string, open []alpacapaper.Order, ps []alpacap
 		s.o.Audit(context.Background(), "autoinvest_halted", map[string]any{"problems": diff})
 	}
 	return nil
+}
+
+// owners are the plans' holdings of one symbol.
+func (b *Book) owners(sym string) (out []*Holding) {
+	for _, h := range b.Holdings {
+		if h.Symbol == sym {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+func shares(own []*Holding) (sum money.Shares) {
+	for _, h := range own {
+		sum += h.Qty
+	}
+	return sum
+}
+
+// split divides an amount by the shares each one holds; the last gets the
+// cents that rounding leaves.
+func split(total money.Cents, own []*Holding) []money.Cents {
+	out, left, all := make([]money.Cents, len(own)), total, shares(own)
+	for i, h := range own {
+		out[i] = money.Prorate(total, h.Qty, all)
+		if i == len(own)-1 {
+			out[i] = left
+		}
+		left -= out[i]
+	}
+	return out
+}
+
+// share divides a position the owner accepted over the plans that hold it, by
+// their shares. What none holds goes to the first plan that buys it.
+func (s *Service) share(sym string, qty money.Shares, cost, value money.Cents) []*Holding {
+	own := s.book.owners(sym)
+	if len(own) == 0 {
+		h := &Holding{Symbol: sym, Qty: qty, Cost: cost, Value: value}
+		for _, p := range s.currentPlans().List {
+			if slices.ContainsFunc(p.Targets, func(t invest.Target) bool { return t.Symbol == sym }) {
+				h.Plan = p.ID
+				break
+			}
+		}
+		return []*Holding{h}
+	}
+	costs, values, all, left := split(cost, own), split(value, own), shares(own), qty
+	out := make([]*Holding, len(own))
+	for i, h := range own {
+		q := money.Shares(money.Prorate(money.Cents(qty), h.Qty, all))
+		if i == len(own)-1 {
+			q = left
+		}
+		left -= q
+		out[i] = &Holding{Plan: h.Plan, Symbol: sym, Qty: q, Cost: costs[i], Value: values[i]}
+	}
+	return out
 }
 
 // Accept takes the account as it is, after the owner looked at a difference
@@ -400,7 +470,7 @@ func (s *Service) Accept(ctx context.Context) error {
 		if qty <= 0 || p.Side == "short" {
 			return refuse("the account has borrowed %s shares. Close that at Alpaca first", p.Symbol)
 		}
-		held = append(held, &Holding{Symbol: p.Symbol, Qty: qty, Cost: p.CostBasis.Cents(), Value: p.MarketValue.Cents()})
+		held = append(held, s.share(p.Symbol, qty, p.CostBasis.Cents(), p.MarketValue.Cents())...)
 	}
 	before := b.totals().Cost
 	b.AccountID, b.Holdings, b.Halted = a.ID, held, nil
@@ -414,21 +484,23 @@ func (s *Service) Accept(ctx context.Context) error {
 	return s.save(ctx)
 }
 
-// Tick runs the plan. The app calls it every minute.
+// Tick runs the plans. The app calls it every minute.
 func (s *Service) Tick(ctx context.Context) {
 	if s.o.Mode == ModeOff {
 		return
 	}
-	s.testMix(ctx)
+	s.testMixes(ctx)
 	s.op.Lock()
 	defer s.op.Unlock()
 	if s.o.API == nil {
 		return
 	}
 	now := s.o.Now()
-	plan, ok := s.currentPlan()
-	if s.book.From == "" && ok && plan.On {
-		s.book.From = s.today()
+	plans := s.currentPlans().List
+	for _, p := range plans {
+		if p.On && s.book.Starts[p.ID] == "" {
+			s.book.Starts[p.ID] = s.today()
+		}
 	}
 	cal := s.calendar(ctx)
 	open := cal != nil && cal.IsOpen(now)
@@ -443,16 +515,21 @@ func (s *Service) Tick(ctx context.Context) {
 		return
 	}
 	if why := s.blocked(ctx, len(s.book.Halted) > 0); why != "" {
-		s.waiting = ""
+		clear(s.waiting)
 		s.cancelBuys(ctx, func(*Order) bool { return true })
 	} else if x, in := session(cal, now); in && now.After(x.Open.Add(afterOpen)) && now.Before(x.Close.Add(-beforeClose)) {
-		if err := s.buy(ctx, plan, false); err != nil {
-			s.waiting = err.Error()
-			s.warn(ctx, now, err)
+		for _, p := range plans {
+			if !p.On {
+				continue
+			}
+			if err := s.buy(ctx, p, false); err != nil {
+				s.waiting[p.ID] = err.Error()
+				s.warn(ctx, p, now, err)
+			}
 		}
 	}
 	// Left over when cancelling a stopped purchase failed at the time.
-	s.cancelBuys(ctx, func(o *Order) bool { p := s.book.purchase(o.Period); return p == nil || p.Done })
+	s.cancelBuys(ctx, func(o *Order) bool { p := s.book.purchase(o.Plan, o.Period); return p == nil || p.Done })
 	s.finish(ctx)
 	s.benchmark(ctx, open)
 	if evening {
@@ -470,18 +547,22 @@ func session(cal *market.Calendar, now time.Time) (market.Session, bool) {
 	return cal.SessionAt(now)
 }
 
-// warn tells the owner once a month per reason that a purchase is held up.
-func (s *Service) warn(ctx context.Context, now time.Time, err error) {
+// warn tells the owner once a month per plan and reason that a purchase is
+// held up.
+func (s *Service) warn(ctx context.Context, p Plan, now time.Time, err error) {
 	var hold holdUp
 	if !errors.As(err, &hold) {
 		return
 	}
 	key := periodOf(now) + ":" + hold.kind
-	if s.book.Warned == key {
+	if s.book.Warned[p.ID] == key {
 		return
 	}
-	s.book.Warned = key
-	s.o.Alert(ctx, "Monthly investing is waiting", hold.msg)
+	if s.book.Warned == nil {
+		s.book.Warned = map[int]string{}
+	}
+	s.book.Warned[p.ID] = key
+	s.o.Alert(ctx, "Monthly investing is waiting", p.Name+": "+hold.msg)
 }
 
 // holdUp is a reason that needs the owner, unlike a price that is missing for
@@ -497,7 +578,7 @@ func (s *Service) label() string {
 	return "Alpaca paper, virtual money"
 }
 
-// buy starts the month's purchase when it is due and sends the orders it still
+// buy starts a plan's purchase of the month when it is due and sends the orders it still
 // needs. manual is the owner's Buy now.
 func (s *Service) buy(ctx context.Context, plan Plan, manual bool) error {
 	b, now := s.book, s.o.Now()
@@ -505,20 +586,28 @@ func (s *Service) buy(ctx context.Context, plan Plan, manual bool) error {
 		return errors.New("the holdings are being checked again")
 	}
 	period := periodOf(now)
-	cur := b.purchase(period)
+	cur := b.purchase(plan.ID, period)
 	dry := s.o.Mode == ModeLive && s.o.DryRun
 	if cur == nil {
-		if !manual && (!b.due(plan, now, s.calendar(ctx)) || dry && b.DryPeriod == period) {
-			s.waiting = ""
+		if !manual && (!b.due(plan, now, s.calendar(ctx)) || dry && b.DryPeriods[plan.ID] == period) {
+			delete(s.waiting, plan.ID)
 			return nil
 		}
-		if in := b.totals().Cost; in+plan.Amount > plan.Limit {
-			return holdUp{"limit", fmt.Sprintf("%s is invested. Another %s would pass your limit of %s.", in, plan.Amount, plan.Limit)}
+		// What other plans still buy this month is spoken for.
+		limit, open, unsent := s.currentPlans().Limit, money.Cents(0), money.Cents(0)
+		for _, p := range b.Purchases {
+			if !p.Done && p.Period == period {
+				o, u := b.pending(p)
+				open, unsent = open+o, unsent+u
+			}
 		}
-		if s.cash < plan.Amount {
-			return holdUp{"cash", fmt.Sprintf("The account has %s to invest and %s is needed. Move money to Alpaca.", s.cash, plan.Amount)}
+		if in := b.totals().Cost + open + unsent; in+plan.Amount > limit {
+			return holdUp{"limit", fmt.Sprintf("%s is invested or being bought. Another %s would pass your total limit of %s.", in, plan.Amount, limit)}
 		}
-		cur = &Purchase{Period: period, Started: now.UTC(), Amount: plan.Amount, Manual: manual, Parts: allocate(plan.Amount, plan.Targets, b.Holdings)}
+		if free := max(0, s.cash-unsent); free < plan.Amount {
+			return holdUp{"cash", fmt.Sprintf("The account has %s to invest and %s is needed. Move money to Alpaca.", free, plan.Amount)}
+		}
+		cur = &Purchase{Plan: plan.ID, Name: plan.Name, Period: period, Started: now.UTC(), Amount: plan.Amount, Manual: manual, Parts: allocate(plan.Amount, plan.Targets, b.of(plan.ID))}
 		if len(cur.Parts) == 0 {
 			return errors.New("the money could not be divided over the mix")
 		}
@@ -528,37 +617,62 @@ func (s *Service) buy(ctx context.Context, plan Plan, manual bool) error {
 		b.Purchases = append(b.Purchases, cur)
 	}
 	if cur.Done {
-		s.waiting = ""
+		delete(s.waiting, plan.ID)
 		return nil
 	}
 	var errs []string
 	for i := range cur.Parts {
 		part := &cur.Parts[i]
-		n, today, open := b.sent(period, part.Symbol, s.today())
-		left := part.Amount - b.spent(period, part.Symbol)
+		n, today, open := b.sent(cur, part.Symbol, s.today())
+		left := part.Amount - b.spent(cur, part.Symbol)
 		if open || today || n >= tries || enough(left, part.Amount) {
 			continue
 		}
 		if err := s.buyPart(ctx, plan, cur, part.Symbol, left, n); err != nil {
 			errs = append(errs, err.Error())
 			if part.Note != err.Error() { // not every minute again
-				s.o.Logger.Warn("monthly investing: not bought", "symbol", part.Symbol, "period", period, "reason", err)
+				s.o.Logger.Warn("monthly investing: not bought", "plan", plan.ID, "symbol", part.Symbol, "period", period, "reason", err)
 			}
 			part.Note = err.Error()
 		} else {
 			part.Note = ""
 		}
 	}
-	s.waiting = strings.Join(errs, " ")
+	if s.waiting[plan.ID] = strings.Join(errs, " "); len(errs) == 0 {
+		delete(s.waiting, plan.ID)
+	}
 	return nil
+}
+
+// pending is what a running purchase can still cost: its open orders, and
+// what was not sent yet.
+func (b *Book) pending(p *Purchase) (open, unsent money.Cents) {
+	for _, part := range p.Parts {
+		left := part.Amount - b.spent(p, part.Symbol)
+		for _, o := range b.Orders {
+			if o.of(p) && o.Symbol == part.Symbol && o.Open {
+				open += o.Amount - o.Total
+				left -= o.Amount - o.Total
+			}
+		}
+		if !enough(left, part.Amount) {
+			unsent += left
+		}
+	}
+	return open, unsent
+}
+
+// of tells whether the order belongs to a purchase.
+func (o *Order) of(p *Purchase) bool {
+	return o.Side == "buy" && o.Plan == p.Plan && o.Period == p.Period
 }
 
 // enough: a limit order leaves a little, which is not worth another order.
 func enough(left, amount money.Cents) bool { return left < max(minOrder, amount/100) }
 
-func (b *Book) sent(period, sym, today string) (n int, onDay, open bool) {
+func (b *Book) sent(p *Purchase, sym, today string) (n int, onDay, open bool) {
 	for _, o := range b.Orders {
-		if o.Side == "buy" && o.Period == period && o.Symbol == sym {
+		if o.of(p) && o.Symbol == sym {
 			n++
 			onDay = onDay || market.ExchangeDate(o.CreatedAt) == today
 			open = open || o.Open
@@ -567,9 +681,9 @@ func (b *Book) sent(period, sym, today string) (n int, onDay, open bool) {
 	return n, onDay, open
 }
 
-func (b *Book) spent(period, sym string) (sum money.Cents) {
+func (b *Book) spent(p *Purchase, sym string) (sum money.Cents) {
 	for _, o := range b.Orders {
-		if o.Side == "buy" && o.Period == period && (sym == "" || o.Symbol == sym) {
+		if o.of(p) && (sym == "" || o.Symbol == sym) {
 			sum += o.Total
 		}
 	}
@@ -608,21 +722,28 @@ func (s *Service) logOnly(ctx context.Context, p *Purchase) error {
 		if err != nil {
 			return err
 		}
-		orders = append(orders, DryOrder{At: s.o.Now().UTC(), Symbol: part.Symbol, Qty: qty.String(), Limit: limit})
+		orders = append(orders, DryOrder{At: s.o.Now().UTC(), Plan: p.Plan, Symbol: part.Symbol, Qty: qty.String(), Limit: limit})
 	}
 	for _, o := range orders {
-		s.o.Audit(ctx, "autoinvest_dry_run_order", map[string]any{"symbol": o.Symbol, "qty": o.Qty, "limit_cents": int64(o.Limit)})
+		s.o.Audit(ctx, "autoinvest_dry_run_order", map[string]any{"plan": p.Plan, "symbol": o.Symbol, "qty": o.Qty, "limit_cents": int64(o.Limit)})
 	}
 	b := s.book
-	b.DryRuns, b.DryPeriod = append(b.DryRuns, orders...), p.Period
+	if b.DryPeriods == nil {
+		b.DryPeriods = map[int]string{}
+	}
+	b.DryRuns, b.DryPeriods[p.Plan] = append(b.DryRuns, orders...), p.Period
 	b.DryRuns = b.DryRuns[max(0, len(b.DryRuns)-100):]
-	s.waiting = ""
+	delete(s.waiting, p.Plan)
 	return nil
 }
 
 // buyPart sends one order, after checking everything once more against the
 // account itself.
 func (s *Service) buyPart(ctx context.Context, plan Plan, p *Purchase, sym string, amount money.Cents, n int) error {
+	// Alpaca refuses to buy what is being sold.
+	if slices.ContainsFunc(s.book.Orders, func(o *Order) bool { return o.Open && o.Side == "sell" && o.Symbol == sym }) {
+		return fmt.Errorf("waiting until the sale of %s is done", sym)
+	}
 	limit, qty, err := s.price(ctx, sym, amount)
 	if err != nil {
 		return err
@@ -631,7 +752,7 @@ func (s *Service) buyPart(ctx context.Context, plan Plan, p *Purchase, sym strin
 	if err := s.room(ctx, most); err != nil {
 		return err
 	}
-	o := &Order{ClientID: fmt.Sprintf("gc-monthly-%s-%s-%d", p.Period, sym, n+1), Period: p.Period, Symbol: sym, Side: "buy", Qty: qty.String(),
+	o := &Order{ClientID: fmt.Sprintf("gc-monthly-%s-%s-p%d-%s-%d", s.book.ID, p.Period, p.Plan, sym, n+1), Plan: p.Plan, Period: p.Period, Symbol: sym, Side: "buy", Qty: qty.String(),
 		Limit: limit, Amount: most, CreatedAt: s.o.Now().UTC(), Open: true, Status: "sending"}
 	s.book.Orders = append(s.book.Orders, o)
 	if err := s.save(ctx); err != nil { // never send what is not written down
@@ -640,7 +761,7 @@ func (s *Service) buyPart(ctx context.Context, plan Plan, p *Purchase, sym strin
 	}
 	// Asked last, so disarming, the kill switch or a new plan still stops this one.
 	why := s.blocked(ctx, len(s.book.Halted) > 0)
-	if cur, ok := s.currentPlan(); why == "" && (!ok || cur.mix() != plan.mix() || cur.Amount != p.Amount) {
+	if cur, ok := s.currentPlans().get(p.Plan); why == "" && (!ok || !cur.On || cur.mix() != plan.mix() || cur.Amount != p.Amount) {
 		why = "the plan changed"
 	}
 	if why != "" || ctx.Err() != nil {
@@ -650,12 +771,9 @@ func (s *Service) buyPart(ctx context.Context, plan Plan, p *Purchase, sym strin
 	return s.send(ctx, o)
 }
 
-// room checks the spending limit and the cash with what Alpaca says now.
+// room checks the total limit of all plans and the cash with what Alpaca says
+// now.
 func (s *Service) room(ctx context.Context, cost money.Cents) error {
-	plan, ok := s.currentPlan()
-	if !ok {
-		return errors.New("there is no plan")
-	}
 	// An order sent a moment ago may have filled. Booking that first keeps it
 	// from being counted twice: as a holding and as an open order.
 	if err := s.settle(ctx); err != nil {
@@ -673,7 +791,7 @@ func (s *Service) room(ctx context.Context, cost money.Cents) error {
 	// Alpaca's positions can be a moment behind a fill.
 	held := map[string]money.Cents{}
 	for _, h := range s.book.Holdings {
-		held[h.Symbol] = h.Cost
+		held[h.Symbol] += h.Cost
 	}
 	for _, p := range ps {
 		c := p.CostBasis.Cents()
@@ -688,8 +806,8 @@ func (s *Service) room(ctx context.Context, cost money.Cents) error {
 			open += o.Amount - o.Total // the rest is in the holdings
 		}
 	}
-	if in+open+cost > plan.Limit {
-		return fmt.Errorf("%s is invested or on order; %s more would pass your limit of %s", in+open, cost, plan.Limit)
+	if limit := s.currentPlans().Limit; in+open+cost > limit {
+		return fmt.Errorf("%s is invested or on order; %s more would pass your total limit of %s", in+open, cost, limit)
 	}
 	// Alpaca already takes open orders off the buying power, not off the cash.
 	if free := money.Min(a.Cash.Cents()-open, a.NonMarginableBuyingPower.Cents()); free < cost {
@@ -725,6 +843,9 @@ func (s *Service) send(ctx context.Context, o *Order) error {
 	if err = s.book.apply(o, r); err != nil {
 		s.o.Logger.Error("monthly investing: order", "err", err)
 	}
+	if o.Side == "buy" { // the next plan must not count on this money
+		s.cash = max(0, s.cash-max(o.Amount, o.Total))
+	}
 	return s.save(ctx)
 }
 
@@ -732,17 +853,17 @@ func (s *Service) send(ctx context.Context, o *Order) error {
 func (s *Service) finish(ctx context.Context) {
 	b := s.book
 	for _, p := range b.Purchases {
-		p.Spent = b.spent(p.Period, "")
+		p.Spent = b.spent(p, "")
 		for i := range p.Parts {
-			p.Parts[i].Spent = b.spent(p.Period, p.Parts[i].Symbol)
+			p.Parts[i].Spent = b.spent(p, p.Parts[i].Symbol)
 		}
 		if p.Done {
 			continue
 		}
 		done, short := true, []string{}
 		for _, part := range p.Parts {
-			n, today, open := b.sent(p.Period, part.Symbol, s.today())
-			if enough(part.Amount-b.spent(p.Period, part.Symbol), part.Amount) && !open {
+			n, today, open := b.sent(p, part.Symbol, s.today())
+			if enough(part.Amount-b.spent(p, part.Symbol), part.Amount) && !open {
 				continue
 			}
 			if open || today || n < tries {
@@ -751,14 +872,14 @@ func (s *Service) finish(ctx context.Context) {
 				short = append(short, part.Symbol)
 			}
 		}
-		if !done && periodOf(s.o.Now()) != p.Period && !b.openBuy() {
+		if !done && periodOf(s.o.Now()) != p.Period && !b.openBuy(p.Plan) {
 			done, short = true, []string{"the month ended"}
 		}
 		if !done {
 			continue
 		}
 		p.Done = true
-		body := fmt.Sprintf("%s invested for %s (%s).", p.Spent, p.Period, s.label())
+		body := fmt.Sprintf("%s: %s invested for %s (%s).", p.name(), p.Spent, p.Period, s.label())
 		if len(short) > 0 {
 			p.Note = "not everything could be bought: " + strings.Join(short, ", ")
 			body += " " + strings.ToUpper(p.Note[:1]) + p.Note[1:] + "."
@@ -767,8 +888,10 @@ func (s *Service) finish(ctx context.Context) {
 	}
 }
 
-func (b *Book) openBuy() bool {
-	return slices.ContainsFunc(b.Orders, func(o *Order) bool { return o.Open && o.Side == "buy" })
+func (p *Purchase) name() string { return cmp.Or(p.Name, "Your plan") }
+
+func (b *Book) openBuy(plan int) bool {
+	return slices.ContainsFunc(b.Orders, func(o *Order) bool { return o.Open && o.Side == "buy" && o.Plan == plan })
 }
 
 // cancelBuys cancels the open purchases that match.
@@ -795,24 +918,25 @@ func (s *Service) cancelBuys(ctx context.Context, match func(*Order) bool) {
 	}
 }
 
-// stopPurchase ends the purchase in progress because the owner changed their
-// mind. One that bought nothing is forgotten, so Buy now works again.
-func (s *Service) stopPurchase(ctx context.Context, note string) {
-	b := s.book
-	s.cancelBuys(ctx, func(*Order) bool { return true })
+// stopPurchases ends the purchases in progress, of one plan or of all (nil),
+// because the owner changed their mind. One that bought nothing is forgotten,
+// so Buy now works again.
+func (s *Service) stopPurchases(ctx context.Context, note string, plan *int) {
+	b, hit := s.book, func(id int) bool { return plan == nil || *plan == id }
+	s.cancelBuys(ctx, func(o *Order) bool { return hit(o.Plan) })
 	b.Purchases = slices.DeleteFunc(b.Purchases, func(p *Purchase) bool {
-		return !p.Done && !slices.ContainsFunc(b.Orders, func(o *Order) bool { return o.Period == p.Period })
+		return hit(p.Plan) && !p.Done && !slices.ContainsFunc(b.Orders, func(o *Order) bool { return o.of(p) })
 	})
 	for _, p := range b.Purchases {
-		if !p.Done {
-			p.Done, p.Note, p.Spent = true, note, b.spent(p.Period, "")
+		if hit(p.Plan) && !p.Done {
+			p.Done, p.Note, p.Spent = true, note, b.spent(p, "")
 		}
 	}
 }
 
-// BuyNow makes this calendar month's purchase right away, in place of the
-// scheduled one. A month is bought once. seen is the mix and the amount the
-// owner was shown: if another plan is saved by now, nothing is bought.
+// BuyNow makes one plan's purchase of this calendar month right away, in place
+// of the scheduled one. A plan buys once a month. seen is the mix and the amount the
+// owner was shown for the plan with its ID: if another plan is saved by now, nothing is bought.
 func (s *Service) BuyNow(ctx context.Context, seen Plan) error {
 	s.op.Lock()
 	defer s.op.Unlock()
@@ -826,16 +950,22 @@ func (s *Service) BuyNow(ctx context.Context, seen Plan) error {
 	if err := s.refresh(ctx); err != nil {
 		return refuse("%v", err)
 	}
-	plan, _ := s.currentPlan()
+	plan, ok := s.currentPlans().get(seen.ID)
+	if !ok {
+		return refuse("nothing was bought: this plan was removed")
+	}
+	if !plan.On {
+		return refuse("nothing was bought: %q is paused", plan.Name)
+	}
 	if plan.mix() != seen.mix() || plan.Amount != seen.Amount {
 		return refuse("nothing was bought: the saved plan is not the one you were shown. Check it and try again")
 	}
 	period := periodOf(now)
-	if p := s.book.purchase(period); p != nil {
+	if p := s.book.purchase(plan.ID, period); p != nil {
 		return refuse("the purchase for %s was already made. Next: %s", period, s.book.next(plan, now, s.calendar(ctx), false))
 	}
 	err := s.buy(ctx, plan, true)
-	msg := s.waiting
+	msg := s.waiting[plan.ID]
 	s.finish(ctx)
 	if serr := s.save(ctx); serr != nil {
 		return serr
@@ -843,15 +973,15 @@ func (s *Service) BuyNow(ctx context.Context, seen Plan) error {
 	if err != nil {
 		return refuse("%v", err)
 	}
-	if msg != "" && s.book.spent(period, "") == 0 && !s.book.openBuy() {
+	if p := s.book.purchase(plan.ID, period); msg != "" && p != nil && p.Spent == 0 && !s.book.openBuy(plan.ID) {
 		return refuse("nothing is bought yet: %s. The app keeps trying", msg)
 	}
 	return nil
 }
 
-// Sell sells everything of one holding at the market price and pauses the
-// plan. It needs no arming: a lock must not trap what is held.
-func (s *Service) Sell(ctx context.Context, sym string) error {
+// Sell sells everything one plan holds of a symbol at the market price and
+// pauses that plan. It needs no arming: a lock must not trap what is held.
+func (s *Service) Sell(ctx context.Context, plan int, sym string) error {
 	sym = strings.ToUpper(strings.TrimSpace(sym))
 	if s.o.API == nil || s.o.Mode == ModeOff {
 		return refuse("the Alpaca account is not connected")
@@ -868,19 +998,23 @@ func (s *Service) Sell(ctx context.Context, sym string) error {
 		return refuse("%v", err)
 	}
 	b := s.book
-	if b.holding(sym) == nil {
-		return refuse("the app holds no %s", sym)
+	if b.holding(plan, sym) == nil {
+		return refuse("this plan holds no %s", sym)
 	}
 	for _, o := range b.Orders {
-		if o.Open && o.Side == "sell" && o.Symbol == sym {
+		switch {
+		case !o.Open || o.Symbol != sym:
+		case o.Side == "sell" && o.Plan == plan:
 			return nil // already on its way
+		case o.Plan != plan: // Alpaca refuses both ways at once
+			return refuse("another plan has an open order for %s. Try again in a few minutes", sym)
 		}
 	}
-	if err := s.pause(ctx); err != nil {
+	if err := s.pause(ctx, plan); err != nil {
 		return err
 	}
-	s.stopPurchase(ctx, "stopped: "+sym+" was sold")
-	if b.openBuy() {
+	s.stopPurchases(ctx, "stopped: "+sym+" was sold", &plan)
+	if b.openBuy(plan) {
 		return errors.Join(refuse("a purchase is still being cancelled. The plan is paused; try again in a minute"), s.save(ctx))
 	}
 	ps, err := s.o.API.Positions(ctx)
@@ -891,7 +1025,21 @@ func (s *Service) Sell(ctx context.Context, sym string) error {
 	if i < 0 || ps[i].Side == "short" {
 		return refuse("the account holds no %s", sym)
 	}
-	o := &Order{ClientID: fmt.Sprintf("gc-monthly-sell-%s-%d", sym, s.o.Now().Unix()), Symbol: sym, Side: "sell", Qty: ps[i].Qty,
+	// Alone, all of the position goes, down to its last decimal. Otherwise the
+	// other plans keep theirs.
+	h, qty := b.holding(plan, sym), ps[i].Qty
+	if h == nil {
+		return errors.Join(refuse("this plan holds no %s", sym), s.save(ctx))
+	}
+	has, err := alpacapaper.ParseShares(ps[i].Qty)
+	if err != nil {
+		return err
+	}
+	// The position can also still show what another plan just sold.
+	if d := has - h.Qty; len(b.owners(sym)) > 1 || len(b.Halted) == 0 && (d > qtySlack || d < -qtySlack) {
+		qty = min(h.Qty, has).String()
+	}
+	o := &Order{ClientID: fmt.Sprintf("gc-monthly-%s-sell-p%d-%s-%d", b.ID, plan, sym, s.o.Now().Unix()), Plan: plan, Symbol: sym, Side: "sell", Qty: qty,
 		CreatedAt: s.o.Now().UTC(), Open: true, Status: "sending"}
 	b.Orders = append(b.Orders, o)
 	if err := s.save(ctx); err != nil {
@@ -901,19 +1049,15 @@ func (s *Service) Sell(ctx context.Context, sym string) error {
 	return s.send(ctx, o)
 }
 
-func (s *Service) pause(ctx context.Context) error {
+func (s *Service) pause(ctx context.Context, plan int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.plan == nil || !s.plan.On {
+	p, ok := s.plans.get(plan)
+	if !ok || !p.On {
 		return nil
 	}
-	p := *s.plan
 	p.On = false
-	if err := s.put(ctx, keyPlan, p); err != nil {
-		return err
-	}
-	s.plan = &p
-	return nil
+	return s.putPlans(ctx, s.plans.with(p))
 }
 
 // benchmark turns the money spent into SPY shares at the price of the moment.

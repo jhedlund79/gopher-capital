@@ -46,6 +46,10 @@ type fakeAlpaca struct {
 	onPlace func(r alpacapaper.OrderRequest) error
 }
 
+func writeMarker(r *rig, nonce string) error {
+	return os.WriteFile(r.o.MarkerPath, []byte(nonce), 0o600)
+}
+
 type pos struct{ qty, cost float64 }
 
 func amount(d float64) alpacapaper.Amount { return alpacapaper.Amount(money.Nearest(d)) }
@@ -92,7 +96,10 @@ func (f *fakeAlpaca) execute(o *alpacapaper.Order, part float64) {
 	p := f.held[o.Symbol]
 	if o.Side == "sell" {
 		f.cash += qty * px
-		delete(f.held, o.Symbol)
+		p.cost -= p.cost * qty / p.qty
+		if p.qty -= qty; p.qty < 1e-6 {
+			delete(f.held, o.Symbol)
+		}
 		return
 	}
 	if p == nil {
@@ -132,6 +139,7 @@ type rig struct {
 	mu     sync.Mutex // alerts about the lock come from their own goroutine
 	alerts []string
 	o      Options
+	limit  money.Cents // saved with every plan
 }
 
 func et(s string) time.Time {
@@ -154,7 +162,7 @@ func (c closes) AdjustedDailyClosed(_ context.Context, syms []string, _, to time
 
 func newRig(t *testing.T, mode string, edit func(*Options)) *rig {
 	t.Helper()
-	r := &rig{t: t, now: et("2027-01-04 11:00"), store: &memStore{kv: map[string]string{}},
+	r := &rig{t: t, limit: 100_000, now: et("2027-01-04 11:00"), store: &memStore{kv: map[string]string{}},
 		api: &fakeAlpaca{id: "acct-1", cash: 1000, fill: true, ask: map[string]float64{"SPY": 500, "VXUS": 50, "BND": 70},
 			orders: map[string]*alpacapaper.Order{}, held: map[string]*pos{}}}
 	r.o = Options{Store: r.store, Mode: mode, API: r.api, Now: func() time.Time { return r.now }, MarkerPath: filepath.Join(t.TempDir(), "armed"),
@@ -202,15 +210,39 @@ func (r *rig) start() {
 	r.s = s
 }
 
-var spy = Plan{Targets: []invest.Target{{Symbol: "SPY", WeightBps: 10_000}}, Amount: 10_000, Limit: 100_000, Day: 4, On: true}
+var spy = Plan{Name: "S&P 500", Targets: []invest.Target{{Symbol: "SPY", WeightBps: 10_000}}, Amount: 10_000, Day: 4, On: true}
 
+// save saves the first plan, or changes it; add saves one more.
 func (r *rig) save(p Plan) {
 	r.t.Helper()
-	if err := r.s.SavePlan(context.Background(), p); err != nil {
+	if len(r.s.currentPlans().List) > 0 {
+		p.ID = 1
+	}
+	r.put(p)
+}
+func (r *rig) add(p Plan) Plan {
+	r.t.Helper()
+	p.ID = 0
+	r.put(p)
+	list := r.s.currentPlans().List
+	return list[len(list)-1]
+}
+func (r *rig) put(p Plan) {
+	r.t.Helper()
+	if err := r.s.SavePlan(context.Background(), p, r.limit); err != nil {
 		r.t.Fatal(err)
 	}
 }
-func (r *rig) plan() Plan  { p, _ := r.s.currentPlan(); return p }
+func (r *rig) plan() Plan { p, _ := r.s.currentPlans().get(1); return p }
+
+// id is the id of an order of the first plan in January 2027.
+func (r *rig) id(sym string, n int) string {
+	return fmt.Sprintf("gc-monthly-%s-2027-01-p1-%s-%d", r.s.book.ID, sym, n)
+}
+func (r *rig) phrase() string { return Phrase(r.s.currentPlans()) }
+func (r *rig) arm() error {
+	return r.s.Arm(context.Background(), r.phrase(), r.s.currentPlans().List)
+}
 func (r *rig) tick()       { r.s.Tick(context.Background()) }
 func (r *rig) at(s string) { r.now = et(s); r.tick() }
 func (r *rig) view() View  { return r.s.View(context.Background()) }
@@ -229,7 +261,7 @@ func TestBuysOnceAMonth(t *testing.T) {
 	r.at("2027-01-04 11:00")
 	r.sent(1)
 	o := r.api.sent[0]
-	if o.Type != "limit" || o.TimeInForce != "day" || o.LimitPrice != "501.00" || o.Symbol != "SPY" || o.ClientOrderID != "gc-monthly-2027-01-SPY-1" {
+	if o.Type != "limit" || o.TimeInForce != "day" || o.LimitPrice != "501.00" || o.Symbol != "SPY" || o.ClientOrderID != r.id("SPY", 1) {
 		t.Fatalf("%+v", o)
 	}
 	for range 5 {
@@ -245,7 +277,7 @@ func TestBuysOnceAMonth(t *testing.T) {
 	if p := v.Purchases[0]; !p.Done || p.Note != "" || p.Spent > 10_000 || p.Spent < 9_900 {
 		t.Fatalf("%+v", p)
 	}
-	if v.NextDate != "2027-02-04" || v.Halted || v.Totals.Cost != v.Purchases[0].Spent {
+	if v.Plans[0].NextDate != "2027-02-04" || v.Halted || v.Totals.Cost != v.Purchases[0].Spent {
 		t.Fatalf("%+v", v)
 	}
 	r.at("2027-02-04 11:00")
@@ -262,7 +294,7 @@ func TestSchedule(t *testing.T) {
 	r.now = et("2026-12-31 12:00")
 	r.save(p)
 	r.tick()
-	if d := r.view().NextDate; d != "2027-01-04" {
+	if d := r.view().Plans[0].NextDate; d != "2027-01-04" {
 		t.Fatal(d)
 	}
 	r.at("2027-01-04 12:00")
@@ -274,7 +306,7 @@ func TestSchedule(t *testing.T) {
 	r.save(spy)
 	r.tick()
 	r.sent(0)
-	if d := r.view().NextDate; d != "2027-02-04" {
+	if d := r.view().Plans[0].NextDate; d != "2027-02-04" {
 		t.Fatal(d)
 	}
 	// Moving the day to one that just passed does not buy at once either.
@@ -358,15 +390,14 @@ func TestNotSavedNotSent(t *testing.T) {
 
 func TestLimitAndCash(t *testing.T) {
 	r := newRig(t, ModePaper, nil)
-	p := spy
-	p.Limit = 15_000
-	r.save(p)
+	r.limit = 15_000
+	r.save(spy)
 	r.tick()
 	r.at("2027-02-04 11:00")
 	r.at("2027-02-04 11:01")
 	r.sent(1)
-	if v := r.view(); !strings.Contains(v.Waiting, "limit of $150.00") {
-		t.Fatal(v.Waiting)
+	if v := r.view(); !strings.Contains(v.Plans[0].Waiting, "limit of $150.00") {
+		t.Fatal(v.Plans[0].Waiting)
 	}
 	n := 0
 	r.mu.Lock()
@@ -385,8 +416,8 @@ func TestLimitAndCash(t *testing.T) {
 	r.save(spy)
 	r.tick()
 	r.sent(0)
-	if v := r.view(); !strings.Contains(v.Waiting, "$60.00") {
-		t.Fatal(v.Waiting)
+	if v := r.view(); !strings.Contains(v.Plans[0].Waiting, "$60.00") {
+		t.Fatal(v.Plans[0].Waiting)
 	}
 	r.api.cash = 200
 	r.at("2027-01-06 11:00") // the money arrived
@@ -426,7 +457,7 @@ func TestPartialFillContinuesNextDay(t *testing.T) {
 	r.save(spy)
 	r.tick()
 	r.sent(1)
-	o := r.api.orders["gc-monthly-2027-01-SPY-1"]
+	o := r.api.orders[r.id("SPY", 1)]
 	r.api.execute(o, 0.5)
 	r.tick()
 	r.sent(1)
@@ -488,7 +519,7 @@ func TestKillSwitchBlocksAndCancels(t *testing.T) {
 	r.sent(1)
 	r.kill = "pressed"
 	r.tick()
-	if o := r.api.orders["gc-monthly-2027-01-SPY-1"]; o.Status != "canceled" {
+	if o := r.api.orders[r.id("SPY", 1)]; o.Status != "canceled" {
 		t.Fatal(o.Status)
 	}
 	r.at("2027-01-05 11:00")
@@ -514,18 +545,18 @@ func TestSellPausesThePlan(t *testing.T) {
 	if v := r.view(); v.Totals.Return < .09 || v.Totals.BenchRet < .09 {
 		t.Fatalf("%+v", v.Totals)
 	}
-	if err := r.s.Sell(ctx, "spy"); err != nil {
+	if err := r.s.Sell(ctx, 1, "spy"); err != nil {
 		t.Fatal(err)
 	}
 	r.tick()
 	v := r.view()
-	if s := r.api.sent[1]; s.Side != "sell" || s.Type != "market" || len(v.Holdings) != 0 || v.Halted || v.Plan.On || v.Totals.Realized < 900 {
+	if s := r.api.sent[1]; s.Side != "sell" || s.Type != "market" || len(v.Holdings) != 0 || v.Halted || v.Plans[0].On || v.Totals.Realized < 900 {
 		t.Fatalf("%+v %+v", s, v)
 	}
 	r.at("2027-02-04 11:00")
 	r.sent(2)
 	r.now = et("2027-02-06 11:00")
-	if err := r.s.Sell(ctx, "SPY"); err == nil {
+	if err := r.s.Sell(ctx, 1, "SPY"); err == nil {
 		t.Fatal("sold on a Saturday")
 	}
 }
@@ -548,10 +579,10 @@ func TestLiveNeedsArming(t *testing.T) {
 	if v := r.view(); !v.CanArm || v.Phrase != "ARM MONTHLY INVESTING WITH $100.00 A MONTH UP TO $1000.00" || len(v.Holdings) != 0 {
 		t.Fatalf("%+v", v)
 	}
-	if r.s.BuyNow(ctx, r.plan()) == nil || r.s.Arm(ctx, "yes", spy) == nil {
+	if r.s.BuyNow(ctx, r.plan()) == nil || r.s.Arm(ctx, "yes", []Plan{r.plan()}) == nil {
 		t.Fatal("not refused")
 	}
-	if err := r.s.Arm(ctx, "ARM MONTHLY INVESTING WITH $100.00 A MONTH UP TO $1000.00", spy); err != nil {
+	if err := r.s.Arm(ctx, "ARM MONTHLY INVESTING WITH $100.00 A MONTH UP TO $1000.00", []Plan{r.plan()}); err != nil {
 		t.Fatal(err)
 	}
 	if v := r.view(); v.Lock.Nonce != "" || !v.Lock.Armed {
@@ -567,7 +598,7 @@ func TestLiveNeedsArming(t *testing.T) {
 	if !r.view().Lock.Armed {
 		t.Fatal("lowering disarmed")
 	}
-	p.Limit = 200_000
+	r.limit = 200_000
 	r.save(p)
 	if r.view().Lock.Armed {
 		t.Fatal("raising the limit stays armed")
@@ -575,16 +606,15 @@ func TestLiveNeedsArming(t *testing.T) {
 	r.at("2027-02-04 11:00")
 	r.sent(1)
 	// Selling still works.
-	if err := r.s.Sell(ctx, "SPY"); err != nil {
+	if err := r.s.Sell(ctx, 1, "SPY"); err != nil {
 		t.Fatal(err)
 	}
 	r.sent(2)
 }
 
 func TestArmingSurvivesRestartButNotACopy(t *testing.T) {
-	ctx := context.Background()
 	r := liveRig(t, false)
-	if err := r.s.Arm(ctx, Phrase(spy), spy); err != nil {
+	if err := r.arm(); err != nil {
 		t.Fatal(err)
 	}
 	r.start()
@@ -603,9 +633,8 @@ func TestArmingSurvivesRestartButNotACopy(t *testing.T) {
 }
 
 func TestDisarmBetweenSavingAndSending(t *testing.T) {
-	ctx := context.Background()
 	r := liveRig(t, false)
-	if err := r.s.Arm(ctx, Phrase(spy), spy); err != nil {
+	if err := r.arm(); err != nil {
 		t.Fatal(err)
 	}
 	quotes := r.s.o.Quotes
@@ -623,19 +652,18 @@ func TestDisarmBetweenSavingAndSending(t *testing.T) {
 }
 
 func TestArmingRequirements(t *testing.T) {
-	ctx := context.Background()
 	for name, edit := range map[string]func(r *rig){
 		"paper first":     func(r *rig) { delete(r.store.kv, keyBook+ModePaper) },
-		"past prices":     func(r *rig) { r.s.test = nil },
+		"past prices":     func(r *rig) { r.s.tests = nil },
 		"safeguards":      func(r *rig) { r.s.o.Shared = nil },
 		"holds exactly":   func(r *rig) { r.api.held["X"] = &pos{1, 1} },
-		"switched on":     func(r *rig) { r.s.plan.On = false },
+		"switched on":     func(r *rig) { r.s.plans.List[0].On = false },
 		"does not allow":  func(r *rig) { r.api.id = "" },
 		"AUTOINVEST_DRY_": func(r *rig) { r.s.o.DryRun = true },
 	} {
 		r := liveRig(t, false)
 		edit(r)
-		if err := r.s.Arm(ctx, Phrase(spy), spy); err == nil {
+		if err := r.arm(); err == nil {
 			t.Errorf("%s: armed", name)
 		}
 	}
@@ -673,16 +701,20 @@ func TestPlanValidation(t *testing.T) {
 		func(p *Plan) { p.Targets = []invest.Target{{Symbol: "SPY", WeightBps: 5000}} },
 		func(p *Plan) { p.Targets = []invest.Target{{Symbol: "spy!", WeightBps: 10_000}} },
 		func(p *Plan) { p.Amount = 50 },
-		func(p *Plan) { p.Limit = 5_000 },
-		func(p *Plan) { p.Limit = maxLimit + 1 },
+		func(p *Plan) { p.Amount = 100_001 },
+		func(p *Plan) { p.Name = " " },
+		func(p *Plan) { p.ID = 7 },
 		func(p *Plan) { p.Day = 29 },
 	} {
 		p := spy
 		edit(&p)
 		var in InputError
-		if err := r.s.SavePlan(context.Background(), p); !errors.As(err, &in) {
+		if err := r.s.SavePlan(context.Background(), p, r.limit); !errors.As(err, &in) {
 			t.Errorf("%+v: %v", p, err)
 		}
+	}
+	if err := r.s.SavePlan(context.Background(), spy, maxLimit+1); err == nil {
+		t.Error("no highest limit")
 	}
 }
 
@@ -698,10 +730,10 @@ func TestBuyNowReplacesTheScheduledPurchase(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.sent(1)
-	if id := r.api.sent[0].ClientOrderID; id != "gc-monthly-2027-01-SPY-1" {
+	if id := r.api.sent[0].ClientOrderID; id != r.id("SPY", 1) {
 		t.Fatal(id)
 	}
-	if d := r.view().NextDate; d != "2027-02-15" {
+	if d := r.view().Plans[0].NextDate; d != "2027-02-15" {
 		t.Fatal(d)
 	}
 	for d := et("2027-01-05 11:00"); d.Before(et("2027-02-01 00:00")); d = d.AddDate(0, 0, 1) {
@@ -781,14 +813,14 @@ func TestMonthEndUsesTheLastTradingDay(t *testing.T) {
 	p.Day = 28 // February 28, 2027 is a Sunday and the last day
 	r.save(p)
 	r.tick()
-	if d := r.view().NextDate; d != "2027-02-26" {
+	if d := r.view().Plans[0].NextDate; d != "2027-02-26" {
 		t.Fatal(d)
 	}
 	r.at("2027-02-26 11:00")
 	r.sent(1)
 	r.at("2027-03-01 11:00")
 	r.sent(1)
-	if d := r.view().NextDate; d != "2027-03-29" {
+	if d := r.view().Plans[0].NextDate; d != "2027-03-29" {
 		t.Fatal(d)
 	}
 }
@@ -798,7 +830,7 @@ func TestStoppedOrderCanStillFill(t *testing.T) {
 	r.api.fill = false
 	r.save(spy)
 	r.tick()
-	o := r.api.orders["gc-monthly-2027-01-SPY-1"]
+	o := r.api.orders[r.id("SPY", 1)]
 	o.Status = "stopped" // a fill is promised, still to come
 	r.tick()
 	r.tick()
@@ -821,11 +853,11 @@ func TestLoweringTheAmountStopsTheRunningPurchase(t *testing.T) {
 	saved := make(chan error, 1)
 	r.api.onPlace = func(alpacapaper.OrderRequest) error {
 		r.api.onPlace = nil
-		low := p
+		low := r.plan()
 		low.Amount = 5_000
-		go func() { saved <- r.s.SavePlan(ctx, low) }() // waits for this tick to end
+		go func() { saved <- r.s.SavePlan(ctx, low, r.limit) }() // waits for this tick to end
 		for {
-			if cur, _ := r.s.currentPlan(); cur.Amount == 5_000 {
+			if cur := r.plan(); cur.Amount == 5_000 {
 				return nil
 			}
 			time.Sleep(time.Millisecond)
@@ -848,7 +880,7 @@ func TestOpenOrderDoesNotHideOtherDifferences(t *testing.T) {
 	r.api.fill = false
 	r.save(spy)
 	r.tick()
-	r.api.orders["gc-monthly-2027-01-SPY-1"].Status = "suspended"
+	r.api.orders[r.id("SPY", 1)].Status = "suspended"
 	r.api.held["SPY"] = &pos{0.1, 50} // filled, and the order does not say so yet
 	r.tick()
 	r.tick()
@@ -874,7 +906,9 @@ func TestBuyNowBuysOnlyWhatWasShown(t *testing.T) {
 	mixed.Day = 15
 	mixed.Targets = []invest.Target{{Symbol: "SPY", WeightBps: 6000}, {Symbol: "VXUS", WeightBps: 4000}}
 	r.save(mixed)
-	other, more := spy, mixed
+	mixed = r.plan()
+	other, more := mixed, mixed
+	other.Targets = spy.Targets
 	more.Amount++
 	for _, seen := range []Plan{{}, other, more} {
 		if err := r.s.BuyNow(ctx, seen); err == nil {
@@ -884,23 +918,23 @@ func TestBuyNowBuysOnlyWhatWasShown(t *testing.T) {
 	r.sent(0)
 	r.tick() // reads the account
 	v := r.view()
-	if len(v.NextParts) != 2 || v.NextParts[0].Amount != 6000 || v.NextParts[1].Amount != 4000 || v.MonthBought {
-		t.Fatalf("%+v", v.NextParts)
+	if len(v.Plans[0].NextParts) != 2 || v.Plans[0].NextParts[0].Amount != 6000 || v.Plans[0].NextParts[1].Amount != 4000 || v.Plans[0].MonthBought {
+		t.Fatalf("%+v", v.Plans[0].NextParts)
 	}
 	if err := r.s.BuyNow(ctx, mixed); err != nil {
 		t.Fatal(err)
 	}
 	r.sent(2)
-	if v := r.view(); !v.MonthBought || v.Purchases[0].Parts[1].Spent == 0 || v.Purchases[0].Parts[0].Spent+v.Purchases[0].Parts[1].Spent != v.Purchases[0].Spent {
+	if v := r.view(); !v.Plans[0].MonthBought || v.Purchases[0].Parts[1].Spent == 0 || v.Purchases[0].Parts[0].Spent+v.Purchases[0].Parts[1].Spent != v.Purchases[0].Spent {
 		t.Fatalf("%+v", v.Purchases[0])
 	}
 }
 
 func TestArmingChecksTheMixThatWasShown(t *testing.T) {
 	r := liveRig(t, false)
-	seen := spy
+	seen := r.plan()
 	seen.Targets = []invest.Target{{Symbol: "VTI", WeightBps: 10_000}}
-	if err := r.s.Arm(context.Background(), Phrase(spy), seen); err == nil || r.view().Lock.Armed {
+	if err := r.s.Arm(context.Background(), r.phrase(), []Plan{seen}); err == nil || r.view().Lock.Armed {
 		t.Fatal("armed a mix that was not shown")
 	}
 }
@@ -913,22 +947,22 @@ func TestFillBetweenOrdersIsNotCountedTwice(t *testing.T) {
 	r.api.cash = 5000
 	p := spy
 	p.Targets = []invest.Target{{Symbol: "SPY", WeightBps: 6000}, {Symbol: "VXUS", WeightBps: 3000}, {Symbol: "BND", WeightBps: 1000}}
-	p.Amount, p.Limit, p.Day = 100_000, 100_000, 15 // the limit leaves no room at all
+	p.Amount, p.Day = 100_000, 15 // the limit leaves no room at all
 	r.save(p)
 	quotes, first := r.s.o.Quotes, true
 	r.s.o.Quotes = func(ctx context.Context, syms []string) (map[string]market.QuoteResult, error) {
 		if syms[0] == "BND" && first { // SPY fills just before BND is checked
 			first = false
-			r.api.execute(r.api.orders["gc-monthly-2027-01-SPY-1"], 1)
+			r.api.execute(r.api.orders[r.id("SPY", 1)], 1)
 		}
 		return quotes(ctx, syms)
 	}
-	if err := r.s.BuyNow(context.Background(), p); err != nil {
+	if err := r.s.BuyNow(context.Background(), r.plan()); err != nil {
 		t.Fatal(err)
 	}
 	r.sent(3)
-	if v := r.view(); v.Waiting != "" || v.Purchases[0].Parts[2].Note != "" {
-		t.Fatalf("%q %+v", v.Waiting, v.Purchases[0])
+	if v := r.view(); v.Plans[0].Waiting != "" || v.Purchases[0].Parts[2].Note != "" {
+		t.Fatalf("%q %+v", v.Plans[0].Waiting, v.Purchases[0])
 	}
 }
 
@@ -943,14 +977,14 @@ func TestLimitHoldsWhenPositionsLag(t *testing.T) {
 	lag := r.api.held["SPY"]
 	delete(r.api.held, "SPY")
 	bought := r.view().Totals.Cost
-	if err := r.s.room(ctx, spy.Limit-bought+1); err == nil {
+	if err := r.s.room(ctx, r.limit-bought+1); err == nil {
 		t.Fatal("passed the limit while the position was missing")
 	}
 	r.api.held["SPY"] = lag
-	if err := r.s.room(ctx, spy.Limit-bought+1); err == nil {
+	if err := r.s.room(ctx, r.limit-bought+1); err == nil {
 		t.Fatal("passed the limit")
 	}
-	if err := r.s.room(ctx, spy.Limit-bought); err != nil {
+	if err := r.s.room(ctx, r.limit-bought); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -968,7 +1002,7 @@ func TestSkippedFundSaysWhy(t *testing.T) {
 		}
 		return quotes(ctx, syms)
 	}
-	if err := r.s.BuyNow(context.Background(), p); err != nil {
+	if err := r.s.BuyNow(context.Background(), r.plan()); err != nil {
 		t.Fatal(err)
 	}
 	if parts := r.view().Purchases[0].Parts; parts[0].Note != "" || !strings.Contains(parts[1].Note, "BND") {
