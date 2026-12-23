@@ -83,6 +83,9 @@ type App struct {
 	// monthlyRetry is the month whose report still has to reach the phone.
 	// Used by monthlyLoop only.
 	monthlyRetry string
+	// summaryRetry is the daily summary that may not have reached the phone.
+	// Used by summaryLoop only.
+	summaryRetry phoneRetry
 	invest       *invest.Service // the owner's paper portfolios (D-070)
 	daily        *daily.Service  // daily strategies on free data (research only, D-067)
 	rsu          *rsu.Service    // company stock tracker (D-069)
@@ -473,6 +476,7 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	go a.rsuLoop(ctx)
 	go a.monthlyLoop(ctx)
+	go a.summaryLoop(ctx)
 	go a.autopilot.Loop(ctx)
 	go a.opsLoop(ctx)
 	if a.tradeStream != nil {

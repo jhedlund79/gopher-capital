@@ -6,9 +6,14 @@
 package alerts
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"mime"
+	"net"
 	"net/http"
 	"os/exec"
 	"runtime"
@@ -31,6 +36,8 @@ type Alert struct {
 	Channels []string  `json:"channels"` // where it was delivered
 	// Failed lists wanted channels that did not accept it.
 	Failed []string `json:"failed,omitempty"`
+	// Err is why the phone is in Failed.
+	Err error `json:"-"`
 }
 
 // Recorder persists alerts (audit log). Optional.
@@ -77,6 +84,12 @@ const dedupeWindow = 10 * time.Minute
 // Send delivers an alert (best effort: failures are logged). It returns the
 // alert with where it went, or an empty one when it repeats a recent alert.
 func (n *Notifier) Send(ctx context.Context, kind, title, body string) Alert {
+	return n.SendImage(ctx, kind, title, body, nil)
+}
+
+// SendImage is Send with a PNG picture for the phone (nil for none). The
+// other channels show the text alone.
+func (n *Notifier) SendImage(ctx context.Context, kind, title, body string, png []byte) Alert {
 	n.mu.Lock()
 	cfg := n.cfg
 	now := n.now()
@@ -107,9 +120,9 @@ func (n *Notifier) Send(ctx context.Context, kind, title, body string) Alert {
 		}
 	}
 	if wanted && cfg.NtfyTopic != "" && cfg.NtfyServer != "" {
-		if err := n.ntfy(ctx, cfg, a); err != nil {
+		if err := n.phone(ctx, cfg, a, png); err != nil {
 			n.log.Warn("ntfy alert failed", "err", err)
-			a.Failed = append(a.Failed, "ntfy")
+			a.Failed, a.Err = append(a.Failed, "ntfy"), err
 		} else {
 			a.Channels = append(a.Channels, "ntfy")
 		}
@@ -137,7 +150,7 @@ func (n *Notifier) Push(ctx context.Context, kind, title, body string) (bool, er
 	if cfg.NtfyTopic == "" || cfg.NtfyServer == "" || !wants(cfg, kind) {
 		return false, nil
 	}
-	err := n.ntfy(ctx, cfg, Alert{Kind: kind, Title: clip(title, 120), Body: clip(body, 500), Priority: "default"})
+	err := n.ntfy(ctx, cfg, Alert{Kind: kind, Title: clip(title, 120), Body: clip(body, 500), Priority: "default"}, nil)
 	return err == nil, err
 }
 
@@ -158,12 +171,45 @@ func (n *Notifier) Since(after int64) []Alert {
 	return out
 }
 
-func (n *Notifier) ntfy(ctx context.Context, cfg settings.Alerts, a Alert) error {
+// errRefused is an answer from the push service other than success.
+var errRefused = errors.New("refused")
+
+// NotDelivered tells whether err means that the message certainly did not
+// arrive: the service refused it, or there was no connection to it. After any
+// other error it may have arrived with only the answer lost.
+func NotDelivered(err error) bool {
+	var op *net.OpError
+	return errors.Is(err, errRefused) || errors.As(err, &op) && op.Op == "dial"
+}
+
+// phone sends a to the phone, with the picture if the server takes it: some
+// servers allow no attachments, or have a limit on them. Without an answer it
+// sends nothing more, because the picture may have arrived.
+func (n *Notifier) phone(ctx context.Context, cfg settings.Alerts, a Alert, png []byte) error {
+	if len(png) > 0 {
+		err := n.ntfy(ctx, cfg, a, png)
+		if !errors.Is(err, errRefused) {
+			return err
+		}
+		n.log.Warn("ntfy did not take the picture, sending the text alone", "err", err)
+	}
+	return n.ntfy(ctx, cfg, a, nil)
+}
+
+func (n *Notifier) ntfy(ctx context.Context, cfg settings.Alerts, a Alert, png []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.NtfyServer+"/"+cfg.NtfyTopic, strings.NewReader(a.Body))
+	var body io.Reader = strings.NewReader(a.Body)
+	if png != nil {
+		body = bytes.NewReader(png)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.NtfyServer+"/"+cfg.NtfyTopic, body)
 	if err != nil {
 		return err
+	}
+	if png != nil { // the body is the picture, so the text goes in a header; ntfy turns \n into line breaks
+		req.Header.Set("Filename", "summary.png")
+		req.Header.Set("Message", mime.BEncoding.Encode("utf-8", strings.ReplaceAll(a.Body, "\n", `\n`)))
 	}
 	req.Header.Set("Title", headerSafe("Gopher Capital: "+a.Title))
 	req.Header.Set("Tags", "chart_with_upwards_trend")
@@ -176,7 +222,7 @@ func (n *Notifier) ntfy(ctx context.Context, cfg settings.Alerts, a Alert) error
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("ntfy: HTTP %d", resp.StatusCode)
+		return fmt.Errorf("ntfy: %w: HTTP %d", errRefused, resp.StatusCode)
 	}
 	return nil
 }

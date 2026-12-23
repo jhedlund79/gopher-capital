@@ -167,7 +167,7 @@ function AlertsCard({ view, token, onSaved }: FormProps) {
     s.clear()
   }
   return (
-    <SectionCard title="Alerts" desc="Trades, risk halts, stale data, AI outages and daily summaries. Alerts never include keys or account numbers."
+    <SectionCard title="Alerts" desc="Trades, risk halts, stale data and AI outages, and on trading days one summary of every running strategy after 5 PM New York time. Alerts never include keys or account numbers."
       footer={<Footer dirty={dirty} busy={s.busy} overridden={view.overridden.alerts} error={s.error} saved={s.saved} token={tokenOf(token)}
         onSave={() => s.run(() => saveSettings({ alerts: a }, tokenOf(token)))} onReset={() => s.run(() => resetSettings(['alerts'], tokenOf(token)))} />}>
       <div className="grid items-start gap-4 md:grid-cols-3">
