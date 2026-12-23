@@ -250,11 +250,10 @@ func (a *App) reportLoop(ctx context.Context) {
 			if prev, ok := cal.Previous(now); ok && now.After(prev.Close.Add(10*time.Minute)) {
 				key := sessID + "|" + market.ExchangeDate(prev.Close)
 				if key != lastDaily {
-					if n, err := a.reports.SaveDaily(ctx, sessID); err != nil {
+					if _, err := a.reports.SaveDaily(ctx, sessID); err != nil {
 						a.log.Warn("daily summaries", "err", err)
 					} else {
 						lastDaily = key
-						a.dailyAlert(ctx, sessID, market.ExchangeDate(prev.Close), n)
 					}
 				}
 			}
@@ -271,22 +270,6 @@ func (a *App) reportLoop(ctx context.Context) {
 					seenFinal[s.ID] = false
 				}
 			}
-		}
-	}
-}
-
-func (a *App) dailyAlert(ctx context.Context, sessionID, date string, _ int) {
-	if a.alerts == nil {
-		return
-	}
-	_, days, err := a.reports.DailySummaries(ctx, sessionID)
-	if err != nil {
-		return
-	}
-	for _, d := range days {
-		if d.Date == date {
-			a.alerts.Send(ctx, "daily_summary", "Daily summary "+date, d.Headline)
-			return
 		}
 	}
 }
