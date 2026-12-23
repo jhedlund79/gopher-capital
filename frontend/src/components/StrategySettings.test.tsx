@@ -17,6 +17,13 @@ const orb: StrategyInfo = {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('StrategySettings', () => {
+  it('says that a retired strategy can never use real money', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify({ strategies: [{ ...momentum, retired: 'Retired on 2026-12-23.' }, orb] }), { status: 200 }))))
+    render(<StrategySettings token={{ kind: 'auto', token: 't0k' }} />)
+    expect(await screen.findAllByText('Retired')).toHaveLength(1)
+    expect(screen.getByText(/Retired on 2026-12-23\. .*never use real money/)).toBeInTheDocument()
+  })
+
   it('enables a second strategy and keeps the last one on', async () => {
     let state = [momentum, orb]
     const calls: { method: string; url: string; body?: string }[] = []

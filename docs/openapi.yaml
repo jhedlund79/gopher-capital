@@ -323,6 +323,7 @@ components:
         defaults: { type: object, additionalProperties: true }
         params_hash: { type: string }
         warmup_bars: { type: integer }
+        retired: { type: string, description: Why the strategy may never trade real money (absent while it is in use) }
     Recommendation:
       type: object
       properties:
