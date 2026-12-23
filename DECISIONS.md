@@ -400,3 +400,13 @@ Applies to every backtest, including those of the autopilot and the strategy lab
 - **The picture** is drawn in Go (`internal/card`, `golang.org/x/image`) with the dark theme's shadcn/ui tokens and Inter (SIL Open Font License, Latin subset). Not a screenshot of a React page: that would need a browser on the Mac at every close. If a theme token changes in `index.css`, change it in `card.go` too.
 - The same numbers go along as text, for the lock screen and because ntfy.sh deletes pictures after 3 hours. A server that refuses the picture gets the text alone.
 - Company stock stays out, as in D-068: ntfy.sh is a public push service, and anyone who knows the topic can read it.
+
+## D-077 Scoreboard against the S&P 500 — 2026-12-23
+- Jason said yes to it on 2026-12-23. First tab of Performance (`#/performance`, `GET /api/v1/scoreboard`); the page's old content is the tab "Trading run" (`?tab=run`). No new page, because Performance is where results live (D-074). Code: `internal/scoreboard` (arithmetic only), `internal/app/scoreboard.go`, `internal/reports/curve.go`. Reads only; no migration.
+- **Two tables, never mixed:** runs going forward (trading runs, paper portfolios, the daily paper rule, the long-term paper portfolio) and saved tests on past prices (daily rules, the current strategy's longest backtest, the long-term ranking). Trading runs that ended within 5 trading days are left out and counted on the page.
+- **After costs** means what the profit check means (D-061): the trading strategy also carries its share of the $99 a month for market data. The result without it is shown below the number.
+- **Luck:** a one-sided t-test on the daily (weekly for the daily rules and the current strategy's backtest) log return over SPY's. Their sum is exactly the final lead, so the chance, the gray range and the verdict cannot disagree. Below 5% luck no longer explains the result. Fewer than 15 returns are not judged; a 30-day run has about 20.
+- When several strategies are compared, the best one looks good by chance more often. The headline corrects for that (Sidak); the single rows do not.
+- The long-term test can never be called better than luck: it picks from today's large companies. A run that holds SPY itself is shown as the same as the S&P 500.
+- The page always says that 30 days is too short to prove a strategy works. It arms nothing and does not feed the profit check or the readiness list.
+- Known limits: trading runs use SPY's stored prices without dividends (as in D-061); the t-test treats days as independent; strategies made in the Strategy lab are not listed until they trade in a run.

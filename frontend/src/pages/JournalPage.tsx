@@ -94,7 +94,7 @@ function Detail({ j }: { j: Journal }) {
           {j.bars.length ? <TradeChart bars={j.bars} fills={j.fills} stop={stop} target={target} entry={t.entry_price} /> : <Empty>No stored bars for this period.</Empty>}
         </CardContent>
       </Card>
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2"><Target className="size-4" /> Why it entered</CardTitle>
@@ -209,7 +209,7 @@ export function JournalPage() {
       </Card>
     )
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-[18rem_1fr]">
+    <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
       <Card className="py-0 lg:sticky lg:top-20">
         <CardContent className="max-h-[calc(100vh-8rem)] overflow-y-auto px-0">
           <TradeList trades={list} selected={selected} />

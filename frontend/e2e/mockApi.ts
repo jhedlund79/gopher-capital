@@ -8,6 +8,7 @@ import { presetFixture, type ProfileId } from './presetMocks'
 import { marketContextFixture } from './marketContextMocks'
 import { liveFixture, mockLiveEvents } from './liveMocks'
 import { productFixture } from './productMocks'
+import { scoreboard } from '../src/test/scoreboard'
 import { safeguardsFixture } from './safeguardsMocks'
 import { setupStatus } from './setupMocks'
 import { backtestList, backtestResult, events, fills, orders, simView, trades } from '../src/test/fixtures'
@@ -129,6 +130,7 @@ export async function mockApi(page: Page, opts: { autoToken?: boolean } = {}) {
       case p === '/longterm': return json(longtermView)
       case p === '/daily': return json(dailyView)
       case p === '/portfolios': return json(portfoliosView)
+      case p === '/scoreboard': return json(scoreboard)
       case p === '/rsu': return json(rsuView)
       case p === '/health': return json(health)
       case p === '/setup/status': return json(setupStatus())

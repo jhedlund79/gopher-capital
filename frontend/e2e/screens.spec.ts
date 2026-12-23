@@ -10,7 +10,7 @@ test.use({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: scale })
 
 /** Every page, and every tab a page has. */
 const pages = [
-  ['overview', '/'], ['trading', '/#/trading'], ['journal', '/#/journal?trade=5'], ['performance', '/#/performance'],
+  ['overview', '/'], ['trading', '/#/trading'], ['journal', '/#/journal?trade=5'], ['performance', '/#/performance'], ['performance-run', '/#/performance?tab=run'],
   ['reports', '/#/reports'], ['reports-daily', '/#/reports?tab=daily'],
   ['longterm', '/#/longterm'], ['longterm-portfolio', '/#/longterm?tab=portfolio'], ['longterm-backtest', '/#/longterm?tab=backtest'], ['longterm-settings', '/#/longterm?tab=settings'],
   ['portfolios', '/#/portfolios'], ['rsu', '/#/rsu'], ['scanner', '/#/scanner'], ['backtest', '/#/backtest'],
