@@ -20,7 +20,7 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done. Full detail per pha
 | 9e | Paper portfolios picked by the owner | ✅ (install pending) | 9b | Several named portfolios with own picks or ready-made mixes, orders at the next close, look back on past prices, each next to SPY (D-070) |
 | 9f | Buy recommendations | ✅ (install pending) | 9b, 9e | Buy or Watch per top stock from a pick-by-pick past-price test and AI-read news, every Buy followed forward next to SPY, one click to a paper portfolio (D-071) |
 | 9g | Monthly investing | 🟡 (built; tribunal, merge and a month on Alpaca paper pending) | 9e | Buys a fund or mix every month in its own Alpaca account, own lock and spending limit, paper first (D-077) |
-| 9h | Company stock sale planner | ✅ (review pending) | 9d | Estimated tax on selling vested shares, what waiting for the long-term rate saves, and keeping them next to an index fund with the break-even growth (D-080) |
+| 9h | Company stock sale planner | ✅ (install pending) | 9d | Estimated tax on selling vested shares, what waiting for the long-term rate saves, and keeping them next to an index fund with the break-even growth (D-080) |
 | 10 | Autonomous Live Trading | 🟡 | 9 + Jason's explicit authorization | Locked live broker built (D-057): live-only client, Keychain keys, arming, capital cap, dry run. Enabling and arming are Jason's steps after the paper soak |
 
 ## Phase 1 milestones

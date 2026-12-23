@@ -70,8 +70,11 @@ func (p *ParamsEvaluator) current(id string) (map[string]any, error) {
 
 // Check implements Evaluator: bounds, per-cycle step, strategy validation,
 // and the strategy must be enabled (this evaluator tunes, it does not
-// switch strategies on).
+// switch strategies on) and not retired (D-079).
 func (p *ParamsEvaluator) Check(_ context.Context, c candidates.Candidate, step float64) error {
+	if _, ok := strategy.Retired(c.StrategyID); ok {
+		return fmt.Errorf("strategy %s is retired and no longer tuned", c.StrategyID)
+	}
 	if !p.Strategies.IsEnabled(c.StrategyID) {
 		return fmt.Errorf("strategy %s is not enabled", c.StrategyID)
 	}

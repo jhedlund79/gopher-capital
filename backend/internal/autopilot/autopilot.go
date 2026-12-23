@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 	"github.com/jhedlund79/gopher-capital/backend/internal/candidates"
 	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 	"github.com/jhedlund79/gopher-capital/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
 	"github.com/jhedlund79/gopher-capital/backend/internal/tuner"
 )
 
@@ -520,6 +522,9 @@ func (a *Autopilot) split(ctx context.Context, s Settings) (*Split, error) {
 func (a *Autopilot) collect(ctx context.Context, s Settings, sp *Split, total int, run *Run) []candidates.Candidate {
 	h := a.cfg.History.Snapshot(ctx)
 	h.From, h.To, h.Symbols = sp.InFrom, sp.InTo, sp.Symbols // sources see the in-sample range only
+	// Retired strategies are not tuned (D-079), so sources need not see them.
+	h.Strategies = maps.Clone(h.Strategies)
+	maps.DeleteFunc(h.Strategies, func(id string, _ map[string]any) bool { _, ok := strategy.Retired(id); return ok })
 	var aiSrc, other []candidates.Source
 	for _, src := range a.cfg.Sources {
 		if strings.HasSuffix(src.Name(), ":ai") {

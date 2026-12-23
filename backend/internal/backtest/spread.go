@@ -98,8 +98,12 @@ func (r *replay) earlierSessions(sym, day string) []market.Bar {
 }
 
 // HalfSpread is half the spread as dollars per share at price: never less
-// than half a cent, because quotes move in whole cents.
+// than half a cent, because quotes move in whole cents. A run without costs
+// has no spread.
 func (r *replay) HalfSpread(sym string, price float64) float64 {
+	if r.noCosts {
+		return 0
+	}
 	return math.Max(price*r.spreadFor(sym)/1e4, tick) / 2
 }
 

@@ -100,9 +100,9 @@ autoinvest-disarm: ## Stop real monthly purchases now (nothing is sold)
 backup-drill:  ## Back up now, copy offsite (BACKUP_OFFSITE_DIR) and restore-drill the copy (server must be running)
 	./scripts/backup-drill.sh
 
-backtest:      ## Replay history: FROM=YYYY-MM-DD TO=YYYY-MM-DD SYMBOLS=SPY,AAPL PROFILE=conservative STRATEGIES=momentum,orb FETCH=1 (downloads bars first) — all optional
+backtest:      ## Replay history: FROM=YYYY-MM-DD TO=YYYY-MM-DD SYMBOLS=SPY,AAPL PROFILE=conservative STRATEGIES=momentum,orb FETCH=1 (downloads bars first) NOCOSTS=1 (test only: with and without trading costs, saves nothing) — all optional
 	cd backend && go build -o bin/backtest ./cmd/backtest
-	./backend/bin/backtest -from "$(FROM)" -to "$(TO)" -symbols "$(SYMBOLS)" -name "$(NAME)" -profile "$(PROFILE)" -strategies "$(STRATEGIES)" $(if $(FETCH),-fetch,)
+	./backend/bin/backtest -from "$(FROM)" -to "$(TO)" -symbols "$(SYMBOLS)" -name "$(NAME)" -profile "$(PROFILE)" -strategies "$(STRATEGIES)" $(if $(FETCH),-fetch,) $(if $(NOCOSTS),-no-costs,)
 
 env-sync:      ## Add settings missing from .env (suggested values) and generate API_TOKEN if empty; never changes existing values
 	./scripts/env-sync.sh

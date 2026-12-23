@@ -67,11 +67,14 @@ type StrategyView struct {
 	Defaults    any    `json:"defaults"`
 	ParamsHash  string `json:"params_hash"`
 	WarmupBars  int    `json:"warmup_bars"`
+	// Retired says why the strategy may never trade real money (empty = in use).
+	Retired string `json:"retired,omitempty"`
 }
 
 func (s *server) strategyView(st strategy.Strategy) StrategyView {
 	on := s.o.Strategy.Strategies.IsEnabled(st.ID())
-	return StrategyView{ID: st.ID(), Name: st.Name(), Description: st.Description(), Version: st.Version(), Active: on, Enabled: on,
+	why, _ := strategy.Retired(st.ID())
+	return StrategyView{Retired: why, ID: st.ID(), Name: st.Name(), Description: st.Description(), Version: st.Version(), Active: on, Enabled: on,
 		Params: st.Params(), Defaults: s.o.Strategy.Strategies.DefaultsFor(st.ID()), ParamsHash: st.ParamsHash(), WarmupBars: st.WarmupBars()}
 }
 
