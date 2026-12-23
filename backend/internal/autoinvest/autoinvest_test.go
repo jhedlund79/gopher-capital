@@ -684,3 +684,159 @@ func TestPlanValidation(t *testing.T) {
 		}
 	}
 }
+
+// The review of 2026-12-23: before the plan's day, Buy now booked the month
+// before, and the scheduled purchase still followed.
+func TestBuyNowReplacesTheScheduledPurchase(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t, ModePaper, nil)
+	p := spy
+	p.Day = 15
+	r.save(p)
+	if err := r.s.BuyNow(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.sent(1)
+	if id := r.api.sent[0].ClientOrderID; id != "gc-monthly-2027-01-SPY-1" {
+		t.Fatal(id)
+	}
+	if d := r.view().NextDate; d != "2027-02-15" {
+		t.Fatal(d)
+	}
+	for d := et("2027-01-05 11:00"); d.Before(et("2027-02-01 00:00")); d = d.AddDate(0, 0, 1) {
+		r.now = d
+		r.tick()
+		if err := r.s.BuyNow(ctx); err == nil {
+			t.Fatalf("bought again on %s", d)
+		}
+	}
+	r.sent(1)
+	r.at("2027-02-15 11:00")
+	r.sent(2)
+}
+
+func TestMovingTheDayDoesNotBuyAMonthTwice(t *testing.T) {
+	r := newRig(t, ModePaper, nil)
+	r.save(spy)
+	r.tick()
+	r.sent(1)
+	for _, day := range []int{20, 5, 28} {
+		p := spy
+		p.Day = day
+		r.save(p)
+		if err := r.s.BuyNow(context.Background()); err == nil {
+			t.Fatalf("day %d: bought again", day)
+		}
+		for d := r.now; d.Before(et("2027-02-01 00:00")); d = d.AddDate(0, 0, 1) {
+			r.now = d
+			r.tick()
+		}
+		r.sent(1)
+		r.now = et("2027-01-04 12:00")
+	}
+}
+
+// Whatever the day is and whenever Buy now is pressed, a calendar month never
+// has two purchases, and no month is left out.
+func TestOnePurchasePerCalendarMonth(t *testing.T) {
+	for _, day := range []int{1, 2, 15, 27, 28} {
+		for _, press := range []int{0, 1, 3, 9} { // Buy now every so many days
+			r := newRig(t, ModePaper, nil)
+			r.api.cash = 5000
+			r.now = et("2026-12-31 11:00")
+			p := spy
+			p.Day = day
+			r.save(p)
+			for i := 0; r.now.Before(et("2027-07-01 00:00")); i++ {
+				r.tick()
+				if press > 0 && i%press == 0 {
+					_ = r.s.BuyNow(context.Background())
+				}
+				r.now = r.now.AddDate(0, 0, 1)
+			}
+			months := map[string]int{}
+			for _, q := range r.s.book.Purchases {
+				if m := periodOf(q.Started); m != q.Period {
+					t.Errorf("day %d: %s was bought in %s", day, q.Period, m)
+				}
+				months[q.Period]++
+			}
+			for m := 1; m <= 6; m++ {
+				if n := months[fmt.Sprintf("2027-%02d", m)]; n != 1 {
+					t.Errorf("day %d, press %d: %d purchases in month %d", day, press, n, m)
+				}
+			}
+			if n := len(r.api.sent); n != len(r.s.book.Purchases) {
+				t.Errorf("day %d, press %d: %d orders", day, press, n)
+			}
+		}
+	}
+}
+
+func TestMonthEndUsesTheLastTradingDay(t *testing.T) {
+	r := newRig(t, ModePaper, nil)
+	r.now = et("2027-02-10 11:00")
+	p := spy
+	p.Day = 28 // February 28, 2027 is a Sunday and the last day
+	r.save(p)
+	r.tick()
+	if d := r.view().NextDate; d != "2027-02-26" {
+		t.Fatal(d)
+	}
+	r.at("2027-02-26 11:00")
+	r.sent(1)
+	r.at("2027-03-01 11:00")
+	r.sent(1)
+	if d := r.view().NextDate; d != "2027-03-29" {
+		t.Fatal(d)
+	}
+}
+
+func TestStoppedOrderCanStillFill(t *testing.T) {
+	r := newRig(t, ModePaper, nil)
+	r.api.fill = false
+	r.save(spy)
+	r.tick()
+	o := r.api.orders["gc-monthly-2027-01-SPY-1"]
+	o.Status = "stopped" // a fill is promised, still to come
+	r.tick()
+	r.tick()
+	r.api.execute(o, 1)
+	r.tick()
+	r.tick()
+	r.sent(1)
+	if v := r.view(); v.Halted || v.Totals.Cost == 0 || !v.Purchases[0].Done {
+		t.Fatalf("%+v", v)
+	}
+}
+
+// Saving a smaller amount while a purchase is being sent stops the rest of it.
+func TestLoweringTheAmountStopsTheRunningPurchase(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t, ModePaper, nil)
+	p := spy
+	p.Targets = []invest.Target{{Symbol: "SPY", WeightBps: 5000}, {Symbol: "BND", WeightBps: 5000}}
+	r.save(p)
+	saved := make(chan error, 1)
+	r.api.onPlace = func(alpacapaper.OrderRequest) error {
+		r.api.onPlace = nil
+		low := p
+		low.Amount = 5_000
+		go func() { saved <- r.s.SavePlan(ctx, low) }() // waits for this tick to end
+		for {
+			if cur, _ := r.s.currentPlan(); cur.Amount == 5_000 {
+				return nil
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	r.tick()
+	if err := <-saved; err != nil {
+		t.Fatal(err)
+	}
+	r.tick()
+	r.sent(1)
+	if q := r.view().Purchases[0]; !q.Done || q.Note == "" {
+		t.Fatalf("%+v", q)
+	}
+}

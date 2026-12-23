@@ -21,7 +21,8 @@ const (
 	afterOpen   = 30 * time.Minute
 	beforeClose = 15 * time.Minute
 	// catchUp is how many days late a scheduled purchase may be, for example
-	// because the Mac was off. After that the month is skipped.
+	// because the Mac was off. After that, or when the month ends, the month
+	// is skipped.
 	catchUp = 10
 	// tries is how many trading days one part of a purchase gets.
 	tries = 5
@@ -38,30 +39,43 @@ const (
 	qtySlack money.Shares = 2
 )
 
-// periodOf is the month whose purchase is the current one.
-func periodOf(now time.Time, day int) (string, time.Time) {
-	t := now.In(market.Exchange)
-	m := time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, market.Exchange)
-	if t.Day() < day {
-		m = m.AddDate(0, -1, 0)
+// periodOf is the New York calendar month now is in. It is also the purchase
+// that can be made now, scheduled or by hand, so a month is never bought twice.
+func periodOf(now time.Time) string { return now.In(market.Exchange).Format("2006-01") }
+
+func trades(d time.Time, cal *market.Calendar) bool {
+	date := d.Format(time.DateOnly)
+	if cal != nil && cal.Covers(date) {
+		_, ok := cal.SessionOn(date)
+		return ok
 	}
-	return m.Format("2006-01"), m.AddDate(0, 0, day-1)
+	return d.Weekday()%6 != 0
 }
 
 // firstSession is the first trading day on or after d.
-func firstSession(d time.Time, cal *market.Calendar) string {
+func firstSession(d time.Time, cal *market.Calendar) time.Time {
 	for range 10 {
-		date := d.Format(time.DateOnly)
-		if cal != nil && cal.Covers(date) {
-			if _, ok := cal.SessionOn(date); ok {
-				return date
-			}
-		} else if d.Weekday()%6 != 0 {
-			return date
+		if trades(d, cal) {
+			break
 		}
 		d = d.AddDate(0, 0, 1)
 	}
-	return d.Format(time.DateOnly)
+	return d
+}
+
+// slot is the trading day of a month's scheduled purchase, months after the
+// month now is in: the planned day or the next trading day. When the month has
+// none left, it is the last one before.
+func slot(now time.Time, months, day int, cal *market.Calendar) (planned time.Time, date string) {
+	t := now.In(market.Exchange)
+	planned = time.Date(t.Year(), t.Month()+time.Month(months), day, 0, 0, 0, 0, market.Exchange)
+	d := firstSession(planned, cal)
+	if d.Month() != planned.Month() {
+		for d = planned; d.Day() > 1 && !trades(d, cal); {
+			d = d.AddDate(0, 0, -1)
+		}
+	}
+	return planned, d.Format(time.DateOnly)
 }
 
 func (b *Book) purchase(period string) *Purchase {
@@ -73,32 +87,34 @@ func (b *Book) purchase(period string) *Purchase {
 	return nil
 }
 
-// due tells whether the scheduled purchase of the current month may start.
+// due tells whether the scheduled purchase of this month may start.
 func (b *Book) due(p Plan, now time.Time, cal *market.Calendar) bool {
-	_, planned := periodOf(now, p.Day)
-	first, last := firstSession(planned, cal), planned.AddDate(0, 0, catchUp).Format(time.DateOnly)
+	planned, first := slot(now, 0, p.Day, cal)
 	today := market.ExchangeDate(now)
-	return b.From != "" && first >= b.From && today >= first && today <= last
+	return b.From != "" && first >= b.From && today >= first && today <= planned.AddDate(0, 0, catchUp).Format(time.DateOnly)
 }
 
 // next is the day of the next purchase.
 func (b *Book) next(p Plan, now time.Time, cal *market.Calendar, dry bool) string {
-	period, planned := periodOf(now, p.Day)
+	period := periodOf(now)
 	cur := b.purchase(period)
-	waiting := cur == nil && b.due(p, now, cal) && !(dry && b.DryPeriod == period)
-	if waiting || cur != nil && !cur.Done {
+	made := cur != nil || dry && b.DryPeriod == period
+	if cur != nil && !cur.Done || !made && b.due(p, now, cal) {
 		day := now.In(market.Exchange)
 		if cal != nil {
 			if x, ok := cal.SessionOn(market.ExchangeDate(now)); ok && now.After(x.Close.Add(-beforeClose)) {
 				day = day.AddDate(0, 0, 1)
 			}
 		}
-		return firstSession(day, cal)
+		if d := firstSession(day, cal); periodOf(d) == period {
+			return d.Format(time.DateOnly)
+		}
 	}
-	if first := firstSession(planned, cal); cur == nil && first > market.ExchangeDate(now) && first >= b.From {
-		return first // the day itself is a weekend or holiday
+	if _, first := slot(now, 0, p.Day, cal); !made && first > market.ExchangeDate(now) && first >= b.From {
+		return first
 	}
-	return firstSession(planned.AddDate(0, 1, 0), cal)
+	_, first := slot(now, 1, p.Day, cal)
+	return first
 }
 
 // allocate splits the month's money. It goes to what is furthest below its
@@ -144,10 +160,11 @@ func allocate(amount money.Cents, targets []invest.Target, held []*Holding) []Pa
 	return parts
 }
 
-// final reports whether Alpaca is done with an order.
+// final reports whether Alpaca is done with an order. "stopped" is not final (a
+// fill is promised and still to come), nor is "suspended".
 func final(status string) bool {
 	switch status {
-	case "filled", "canceled", "expired", "done_for_day", "replaced", "stopped", "suspended", "rejected":
+	case "filled", "canceled", "expired", "done_for_day", "replaced", "rejected":
 		return true
 	}
 	return false
@@ -431,7 +448,7 @@ func (s *Service) Tick(ctx context.Context) {
 	} else if x, in := session(cal, now); in && now.After(x.Open.Add(afterOpen)) && now.Before(x.Close.Add(-beforeClose)) {
 		if err := s.buy(ctx, plan, false); err != nil {
 			s.waiting = err.Error()
-			s.warn(ctx, now, plan, err)
+			s.warn(ctx, now, err)
 		}
 	}
 	// Left over when cancelling a stopped purchase failed at the time.
@@ -454,13 +471,12 @@ func session(cal *market.Calendar, now time.Time) (market.Session, bool) {
 }
 
 // warn tells the owner once a month per reason that a purchase is held up.
-func (s *Service) warn(ctx context.Context, now time.Time, p Plan, err error) {
+func (s *Service) warn(ctx context.Context, now time.Time, err error) {
 	var hold holdUp
 	if !errors.As(err, &hold) {
 		return
 	}
-	period, _ := periodOf(now, p.Day)
-	key := period + ":" + hold.kind
+	key := periodOf(now) + ":" + hold.kind
 	if s.book.Warned == key {
 		return
 	}
@@ -488,7 +504,7 @@ func (s *Service) buy(ctx context.Context, plan Plan, manual bool) error {
 	if len(s.problems) > 0 {
 		return errors.New("the holdings are being checked again")
 	}
-	period, _ := periodOf(now, plan.Day)
+	period := periodOf(now)
 	cur := b.purchase(period)
 	dry := s.o.Mode == ModeLive && s.o.DryRun
 	if cur == nil {
@@ -522,7 +538,7 @@ func (s *Service) buy(ctx context.Context, plan Plan, manual bool) error {
 		if open || today || n >= tries || enough(left, part.Amount) {
 			continue
 		}
-		if err := s.buyPart(ctx, cur, part.Symbol, left, n); err != nil {
+		if err := s.buyPart(ctx, plan, cur, part.Symbol, left, n); err != nil {
 			errs = append(errs, err.Error())
 		}
 	}
@@ -599,7 +615,7 @@ func (s *Service) logOnly(ctx context.Context, p *Purchase) error {
 
 // buyPart sends one order, after checking everything once more against the
 // account itself.
-func (s *Service) buyPart(ctx context.Context, p *Purchase, sym string, amount money.Cents, n int) error {
+func (s *Service) buyPart(ctx context.Context, plan Plan, p *Purchase, sym string, amount money.Cents, n int) error {
 	limit, qty, err := s.price(ctx, sym, amount)
 	if err != nil {
 		return err
@@ -615,8 +631,12 @@ func (s *Service) buyPart(ctx context.Context, p *Purchase, sym string, amount m
 		s.book.Orders = s.book.Orders[:len(s.book.Orders)-1]
 		return fmt.Errorf("the order could not be saved, so it was not sent: %w", err)
 	}
-	// Asked last, so disarming or the kill switch still stops this one.
-	if why := s.blocked(ctx, len(s.book.Halted) > 0); why != "" || ctx.Err() != nil {
+	// Asked last, so disarming, the kill switch or a new plan still stops this one.
+	why := s.blocked(ctx, len(s.book.Halted) > 0)
+	if cur, ok := s.currentPlan(); why == "" && (!ok || cur.mix() != plan.mix() || cur.Amount != p.Amount) {
+		why = "the plan changed"
+	}
+	if why != "" || ctx.Err() != nil {
 		s.book.Orders = s.book.Orders[:len(s.book.Orders)-1]
 		return errors.Join(errors.New("not sent: "+why), s.save(ctx))
 	}
@@ -707,10 +727,8 @@ func (s *Service) finish(ctx context.Context) {
 				short = append(short, part.Symbol)
 			}
 		}
-		if plan, ok := s.currentPlan(); ok && !done {
-			if period, _ := periodOf(s.o.Now(), plan.Day); period != p.Period && !b.openBuy() {
-				done, short = true, []string{"the rest of the month"}
-			}
+		if !done && periodOf(s.o.Now()) != p.Period && !b.openBuy() {
+			done, short = true, []string{"the month ended"}
 		}
 		if !done {
 			continue
@@ -768,7 +786,8 @@ func (s *Service) stopPurchase(ctx context.Context, note string) {
 	}
 }
 
-// BuyNow makes this month's purchase right away. A month is bought once.
+// BuyNow makes this calendar month's purchase right away, in place of the
+// scheduled one. A month is bought once.
 func (s *Service) BuyNow(ctx context.Context) error {
 	s.op.Lock()
 	defer s.op.Unlock()
@@ -783,7 +802,7 @@ func (s *Service) BuyNow(ctx context.Context) error {
 		return refuse("%v", err)
 	}
 	plan, _ := s.currentPlan()
-	period, _ := periodOf(now, plan.Day)
+	period := periodOf(now)
 	if p := s.book.purchase(period); p != nil {
 		return refuse("the purchase for %s was already made. Next: %s", period, s.book.next(plan, now, s.calendar(ctx), false))
 	}

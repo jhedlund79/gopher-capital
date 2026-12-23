@@ -104,7 +104,7 @@ function PlanCard({ v, token, act }: { v: MonthlyView; token: string; act: Act }
               </Select>
             </Field>
             <Field id="m-amount" label="Every month ($)"><Input id="m-amount" inputMode="decimal" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
-            <Field id="m-limit" label="Spending limit ($)" hint="The most that is ever invested in total."><Input id="m-limit" inputMode="decimal" autoComplete="off" value={limit} onChange={(e) => setLimit(e.target.value)} /></Field>
+            <Field id="m-limit" label="Spending limit ($)" hint="The most that is invested at one time."><Input id="m-limit" inputMode="decimal" autoComplete="off" value={limit} onChange={(e) => setLimit(e.target.value)} /></Field>
             <Field id="m-day" label="Day of the month" hint="Or the next trading day.">
               <Select value={day} onValueChange={setDay}>
                 <SelectTrigger id="m-day" className="w-full"><SelectValue /></SelectTrigger>

@@ -59,7 +59,7 @@ const (
 type Plan struct {
 	Targets []invest.Target `json:"holdings"`
 	// Amount is invested every month, Limit is the most that may be invested
-	// in total (what was paid for the holdings plus open purchases).
+	// at one time (what was paid for the holdings plus open purchases).
 	Amount money.Cents `json:"amount_cents"`
 	Limit  money.Cents `json:"limit_cents"`
 	Day    int         `json:"day"` // of the month, or the next trading day
@@ -396,7 +396,7 @@ func (s *Service) SavePlan(ctx context.Context, p Plan) error {
 		return err
 	}
 	// The plan and the lock change first, so a purchase running right now
-	// already meets them at its next order.
+	// already meets them at its next order: a changed amount or mix stops it.
 	s.mu.Lock()
 	old := s.plan
 	changed := old == nil || old.mix() != p.mix() || old.Amount != p.Amount || old.Limit != p.Limit

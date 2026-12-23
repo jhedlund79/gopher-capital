@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/jhedlund79/gopher-capital/backend/internal/autoinvest"
+	"github.com/jhedlund79/gopher-capital/backend/internal/safeguards"
 )
 
 const plan = `{"holdings":[{"symbol":"SPY","weight_bps":10000}],"amount_cents":10000,"limit_cents":100000,"day":4,"on":true}`
@@ -90,5 +91,18 @@ func TestMonthlyInvestingInTheSummary(t *testing.T) {
 	today, _ := r.Today("2027-02-04") // $100 bought today is not a gain
 	if today < .005 || today > .0053 || r.Total() < .055 || r.Total() > .056 || r.Notes[0] != "real money" {
 		t.Fatalf("%+v today %v", r, today)
+	}
+}
+
+func TestMissingSharedSafeguardIsAnError(t *testing.T) {
+	var all []safeguards.Item
+	for _, id := range autoinvestShared {
+		all = append(all, safeguards.Item{ID: id, Status: "met"})
+	}
+	if out, err := sharedItems(all); err != nil || len(out) != len(all) || !out[0].Met {
+		t.Fatalf("%v %v", out, err)
+	}
+	if _, err := sharedItems(all[1:]); err == nil {
+		t.Fatal("a missing safeguard went unnoticed")
 	}
 }

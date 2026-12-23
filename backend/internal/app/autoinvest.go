@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -11,12 +12,27 @@ import (
 	"github.com/jhedlund79/gopher-capital/backend/internal/broker/alpacapaper"
 	"github.com/jhedlund79/gopher-capital/backend/internal/invest"
 	"github.com/jhedlund79/gopher-capital/backend/internal/live"
+	"github.com/jhedlund79/gopher-capital/backend/internal/safeguards"
 )
 
 // autoinvestShared are the readiness items that monthly investing needs too.
 // The others are about the trading strategy: its 30-day run, its profit check
 // and the paid data feed.
 var autoinvestShared = []string{"kill_switch_tested", "kill_switch_off", "api_token", "loopback", "alerts", "backups"}
+
+// sharedItems picks them. A missing one is an error, so renaming an item can
+// never drop a requirement unnoticed.
+func sharedItems(items []safeguards.Item) ([]autoinvest.Item, error) {
+	out := make([]autoinvest.Item, 0, len(autoinvestShared))
+	for _, id := range autoinvestShared {
+		i := slices.IndexFunc(items, func(it safeguards.Item) bool { return it.ID == id })
+		if i < 0 {
+			return nil, fmt.Errorf("the readiness list has no %q", id)
+		}
+		out = append(out, autoinvest.Item{Title: items[i].Title, Met: items[i].Status == "met", Detail: items[i].Detail})
+	}
+	return out, nil
+}
 
 // buildAutoinvest wires monthly investing (D-077): its own Alpaca account, its
 // own lock and limit. A problem here never stops the trading strategy.
@@ -40,13 +56,7 @@ func (a *App) buildAutoinvest(ctx context.Context) {
 			if err != nil {
 				return nil, err
 			}
-			var out []autoinvest.Item
-			for _, it := range r.Items {
-				if slices.Contains(autoinvestShared, it.ID) {
-					out = append(out, autoinvest.Item{Title: it.Title, Met: it.Status == "met", Detail: it.Detail})
-				}
-			}
-			return out, nil
+			return sharedItems(r.Items)
 		},
 		Alert: func(ctx context.Context, title, body string) { a.alerts.Send(ctx, "live", title, body) },
 		Audit: func(ctx context.Context, action string, details map[string]any) {
