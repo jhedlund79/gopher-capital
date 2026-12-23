@@ -549,7 +549,8 @@ func (r *rig) back() {
 		delete(b, k)
 	}
 	for _, list := range []string{"holdings", "purchases", "orders"} {
-		for _, x := range b[list].([]any) {
+		xs, _ := b[list].([]any)
+		for _, x := range xs {
 			delete(x.(map[string]any), "plan")
 			delete(x.(map[string]any), "plan_name")
 		}
@@ -645,7 +646,7 @@ func TestBackAndUpAgainWithAnOldOrder(t *testing.T) {
 	r.start()
 	r.tick()
 	v := r.view()
-	if len(v.Plans) != 2 || v.Plans[1].Cost != 99_798 || !v.Plans[1].MonthBought || v.Plans[0].MonthBought || v.Halted {
+	if len(v.Plans) != 2 || v.Plans[1].Cost != 99_798 || !v.Plans[1].MonthBought || !v.Plans[0].MonthBought || v.Halted {
 		t.Fatalf("%+v", v)
 	}
 	r.switchOn()
@@ -674,7 +675,7 @@ func TestPurchaseMadeInTheOldVersionInBetween(t *testing.T) {
 	r.start()
 	r.tick()
 	r.tick()
-	if v := r.view(); v.Halted || len(v.Problems) > 0 || r.held(0, "VXUS").Cost != 7_000 || v.Purchases[0].Plan != 0 || v.Purchases[0].Spent != 7_000 {
+	if v := r.view(); v.Halted || len(v.Problems) > 0 || r.held(0, "VXUS").Cost != 7_000 || v.Purchases[1].Plan != 0 || v.Purchases[1].Spent != 7_000 || !v.Plans[0].MonthBought {
 		t.Fatalf("%+v", v)
 	}
 }
@@ -771,5 +772,84 @@ func TestHoldingsTheOldVersionPutTogether(t *testing.T) {
 	a, c := *r.held(1, "SPY"), *r.held(half.ID, "SPY")
 	if d := a.Qty - one.Qty; d < -1 || d > 1 || a.Qty+c.Qty != one.Qty+two.Qty || a.Cost+c.Cost != one.Cost+two.Cost || r.view().Halted {
 		t.Fatalf("%+v %+v", a, c)
+	}
+}
+
+// The mix was changed after the backup, and the other fund bought.
+func TestRestoredBackupWithAnotherMix(t *testing.T) {
+	for _, other := range []bool{false, true} { // another plan buys that fund too
+		r := newRig(t, ModePaper, nil)
+		r.api.cash = 5000
+		r.save(spy)
+		if other {
+			p := mix("Bonds", "BND", 10_000)
+			p.Day = 28
+			r.add(p)
+		}
+		backup := maps.Clone(r.store.kv)
+		r.save(mix("S&P 500", "BND", 10_000))
+		r.tick()
+		r.sent(1)
+		r.store.kv = backup
+		r.start()
+		r.tick()
+		r.tick()
+		if err := r.s.Accept(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		r.at("2027-01-05 11:00")
+		r.at("2027-01-28 11:00")
+		if err := r.s.BuyNow(context.Background(), r.plan()); err == nil {
+			t.Fatal("bought again")
+		}
+		r.sent(1)
+		r.at("2027-02-04 11:00")
+		r.sent(2)
+	}
+}
+
+// Bought before there were several plans, then the plan got another mix.
+func TestBackAndUpAgainAfterAnotherMix(t *testing.T) {
+	r := jasons(t)
+	r.limit = 1_000_000
+	p, _ := r.s.currentPlans().get(2)
+	p.Targets = []invest.Target{{Symbol: "BND", WeightBps: 10_000}}
+	r.put(p)
+	r.back()
+	r.start()
+	r.switchOn()
+	r.tick()
+	for _, p := range r.s.currentPlans().List {
+		if r.s.BuyNow(context.Background(), p) == nil {
+			t.Fatalf("%s bought", p.Name)
+		}
+	}
+	r.sent(0)
+}
+
+func TestAClosedMonthStaysClosedAfterGoingBack(t *testing.T) {
+	r := newRig(t, ModePaper, nil)
+	a, b := spy, mix("Bonds", "BND", 10_000)
+	a.Day, b.Day = 28, 28
+	r.save(a)
+	r.add(b)
+	r.api.held["VXUS"] = &pos{1, 50}
+	r.tick()
+	r.tick()
+	if err := r.s.Accept(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.back()
+	r.start()
+	r.switchOn()
+	r.at("2027-01-28 11:00")
+	for _, p := range r.s.currentPlans().List {
+		if r.s.BuyNow(context.Background(), p) == nil {
+			t.Fatalf("%s bought", p.Name)
+		}
+	}
+	r.sent(0)
+	if n := len(r.view().Purchases); n != 2 {
+		t.Fatalf("%d rows", n)
 	}
 }

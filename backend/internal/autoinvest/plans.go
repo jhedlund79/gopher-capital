@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jhedlund79/gopher-capital/backend/internal/invest"
@@ -145,7 +146,7 @@ func (s *Service) putPlans(ctx context.Context, a Plans) error {
 //
 // When several plans were saved already (old is false), the app went back to
 // the older version in between, and recover sorts out what is whose.
-func (b *Book) adopt(plans Plans, old bool) (_ Plans, changed bool, err error) {
+func (b *Book) adopt(plans Plans, old bool, now time.Time) (_ Plans, changed bool, err error) {
 	if b.Starts == nil {
 		b.Starts = map[int]string{}
 	}
@@ -159,7 +160,7 @@ func (b *Book) adopt(plans Plans, old bool) (_ Plans, changed bool, err error) {
 	if !old {
 		b.From = ""
 		if some {
-			plans = b.recover(plans)
+			plans = b.recover(plans, now)
 		}
 		return plans, some, nil
 	}
@@ -224,8 +225,10 @@ var orderID = regexp.MustCompile(`^gc-monthly-([0-9a-f]{8})-(?:\d{4}-\d{2}|sell)
 // saved the book. Orders still have theirs in their id; purchases follow their
 // orders, and holdings what each plan's orders bought. What the older version
 // bought itself goes to the plan it fits, or to none. Every plan is paused: the
-// owner looks at it before anything is bought.
-func (b *Book) recover(plans Plans) Plans {
+// owner looks at it before anything is bought. When a purchase of this month has
+// no number, the month counts as bought for every plan, because its plan can
+// have got another mix since.
+func (b *Book) recover(plans Plans, now time.Time) Plans {
 	plans.List = slices.Clone(plans.List)
 	for i := range plans.List {
 		plans.List[i].On = false
@@ -237,7 +240,9 @@ func (b *Book) recover(plans Plans) Plans {
 			o.Plan, _ = strconv.Atoi(m[2])
 		}
 	}
-	b.recoverPurchases(plans, unknown)
+	if b.recoverPurchases(plans, unknown, periodOf(now)) {
+		b.closeMonth(plans, now, "counted as bought: an older version of the app ran in between")
+	}
 
 	net := map[string][]*Holding{} // what the orders left each plan with
 	for _, o := range b.Orders {
@@ -303,7 +308,8 @@ func reassign(plans Plans, own, held []*Holding) []*Holding {
 	return divide(plans, own, whole)
 }
 
-func (b *Book) recoverPurchases(plans Plans, unknown int) {
+// recoverPurchases tells whether one of this month had no number.
+func (b *Book) recoverPurchases(plans Plans, unknown int, period string) (guessed bool) {
 	has := func(p *Purchase, sym string) bool {
 		return slices.ContainsFunc(p.Parts, func(x Part) bool { return x.Symbol == sym })
 	}
@@ -356,6 +362,7 @@ func (b *Book) recoverPurchases(plans Plans, unknown int) {
 	// same funds, or one that buys them all too.
 	for _, p := range b.Purchases {
 		if p.Plan == unknown {
+			guessed = guessed || p.Period == period
 			best, off := 0, money.Cents(0)
 			for exact := range 2 {
 				for _, a := range plans.List {
@@ -382,6 +389,7 @@ func (b *Book) recoverPurchases(plans Plans, unknown int) {
 			p.Name = a.Name
 		}
 	}
+	return guessed
 }
 
 // earlier adds the paused plan for holdings the saved plan does not buy, and

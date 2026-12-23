@@ -1,6 +1,6 @@
 # NEXT_SESSION
 
-**Several monthly plans (branch `claude/project-thread-g54zn1`, 2026-12-23, D-082):** built and tested, no migration. **Next exact task:** tribunal's re-check of its two P2, then Jason's yes for merge and install. At the upgrade the saved plan becomes plan 1 and the SPY in Jason's paper account becomes a second, paused plan "S&P 500". After the install check that, that the account comparison is clean and that the mode is still paper. To run both, Jason raises the total limit and switches the S&P 500 plan on. The wrong-funds fix is PR 29, merged on 2026-12-23 (1cc5ac6).
+**Several monthly plans (branch `claude/project-thread-g54zn1`, 2026-12-23, D-082):** built and tested, no migration. **Next exact task:** Jason's yes (tribunal is done, its findings are fixed) for merge and install. At the upgrade the saved plan becomes plan 1 and the SPY in Jason's paper account becomes a second, paused plan "S&P 500". After the install check that, that the account comparison is clean and that the mode is still paper. To run both, Jason raises the total limit and switches the S&P 500 plan on. The wrong-funds fix is PR 29, merged on 2026-12-23 (1cc5ac6).
 
 **False reconciliation halt (PR 28, D-081):** merged, installed 2026-12-23 at main 1cc5ac6, and the halt was lifted at 18:31 UTC; the next two comparisons with Alpaca were clean. Nothing left to do.
 

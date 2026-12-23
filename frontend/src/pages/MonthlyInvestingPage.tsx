@@ -491,7 +491,7 @@ export function MonthlyInvestingPage() {
       )}
       {open?.kind === 'accept' && (
         <FormDialog title="Use the account as it is?" submit="Use it" onClose={close}
-          description="The app takes over what the Alpaca account holds now and goes on from there. Purchases can continue after this."
+          description="The app takes over what the Alpaca account holds now and goes on from there. If more was paid for it than the app knew, also by a reinvested dividend, this month counts as bought for every plan. Purchases then go on next month."
           onSubmit={() => act(() => acceptAccount(t))} />
       )}
     </div>

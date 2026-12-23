@@ -288,7 +288,7 @@ func New(ctx context.Context, o Options) (*Service, error) {
 	if s.plans, old, err = loadPlans(kv); err != nil {
 		return nil, err
 	}
-	plans, changed, err := s.book.adopt(s.plans, old)
+	plans, changed, err := s.book.adopt(s.plans, old, o.Now())
 	if err != nil {
 		return nil, err
 	}

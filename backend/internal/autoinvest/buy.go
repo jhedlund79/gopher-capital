@@ -463,7 +463,7 @@ func (s *Service) Accept(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	b, held, more := s.book, []*Holding{}, map[string]bool{}
+	b, held, more := s.book, []*Holding{}, false
 	for _, p := range ps {
 		qty, err := alpacapaper.ParseShares(p.Qty)
 		if err != nil {
@@ -476,7 +476,7 @@ func (s *Service) Accept(ctx context.Context) error {
 		for _, h := range b.owners(p.Symbol) {
 			known += h.Cost
 		}
-		more[p.Symbol] = p.CostBasis.Cents() > known+minOrder
+		more = more || p.CostBasis.Cents() > known+minOrder
 		held = append(held, s.share(p.Symbol, qty, p.CostBasis.Cents(), p.MarketValue.Cents())...)
 	}
 	before := b.totals().Cost
@@ -486,24 +486,24 @@ func (s *Service) Accept(ctx context.Context) error {
 	} else {
 		b.BenchShares, b.BenchOwed = 0, after
 	}
-	s.closeMonth(more)
+	// After a backup was restored that can be this very month's purchase, also of
+	// a plan that had another mix. A split does not change what was paid.
+	if more {
+		b.closeMonth(s.currentPlans(), s.o.Now(), "counted as bought: the account held more than the app knew")
+	}
 	s.problems, s.mismatch = nil, 0
 	s.o.Audit(ctx, "autoinvest_accepted", map[string]any{"holdings": len(held)})
 	return s.save(ctx)
 }
 
-// closeMonth counts this month as bought for the plans that buy a fund the
-// account has paid more for than the book knew. After a backup was restored that
-// can be this very month's purchase. A split does not change what was paid.
-func (s *Service) closeMonth(more map[string]bool) {
-	b, period := s.book, periodOf(s.o.Now())
-	const note = "counted as bought: the account held more than the app knew"
-	for _, plan := range s.currentPlans().List {
-		if !slices.ContainsFunc(plan.Targets, func(t invest.Target) bool { return more[t.Symbol] }) {
-			continue
-		}
+// closeMonth counts this month as bought for every plan. Which plan bought what
+// is not known when it is called, and buying a month twice is worse than
+// leaving one out.
+func (b *Book) closeMonth(plans Plans, now time.Time, note string) {
+	period := periodOf(now)
+	for _, plan := range plans.List {
 		if p := b.purchase(plan.ID, period); p == nil {
-			b.Purchases = append(b.Purchases, &Purchase{Plan: plan.ID, Name: plan.Name, Period: period, Started: s.o.Now().UTC(), Amount: plan.Amount, Parts: []Part{}, Done: true, Note: note})
+			b.Purchases = append(b.Purchases, &Purchase{Plan: plan.ID, Name: plan.Name, Period: period, Started: now.UTC(), Amount: plan.Amount, Parts: []Part{}, Done: true, Note: note})
 		} else if !p.Done {
 			p.Done, p.Note = true, note
 		}
