@@ -15,6 +15,7 @@ import { LabPage } from '@/pages/LabPage'
 import { LongTermPage } from '@/pages/LongTermPage'
 import { OverviewPage } from '@/pages/OverviewPage'
 import { PerformancePage } from '@/pages/PerformancePage'
+import { MonthlyInvestingPage } from '@/pages/MonthlyInvestingPage'
 import { PortfoliosPage } from '@/pages/PortfoliosPage'
 import { RealMoneyPage } from '@/pages/RealMoneyPage'
 import { ReportsPage } from '@/pages/ReportsPage'
@@ -30,6 +31,7 @@ const pages: Record<string, () => React.JSX.Element> = {
   '/backtest': BacktestPage,
   '/longterm': LongTermPage,
   '/portfolios': PortfoliosPage,
+  '/monthly-investing': MonthlyInvestingPage,
   '/daily': DailyPage,
   '/rsu': RsuPage,
   '/autopilot': AutopilotPage,

@@ -1,0 +1,94 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/jhedlund79/gopher-capital/backend/internal/autoinvest"
+)
+
+const plan = `{"holdings":[{"symbol":"SPY","weight_bps":10000}],"amount_cents":10000,"limit_cents":100000,"day":4,"on":true}`
+
+func TestMonthlyInvestingIsOffByDefault(t *testing.T) {
+	a := newTestApp(t, nil)
+	code, body, _ := call(t, a, "GET", "/api/v1/autoinvest", "", "")
+	if code != 200 || body["mode"] != "off" || body["connected"] != false || body["can_arm"] != false {
+		t.Fatalf("%d %v", code, body)
+	}
+	for _, path := range []string{"arm", "disarm", "buy", "sell", "accept"} {
+		if code, _, _ := call(t, a, "POST", "/api/v1/autoinvest/"+path, "", "{}"); code != 401 {
+			t.Fatalf("%s without token: %d", path, code)
+		}
+	}
+	if code, _, _ := call(t, a, "PUT", "/api/v1/autoinvest/plan", "", plan); code != 401 {
+		t.Fatalf("plan without token: %d", code)
+	}
+	if code, _, _ := call(t, a, "PUT", "/api/v1/autoinvest/plan", "tok", `{"holdings":[],"surprise":1}`); code != 400 {
+		t.Fatalf("unknown field: %d", code)
+	}
+	if code, body, _ := call(t, a, "PUT", "/api/v1/autoinvest/plan", "tok", strings.Replace(plan, "10000}", "5000}", 1)); code != 409 {
+		t.Fatalf("half a mix: %d %v", code, body)
+	}
+	if code, body, _ := call(t, a, "PUT", "/api/v1/autoinvest/plan", "tok", plan); code != 200 || body["plan"].(map[string]any)["day"] != float64(4) {
+		t.Fatalf("plan: %d %v", code, body)
+	}
+	for path, b := range map[string]string{"buy": "", "sell": `{"symbol":"SPY"}`, "arm": `{"phrase":"ARM MONTHLY INVESTING WITH $100.00 A MONTH UP TO $1000.00"}`} {
+		if code, body, _ := call(t, a, "POST", "/api/v1/autoinvest/"+path, "tok", b); code != 409 {
+			t.Fatalf("%s while off: %d %v", path, code, body)
+		}
+	}
+}
+
+// Missing keys must never stop the app: the trading run goes on.
+func TestMonthlyInvestingWithoutKeysDoesNotStopTheApp(t *testing.T) {
+	keychainRunner = func(context.Context, string, ...string) ([]byte, error) { return nil, errors.New("exit status 44") }
+	defer func() { keychainRunner = nil }()
+	for mode, want := range map[string]string{"paper": "AUTOINVEST_PAPER_KEY_ID", "live": "Keychain"} {
+		a := newTestApp(t, map[string]string{"AUTOINVEST_MODE": mode})
+		code, body, _ := call(t, a, "GET", "/api/v1/autoinvest", "", "")
+		if code != 200 || body["connected"] != false || !strings.Contains(body["error"].(string), want) {
+			t.Fatalf("%s: %d %v", mode, code, body)
+		}
+		a.autoinvest.Tick(context.Background())
+	}
+}
+
+func TestMonthlyInvestingLiveStartsInDryRun(t *testing.T) {
+	keychainRunner = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		if args[2] != "gopher-capital-autoinvest-live" {
+			t.Errorf("keychain service %q", args[2])
+		}
+		return []byte("AKTEST\n"), nil
+	}
+	defer func() { keychainRunner = nil }()
+	a := newTestApp(t, map[string]string{"AUTOINVEST_MODE": "live"})
+	_, body, _ := call(t, a, "GET", "/api/v1/autoinvest", "", "")
+	if body["dry_run"] != true || body["can_arm"] != false || a.live.Config().Active || a.paper != nil {
+		t.Fatalf("%v", body)
+	}
+	// What the trading strategy needs is not asked here.
+	n := 0
+	for _, it := range body["requirements"].([]any) {
+		title := it.(map[string]any)["title"].(string)
+		if strings.Contains(title, "SIP") || strings.Contains(title, "30") {
+			t.Errorf("asks for %q", title)
+		}
+		n++
+	}
+	if n != 6+len(autoinvestShared) {
+		t.Fatalf("%d requirements: %v", n, body["requirements"])
+	}
+	if code, body, _ := call(t, a, "POST", "/api/v1/autoinvest/arm", "tok", `{"phrase":"x"}`); code != 409 || !strings.Contains(body["error"].(string), "DRY_RUN") {
+		t.Fatalf("%d %v", code, body)
+	}
+}
+
+func TestMonthlyInvestingInTheSummary(t *testing.T) {
+	r := monthlyInvesting(true, []autoinvest.Point{{Date: "2027-02-03", Value: 11_000, Cost: 10_000}, {Date: "2027-02-04", Value: 21_110, Cost: 20_000}})
+	today, _ := r.Today("2027-02-04") // $100 bought today is not a gain
+	if today < .005 || today > .0053 || r.Total() < .055 || r.Total() > .056 || r.Notes[0] != "real money" {
+		t.Fatalf("%+v today %v", r, today)
+	}
+}

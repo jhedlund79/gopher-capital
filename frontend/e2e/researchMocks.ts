@@ -103,3 +103,36 @@ export const mixSimulation = {
   years: [2022, 2023, 2024, 2025, 2026].map((y, k) => ({ label: String(y), return: [-0.19, 0.21, 0.16, 0.18, 0.09][k], benchmark: [-0.182, 0.262, 0.249, 0.177, 0.079][k] })),
   curve: weeks.slice(-250).map((date, i) => ({ date, value_cents: Math.round(1_000_000 * 1.086 ** (i / 50)), benchmark_cents: Math.round(1_000_000 * 1.135 ** (i / 50)) })),
 }
+
+const investDays = days(45)
+/** Monthly investing with real money, armed, two months bought. */
+export const monthlyInvesting = {
+  mode: 'live', dry_run: false, connected: true, cash_cents: 61_240, checked_at: '2026-12-18T20:55:00Z',
+  plan: { holdings: [{ symbol: 'VTI', weight_bps: 6000 }, { symbol: 'VXUS', weight_bps: 3000 }, { symbol: 'BND', weight_bps: 1000 }], amount_cents: 10_000, limit_cents: 100_000, day: 1, on: true },
+  lock: { armed: true, armed_at: '2026-11-01T15:00:00Z', amount_cents: 10_000, limit_cents: 100_000 },
+  phrase: 'ARM MONTHLY INVESTING WITH $100.00 A MONTH UP TO $1000.00', can_arm: false,
+  requirements: [
+    { title: 'Dry run switched off', met: true, detail: 'Orders can be sent once armed.' },
+    { title: 'Its own live Alpaca account', met: true, detail: 'Connected, $612.40 to invest.' },
+    { title: 'A plan that is switched on', met: true, detail: 'Saved.' },
+    { title: 'A month bought on Alpaca paper first', met: true, detail: '$99.82 bought for 2026-10.' },
+    { title: 'The mix looked up on past prices', met: true, detail: '2016-12-19 to 2026-12-18: +11.2% a year, worst drop 29%. SPY: +14.1%, worst drop 34%.' },
+    { title: 'The account holds exactly what the app bought', met: true, detail: 'Checked.' },
+    { title: 'Alerts reach a phone (ntfy)', met: true, detail: 'ntfy topic configured.' },
+  ],
+  test: { from: '2016-12-19', to: '2026-12-18', per_year: 0.112, worst_drop: 0.29, benchmark_per_year: 0.141, benchmark_worst_drop: 0.34 },
+  next_date: '2027-01-04', problems: [], halted: false,
+  totals: { value_cents: 20_412, cost_cents: 19_958, gain_cents: 454, return: 0.0227, benchmark_cents: 20_510, benchmark_return: 0.0277, realized_cents: 0 },
+  holdings: [
+    { symbol: 'VTI', qty: 0.342118, cost_cents: 11_976, value_cents: 12_290 },
+    { symbol: 'VXUS', qty: 0.801442, cost_cents: 5_986, value_cents: 6_121 },
+    { symbol: 'BND', qty: 0.268103, cost_cents: 1_996, value_cents: 2_001 },
+  ],
+  purchases: ['2026-12', '2026-11'].map((period) => ({ period, started_at: `${period}-02T15:00:00Z`, amount_cents: 10_000, spent_cents: 9_979, done: true, parts: ['VTI', 'VXUS', 'BND'].map((symbol) => ({ symbol, amount_cents: 0 })) })),
+  orders: [], dry_runs: [], market_open: true, benchmark: 'SPY',
+  points: investDays.map((date, i) => {
+    const cost = date < '2026-12-01' ? 9_979 : 19_958
+    return { date, cost_cents: cost, value_cents: Math.round(cost * (1 + i * 0.0005 + Math.sin(i / 4) * 0.006)), benchmark_cents: Math.round(cost * (1 + i * 0.00062 + Math.sin(i / 4) * 0.008)) }
+  }),
+  mixes: portfoliosView.mixes,
+}

@@ -13,7 +13,7 @@ const pages = [
   ['overview', '/'], ['trading', '/#/trading'], ['journal', '/#/journal?trade=5'], ['performance', '/#/performance'],
   ['reports', '/#/reports'], ['reports-daily', '/#/reports?tab=daily'],
   ['longterm', '/#/longterm'], ['longterm-portfolio', '/#/longterm?tab=portfolio'], ['longterm-backtest', '/#/longterm?tab=backtest'], ['longterm-settings', '/#/longterm?tab=settings'],
-  ['portfolios', '/#/portfolios'], ['rsu', '/#/rsu'], ['scanner', '/#/scanner'], ['backtest', '/#/backtest'],
+  ['portfolios', '/#/portfolios'], ['monthly-investing', '/#/monthly-investing'], ['rsu', '/#/rsu'], ['scanner', '/#/scanner'], ['backtest', '/#/backtest'],
   ['daily', '/#/daily?tab=backtest'], ['daily-paper', '/#/daily?tab=paper'],
   ['autopilot', '/#/autopilot'], ['autopilot-guardrails', '/#/autopilot?tab=guardrails'], ['lab', '/#/lab'],
   ['ai', '/#/ai'], ['ai-models', '/#/ai?tab=models'],
