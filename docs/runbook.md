@@ -106,15 +106,15 @@ The live broker is built and locked. Nothing below happens unless you do it. Do 
 
 While live, every autopilot change waits for your approval, and the AI stays advisory only.
 
-## Monthly investing (D-077)
+## Monthly investing (D-077, D-082)
 
-Buys a fund or a mix with a set amount every month and keeps it. It has its own Alpaca account, lock and spending limit, and does not depend on `TRADING_MODE`, so the trading run can stay on paper. It needs no paid data feed.
+Buys funds or mixes with a set amount every month and keeps them. There can be several plans, each with its own mix, amount and day. They share one Alpaca account, lock and total limit. It does not depend on `TRADING_MODE`, so the trading run can stay on paper. It needs no paid data feed.
 
 **Test it with virtual money first**
 
 1. In the Alpaca dashboard, click the paper account number, choose *Open New Paper Account*, and generate API keys for the new account. Do not use the trading run's account: that run stops when it finds stocks it did not buy. The app compares the two account numbers and refuses the same one.
 2. In `.env` set `AUTOINVEST_PAPER_KEY_ID`, `AUTOINVEST_PAPER_SECRET_KEY` and `AUTOINVEST_MODE=paper`. Restart.
-3. On the *Monthly investing* page choose the fund or mix, the monthly amount, the total limit (for all months together, not per month) and the day, and save. The page then states what is saved; *Buy now* lists every fund and amount before it buys. It buys on that day or the next trading day, from 30 minutes after the open. *Buy now* makes this calendar month's purchase right away while the market is open, in place of the scheduled one. If the Mac is off from that day until the month ends, that month is skipped, so a day early in the month is safer.
+3. On the *Monthly investing* page choose the fund or mix, the monthly amount, the day and the total limit (for all plans and months together, not per month), and save. *Add plan* adds another one next to it. The page then states what is saved; *Buy now* lists every fund and amount before it buys. It buys on that day or the next trading day, from 30 minutes after the open. *Buy now* makes that plan's purchase of this calendar month right away while the market is open, in place of the scheduled one. If the Mac is off from that day until the month ends, that month is skipped, so a day early in the month is safer.
 
 **Real money, only when you want it**
 
@@ -124,8 +124,10 @@ Buys a fund or a mix with a set amount every month and keeps it. It has its own 
 
 **Afterwards**
 
-- `make autoinvest-disarm`, the button on the page or the kill switch stops purchases. None of them sells what the plan holds; *Sell* on the page does, one holding at a time, and pauses the plan.
-- A higher amount or limit, or another mix, disarms. Lower amounts keep it armed.
+- `make autoinvest-disarm`, the button on the page or the kill switch stops purchases. None of them sells what the plan holds; *Sell* on the page does, one holding of one plan at a time, and pauses that plan. A plan that holds nothing can be removed.
+- A new plan, a higher amount or limit, or another mix disarms. Lower amounts keep it armed.
 - *Stopped: the account does not hold what the app bought* appears after a stock split, dividend reinvestment, a trade you made at Alpaca, or a new paper account. Check the account at Alpaca, then press *Use the account as it is*.
+- After a restored backup, *Use the account as it is* counts this month as bought for every plan if the account has paid more than the app knew, so nothing is bought twice. A reinvested dividend or shares you bought by hand do the same.
+- After `make rollback` to a version from before several plans, nothing is bought there. When you upgrade again, the plans are back. If anything was ever bought they are paused: check them and switch them on.
 - An order whose answer got lost is looked up at Alpaca by its id and never sent again.
 - Dividends stay in the account as cash and are used for later purchases. They are not in the result shown, nor in the SPY comparison.

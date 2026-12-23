@@ -18,13 +18,37 @@ components:
     MonthlyHoldings: { type: array, minItems: 1, maxItems: 10, items: { type: object, required: [symbol, weight_bps], properties: { symbol: { type: string }, weight_bps: { type: integer, minimum: 1, maximum: 10000 } } } }
     MonthlyPlan:
       type: object
-      required: [holdings, amount_cents, limit_cents, day, on]
+      required: [name, holdings, amount_cents, day, "on"]
       properties:
+        id: { type: integer, description: 0 or left out for a new plan }
+        name: { type: string, maxLength: 40, description: Different for every plan }
         holdings: { $ref: "#/components/schemas/MonthlyHoldings" }
         amount_cents: { type: integer, minimum: 100 }
-        limit_cents: { type: integer, maximum: 10000000, description: The most that is invested at one time }
         day: { type: integer, minimum: 1, maximum: 28 }
         "on": { type: boolean }
+    MonthlyPlanSave:
+      allOf:
+        - { $ref: "#/components/schemas/MonthlyPlan" }
+        - { type: object, required: [limit_cents], properties: { limit_cents: { type: integer, maximum: 10000000, description: The most all plans together have invested at one time } } }
+    MonthlyPlanShown:
+      type: object
+      description: A saved plan as it was shown to the owner. When another one is saved, the request is refused
+      required: [id, holdings, amount_cents]
+      properties:
+        id: { type: integer }
+        holdings: { $ref: "#/components/schemas/MonthlyHoldings" }
+        amount_cents: { type: integer, minimum: 100 }
+    MonthlyPlanView:
+      allOf:
+        - { $ref: "#/components/schemas/MonthlyPlan" }
+        - type: object
+          properties:
+            value_cents: { type: integer }
+            cost_cents: { type: integer }
+            waiting: { type: string }
+            next_date: { type: string, format: date }
+            month_bought: { type: boolean, description: "This calendar month's purchase was already made" }
+            next_parts: { type: array, items: { $ref: "#/components/schemas/MonthlyPart" }, description: What the next purchase is expected to buy }
     MonthlyPart:
       type: object
       properties:
@@ -42,10 +66,9 @@ components:
         can_arm: { type: boolean }
         halted: { type: boolean }
         blocked: { type: string }
-        next_date: { type: string, format: date }
-        month_bought: { type: boolean, description: "This calendar month's purchase was already made" }
-        next_parts: { type: array, items: { $ref: "#/components/schemas/MonthlyPart" }, description: What the next purchase is expected to buy }
-        plan: { oneOf: [{ $ref: "#/components/schemas/MonthlyPlan" }, { type: "null" }] }
+        plans: { type: array, items: { $ref: "#/components/schemas/MonthlyPlanView" } }
+        limit_cents: { type: integer, description: Of all plans together }
+        monthly_cents: { type: integer, description: "Of all plans, paused ones too" }
     LongtermView:
       type: object
       description: See frontend/src/types/longterm.ts for the full shape.
@@ -2440,28 +2463,39 @@ paths:
         "409": { description: None is running, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /autoinvest:
     get:
-      summary: Monthly investing (D-077) - its plan, lock, holdings and purchases
+      summary: Monthly investing (D-077, D-082) - its plans, lock, holdings and purchases
       operationId: getMonthlyInvesting
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyInvesting" } } } }
   /autoinvest/plan:
     put:
-      summary: Save the plan. A higher amount or limit, or another mix, disarms
+      summary: Save one plan and the total limit. A new plan, a higher amount or limit, or another mix disarms
       operationId: saveMonthlyPlan
       security: [{ bearerToken: [] }]
-      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyPlan" } } } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyPlanSave" } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyInvesting" } } } }
         "400": { description: Invalid JSON, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "401": { description: Missing or invalid token }
         "409": { description: Refused; the error says why, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "502": { description: Alpaca could not be reached, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /autoinvest/plan/{id}:
+    delete:
+      summary: Remove a plan that holds nothing. Its past purchases stay
+      operationId: removeMonthlyPlan
+      security: [{ bearerToken: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyInvesting" } } } }
+        "401": { description: Missing or invalid token }
+        "404": { description: Not a number, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: Refused; the error says why, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /autoinvest/arm:
     post:
       summary: Allow real purchases. Needs the exact phrase and every requirement met
       operationId: armMonthlyInvesting
       security: [{ bearerToken: [] }]
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [phrase, holdings], properties: { phrase: { type: string }, holdings: { $ref: "#/components/schemas/MonthlyHoldings" } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [phrase, plans], properties: { phrase: { type: string }, plans: { type: array, items: { $ref: "#/components/schemas/MonthlyPlanShown" } } } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyInvesting" } } } }
         "400": { description: Invalid JSON, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
@@ -2481,10 +2515,10 @@ paths:
         "502": { description: Alpaca could not be reached, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /autoinvest/buy:
     post:
-      summary: Make this month's purchase now (market open). A month is bought once
+      summary: Make one plan's purchase of this month now (market open). A plan buys once a month
       operationId: buyMonthNow
       security: [{ bearerToken: [] }]
-      requestBody: { required: true, description: The plan as shown to the owner. Another saved plan is refused, content: { application/json: { schema: { type: object, required: [holdings, amount_cents], properties: { holdings: { $ref: "#/components/schemas/MonthlyHoldings" }, amount_cents: { type: integer, minimum: 100 } } } } } }
+      requestBody: { required: true, description: The plan as shown to the owner. Another saved plan is refused, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyPlanShown" } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyInvesting" } } } }
         "400": { description: Invalid JSON, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
@@ -2493,10 +2527,10 @@ paths:
         "502": { description: Alpaca could not be reached, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /autoinvest/sell:
     post:
-      summary: Sell everything of one holding at the market price and pause the plan
+      summary: Sell everything one plan holds of a symbol at the market price and pause that plan
       operationId: sellMonthlyHolding
       security: [{ bearerToken: [] }]
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [symbol], properties: { symbol: { type: string } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [plan, symbol], properties: { plan: { type: integer, description: 0 for a holding that belongs to no plan }, symbol: { type: string } } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyInvesting" } } } }
         "400": { description: Invalid JSON, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }

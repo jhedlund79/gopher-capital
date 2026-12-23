@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,10 +20,12 @@ import (
 type Lock struct {
 	Armed   bool       `json:"armed"`
 	ArmedAt *time.Time `json:"armed_at,omitempty"`
-	// Amount, Limit and Mix are what the owner armed.
+	// Amount and Limit are the totals the owner typed, Plans what they were
+	// shown. A lock from before there were several plans names none, so it
+	// covers nothing.
 	Amount     money.Cents `json:"amount_cents"`
 	Limit      money.Cents `json:"limit_cents"`
-	Mix        string      `json:"mix,omitempty"`
+	Plans      []Armed     `json:"plans,omitempty"`
 	DisarmedAt *time.Time  `json:"disarmed_at,omitempty"`
 	Reason     string      `json:"disarm_reason,omitempty"`
 	Source     string      `json:"disarm_source,omitempty"` // api | cli | startup
@@ -30,13 +34,36 @@ type Lock struct {
 	Nonce string `json:"nonce,omitempty"`
 }
 
-func (l Lock) covers(p Plan) bool {
-	return p.Amount <= l.Amount && p.Limit <= l.Limit && p.mix() == l.Mix
+// Armed is one plan as it was armed.
+type Armed struct {
+	Plan   int         `json:"plan"`
+	Mix    string      `json:"mix"`
+	Amount money.Cents `json:"amount_cents"`
+}
+
+func armed(list []Plan) []Armed {
+	out := make([]Armed, len(list))
+	for i, p := range list {
+		out[i] = Armed{p.ID, p.mix(), p.Amount}
+	}
+	slices.SortFunc(out, func(a, b Armed) int { return a.Plan - b.Plan })
+	return out
+}
+
+// covers: every saved plan, paused ones too, was armed with this mix and at
+// least this amount, and the limit is not higher.
+func (l Lock) covers(a Plans) bool {
+	for _, p := range armed(a.List) {
+		if !slices.ContainsFunc(l.Plans, func(x Armed) bool { return x.Plan == p.Plan && x.Mix == p.Mix && p.Amount <= x.Amount }) {
+			return false
+		}
+	}
+	return len(a.List) > 0 && a.Limit <= l.Limit && a.monthly() <= l.Amount
 }
 
 // Phrase is what the owner types to arm.
-func Phrase(p Plan) string {
-	return fmt.Sprintf("ARM MONTHLY INVESTING WITH %s A MONTH UP TO %s", p.Amount, p.Limit)
+func Phrase(a Plans) string {
+	return fmt.Sprintf("ARM MONTHLY INVESTING WITH %s A MONTH UP TO %s", a.monthly(), a.Limit)
 }
 
 func (s *Service) markerMatches() bool {
@@ -78,13 +105,13 @@ func (s *Service) Disarm(ctx context.Context, source string) error {
 	}
 	s.op.Lock()
 	defer s.op.Unlock()
-	s.stopPurchase(ctx, "stopped: disarmed")
+	s.stopPurchases(ctx, "stopped: disarmed", nil)
 	return s.save(ctx)
 }
 
 // Arm allows real purchases, up to the amounts in the phrase. seen holds the
-// mix the owner was shown, which the phrase does not name.
-func (s *Service) Arm(ctx context.Context, phrase string, seen Plan) error {
+// plans the owner was shown, which the phrase does not name.
+func (s *Service) Arm(ctx context.Context, phrase string, seen []Plan) error {
 	switch {
 	case s.o.Mode != ModeLive:
 		return refuse("real money is not switched on: set AUTOINVEST_MODE=live in .env and restart")
@@ -107,19 +134,21 @@ func (s *Service) Arm(ctx context.Context, phrase string, seen Plan) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.plan == nil || strings.Join(strings.Fields(phrase), " ") != Phrase(*s.plan) {
+	if len(s.plans.List) == 0 || strings.Join(strings.Fields(phrase), " ") != Phrase(s.plans) {
 		return refuse("the confirmation phrase does not match")
 	}
-	if s.plan.mix() != seen.mix() {
-		return refuse("not armed: the saved mix is not the one you were shown. Check it and try again")
+	if !slices.Equal(armed(s.plans.List), armed(seen)) {
+		return refuse("not armed: the saved plans are not the ones you were shown. Check them and try again")
 	}
 	var nb [16]byte
 	if _, err := rand.Read(nb[:]); err != nil {
 		return err
 	}
 	now := s.o.Now().UTC()
-	l := Lock{Armed: true, ArmedAt: &now, Amount: s.plan.Amount, Limit: s.plan.Limit, Mix: s.plan.mix(), Nonce: hex.EncodeToString(nb[:])}
-	s.book.From = s.today()
+	l := Lock{Armed: true, ArmedAt: &now, Amount: s.plans.monthly(), Limit: s.plans.Limit, Plans: armed(s.plans.List), Nonce: hex.EncodeToString(nb[:])}
+	for _, p := range s.plans.List {
+		s.book.Starts[p.ID] = s.today()
+	}
 	if err := s.put(ctx, keyBook+s.o.Mode, s.book); err != nil {
 		return err
 	}
@@ -131,27 +160,27 @@ func (s *Service) Arm(ctx context.Context, phrase string, seen Plan) error {
 		return err
 	}
 	s.lock = l
-	s.snap.Book.From = s.book.From
-	s.o.Audit(ctx, "autoinvest_armed", map[string]any{"amount_cents": int64(l.Amount), "limit_cents": int64(l.Limit), "mix": l.Mix})
+	s.snap.Book.Starts = maps.Clone(s.book.Starts)
+	s.o.Audit(ctx, "autoinvest_armed", map[string]any{"amount_cents": int64(l.Amount), "limit_cents": int64(l.Limit), "plans": l.Plans})
 	go s.o.Alert(context.WithoutCancel(ctx), "Monthly investing ARMED", fmt.Sprintf("Real money: %s a month, up to %s in total. Disarm on the Monthly investing page.", l.Amount, l.Limit))
 	return nil
 }
 
-// blocked says why nothing may be bought right now, or "". It is asked again
+// blocked says why no plan may buy right now, or "". It is asked again
 // just before every order; what cannot be read counts as blocked.
 func (s *Service) blocked(ctx context.Context, halted bool) string {
 	s.mu.Lock()
-	plan, lock := s.plan, s.lock
+	plans, lock := s.plans, s.lock
 	s.mu.Unlock()
 	switch {
 	case s.o.Mode == ModeOff:
 		return "monthly investing is not connected to an account"
 	case s.o.API == nil:
 		return "the Alpaca account is not connected"
-	case plan == nil:
+	case len(plans.List) == 0:
 		return "there is no plan yet"
-	case !plan.On:
-		return "the plan is paused"
+	case !slices.ContainsFunc(plans.List, func(p Plan) bool { return p.On }):
+		return "every plan is paused"
 	case halted:
 		return "the account does not hold what the app bought"
 	}
@@ -167,8 +196,8 @@ func (s *Service) blocked(ctx context.Context, halted bool) string {
 		if !lock.Armed {
 			return "real money is not armed"
 		}
-		if !lock.covers(*plan) {
-			return "the plan is not the one that was armed"
+		if !lock.covers(plans) {
+			return "the plans are not the ones that were armed"
 		}
 	}
 	return ""
@@ -177,7 +206,7 @@ func (s *Service) blocked(ctx context.Context, halted bool) string {
 // requirements lists what arming needs.
 func (s *Service) requirements(ctx context.Context, x snapshot) []Item {
 	s.mu.Lock()
-	plan, test := s.plan, s.test
+	plans, tests := s.plans, s.tests
 	s.mu.Unlock()
 	var out []Item
 	add := func(ok bool, title, detail string) { out = append(out, Item{Title: title, Met: ok, Detail: detail}) }
@@ -190,14 +219,21 @@ func (s *Service) requirements(ctx context.Context, x snapshot) []Item {
 	default:
 		add(true, "Its own live Alpaca account", "Connected, "+x.Cash.String()+" to invest.")
 	}
-	add(plan != nil && plan.On, "A plan that is switched on", map[bool]string{true: "Saved.", false: "Save a plan and switch it on."}[plan != nil && plan.On])
+	on := slices.ContainsFunc(plans.List, func(p Plan) bool { return p.On })
+	add(on, "A plan that is switched on", map[bool]string{true: "Saved.", false: "Save a plan and switch it on."}[on])
 	ok, detail := s.paperTested(ctx)
 	add(ok, "A month bought on Alpaca paper first", detail)
-	if tested := plan != nil && test != nil && test.Mix == plan.mix(); tested {
-		add(true, "The mix looked up on past prices", fmt.Sprintf("%s to %s: %+.1f%% a year, worst drop %.0f%%. SPY: %+.1f%%, worst drop %.0f%%.",
-			test.From, test.To, test.PerYear*100, test.Drop*100, test.BenchPerYear*100, test.BenchDrop*100))
+	var past []string
+	for _, p := range plans.List {
+		if t, ok := tests[p.mix()]; ok {
+			past = append(past, fmt.Sprintf("%s, %s to %s: %+.1f%% a year, worst drop %.0f%%. SPY: %+.1f%%, worst drop %.0f%%.",
+				p.Name, t.From, t.To, t.PerYear*100, t.Drop*100, t.BenchPerYear*100, t.BenchDrop*100))
+		}
+	}
+	if len(past) > 0 && len(past) == len(plans.List) {
+		add(true, "Every plan's mix looked up on past prices", strings.Join(past, " "))
 	} else {
-		add(false, "The mix looked up on past prices", "Runs by itself within a few minutes after the plan is saved.")
+		add(false, "Every plan's mix looked up on past prices", "Runs by itself within a few minutes after a plan is saved.")
 	}
 	clean := x.Connected && len(x.Problems) == 0 && len(x.Book.Halted) == 0
 	add(clean, "The account holds exactly what the app bought", map[bool]string{true: "Checked.", false: strings.Join(append(x.Book.Halted, x.Problems...), " ")}[clean])

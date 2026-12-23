@@ -11,7 +11,7 @@ import (
 	"github.com/jhedlund79/gopher-capital/backend/internal/safeguards"
 )
 
-const plan = `{"holdings":[{"symbol":"SPY","weight_bps":10000}],"amount_cents":10000,"limit_cents":100000,"day":4,"on":true}`
+const plan = `{"name":"S&P 500","holdings":[{"symbol":"SPY","weight_bps":10000}],"amount_cents":10000,"limit_cents":100000,"day":4,"on":true}`
 
 func TestMonthlyInvestingIsOffByDefault(t *testing.T) {
 	a := newTestApp(t, nil)
@@ -33,13 +33,40 @@ func TestMonthlyInvestingIsOffByDefault(t *testing.T) {
 	if code, body, _ := call(t, a, "PUT", "/api/v1/autoinvest/plan", "tok", strings.Replace(plan, "10000}", "5000}", 1)); code != 409 {
 		t.Fatalf("half a mix: %d %v", code, body)
 	}
-	if code, body, _ := call(t, a, "PUT", "/api/v1/autoinvest/plan", "tok", plan); code != 200 || body["plan"].(map[string]any)["day"] != float64(4) {
+	if code, body, _ := call(t, a, "PUT", "/api/v1/autoinvest/plan", "tok", plan); code != 200 || body["plans"].([]any)[0].(map[string]any)["day"] != float64(4) {
 		t.Fatalf("plan: %d %v", code, body)
 	}
-	for path, b := range map[string]string{"buy": `{"holdings":[{"symbol":"SPY","weight_bps":10000}],"amount_cents":10000}`, "sell": `{"symbol":"SPY"}`, "arm": `{"phrase":"ARM MONTHLY INVESTING WITH $100.00 A MONTH UP TO $1000.00","holdings":[{"symbol":"SPY","weight_bps":10000}]}`} {
+	for path, b := range map[string]string{"buy": `{"id":1,"holdings":[{"symbol":"SPY","weight_bps":10000}],"amount_cents":10000}`, "sell": `{"plan":1,"symbol":"SPY"}`, "arm": `{"phrase":"ARM MONTHLY INVESTING WITH $100.00 A MONTH UP TO $1000.00","plans":[{"id":1,"holdings":[{"symbol":"SPY","weight_bps":10000}],"amount_cents":10000}]}`} {
 		if code, body, _ := call(t, a, "POST", "/api/v1/autoinvest/"+path, "tok", b); code != 409 {
 			t.Fatalf("%s while off: %d %v", path, code, body)
 		}
+	}
+}
+
+func TestMonthlyPlansOverTheAPI(t *testing.T) {
+	a := newTestApp(t, nil)
+	put := func(b string) (int, map[string]any) {
+		code, body, _ := call(t, a, "PUT", "/api/v1/autoinvest/plan", "tok", b)
+		return code, body
+	}
+	put(plan)
+	if code, body := put(strings.Replace(plan, "S&P 500", "Second", 1)); code != 200 || len(body["plans"].([]any)) != 2 || body["monthly_cents"] != float64(20_000) || body["limit_cents"] != float64(100_000) {
+		t.Fatalf("%d %v", code, body)
+	}
+	if code, body := put(strings.Replace(plan, `{"name"`, `{"id":1,"name"`, 1)); code != 200 || len(body["plans"].([]any)) != 2 {
+		t.Fatalf("a change made a new plan: %d %v", code, body)
+	}
+	if code, _, _ := call(t, a, "DELETE", "/api/v1/autoinvest/plan/2", "", ""); code != 401 {
+		t.Fatalf("removed without token: %d", code)
+	}
+	if code, _, _ := call(t, a, "DELETE", "/api/v1/autoinvest/plan/x", "tok", ""); code != 404 {
+		t.Fatal(code)
+	}
+	if code, body, _ := call(t, a, "DELETE", "/api/v1/autoinvest/plan/2", "tok", ""); code != 200 || len(body["plans"].([]any)) != 1 {
+		t.Fatalf("%d %v", code, body)
+	}
+	if code, _, _ := call(t, a, "DELETE", "/api/v1/autoinvest/plan/2", "tok", ""); code != 409 {
+		t.Fatal(code)
 	}
 }
 

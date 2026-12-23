@@ -145,30 +145,34 @@ test('reports page has the monthly report', async ({ page }) => {
   if (process.env.SCREENS) await page.screenshot({ path: `${process.env.SCREENS}/monthly.png` })
 })
 
-test('a saved monthly plan keeps its name, is saved once and is what Buy now shows', async ({ page }) => {
+test('a second monthly plan is saved once, next to the first, and Buy now shows what it buys', async ({ page }) => {
   const { mixes } = emptyInstall['/autoinvest'].body as { mixes: unknown } // the app's own list
-  let view = { ...monthlyInvesting, mixes, mode: 'paper', month_bought: false } as Record<string, unknown>
-  const saves: { holdings: { symbol: string }[] }[] = []
+  const [market] = monthlyInvesting.plans
+  let view = { ...monthlyInvesting, mixes, mode: 'paper', plans: [market] } as Record<string, unknown>
+  const saves: { name: string; holdings: { symbol: string }[] }[] = []
   await page.route('**/api/v1/autoinvest', (route) => route.fulfill({ json: view }))
   await page.route('**/api/v1/autoinvest/plan', (route) => {
     const plan = route.request().postDataJSON()
     saves.push(plan)
-    view = { ...view, plan, next_parts: plan.holdings.map((h: { symbol: string; weight_bps: number }) => ({ symbol: h.symbol, amount_cents: (plan.amount_cents * h.weight_bps) / 10_000, spent_cents: 0 })) }
+    const next_parts = plan.holdings.map((h: { symbol: string; weight_bps: number }) => ({ symbol: h.symbol, amount_cents: (plan.amount_cents * h.weight_bps) / 10_000, spent_cents: 0 }))
+    view = { ...view, plans: [market, { ...plan, id: 2, value_cents: 0, cost_cents: 0, test: null, month_bought: false, next_parts }] }
     return route.fulfill({ json: view })
   })
   await page.goto('/#/monthly-investing')
+  await page.getByRole('button', { name: 'Add plan' }).click()
   const what = page.getByLabel('What to buy')
-  const buy = page.getByRole('button', { name: 'Buy now' })
-  await expect(what).toContainText('Whole market')
+  await what.click()
+  await page.getByRole('option', { name: 'Whole market' }).click()
+  await expect(page.getByLabel('Plan name')).toHaveValue('Whole market 2')
   await what.click()
   await page.getByRole('option', { name: 'S&P 500' }).click()
-  await expect(page.getByTestId('monthly-plan')).toContainText('Not saved yet')
-  await expect(buy).toBeDisabled()
+  await expect(page.getByLabel('Plan name')).toHaveValue('S&P 500')
   await page.getByRole('button', { name: 'Save plan' }).click()
-  await expect(page.getByTestId('monthly-plan')).toContainText('Saved: $100.00 a month in SPY.')
-  await expect(what).toContainText('S&P 500')
+  await expect(page.getByTestId('monthly-plans')).toContainText('Saved: S&P 500, $100.00 a month in SPY.')
+  await expect(page.getByTestId('monthly-plan-row')).toHaveCount(2)
   await page.waitForTimeout(1500)
-  expect(saves.map((s) => s.holdings.map((h) => h.symbol))).toEqual([['SPY']])
-  await buy.click()
+  expect(saves.map((s) => [s.name, ...s.holdings.map((h) => h.symbol)])).toEqual([['S&P 500', 'SPY']])
+  await page.getByTestId('monthly-plan-row').filter({ hasText: 'in SPY' }).getByRole('button', { name: 'Buy now' }).click()
+  await expect(page.getByRole('dialog')).toContainText('Buy S&P 500 now?')
   await expect(page.getByTestId('monthly-buy-list')).toHaveText(/^SPYabout \$100.00$/)
 })
