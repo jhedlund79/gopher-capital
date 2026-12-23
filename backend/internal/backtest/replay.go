@@ -20,10 +20,12 @@ type replay struct {
 	validation market.ValidationConfig
 	spreadBps  float64 // flat full spread; per-stock estimates only raise it
 	spreads    map[string]daySpread
+	noCosts    bool // bid and ask are both the bar's close
 	now        time.Time
 }
 
 func (r *replay) CachedCalendar(context.Context) (*market.Calendar, error) { return r.cal, nil }
+func (r *replay) NoCosts() bool                                            { return r.noCosts }
 func (r *replay) Now() time.Time                                           { return r.now }
 func (r *replay) Feed() market.Feed                                        { return r.feed }
 func (r *replay) ValidationConfig() market.ValidationConfig                { return r.validation }

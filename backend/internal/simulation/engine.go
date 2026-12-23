@@ -57,6 +57,9 @@ type Config struct {
 	// ManualOrders lets the owner buy by hand (ManualBuy). Only the live
 	// broker sets it, so nothing by hand mixes into a paper run.
 	ManualOrders bool
+	// RealMoney is set only for the live broker. It refuses every entry of a
+	// retired strategy (D-079); exits and purchases by hand go on.
+	RealMoney bool
 }
 
 // ExecBroker is what the engine needs from an execution broker: the
@@ -142,6 +145,9 @@ func NewEngine(store Store, m Market, cfg Config) (*Engine, error) {
 	if cfg.StartingCapital <= 0 || cfg.DurationDays <= 0 {
 		return nil, errors.New("starting capital and duration must be positive")
 	}
+	if cfg.Execution.NoCosts != costFree(m) || (cfg.Execution.NoCosts && (cfg.NewBroker != nil || cfg.ManualOrders)) {
+		return nil, errors.New("trading without costs is only for a backtest on replayed prices")
+	}
 	if cfg.EODExitMinutes == 0 {
 		cfg.EODExitMinutes = 10
 	}
@@ -157,6 +163,10 @@ func NewEngine(store Store, m Market, cfg Config) (*Engine, error) {
 	return &Engine{store: store, m: m, cfg: cfg, log: cfg.Logger,
 		pricer: &Pricer{M: m, Timeframe: cfg.Timeframe, FallbackSpreadBps: cfg.FallbackSpreadBps}}, nil
 }
+
+// RealMoney reports whether orders go to the live broker, which refuses
+// retired strategies.
+func (e *Engine) RealMoney() bool { return e.cfg.RealMoney }
 
 // Limits returns the configured risk limits.
 func (e *Engine) Limits() risk.Limits {
@@ -590,6 +600,15 @@ func (e *Engine) positionStrategy(ctx context.Context, p broker.Position) string
 }
 
 func (e *Engine) enter(ctx context.Context, sig strategy.Signal, aiAllowed bool, aiReason string) SignalOutcome {
+	if e.cfg.RealMoney {
+		for _, id := range []string{sig.StrategyID, strategy.IDFromSignalUID(sig.UID)} {
+			if _, ok := strategy.Retired(id); ok {
+				reason := "retired_strategy: " + id + " is retired and never trades real money"
+				e.event(ctx, "entry_rejected", sig.Symbol, sig.UID, true, reason, nil)
+				return SignalOutcome{Status: "rejected_risk", Reason: reason}
+			}
+		}
+	}
 	st, openBuys, err := e.entryState(ctx, sig.Symbol)
 	if err != nil {
 		return SignalOutcome{Status: "error", Reason: err.Error()}

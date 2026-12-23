@@ -273,3 +273,20 @@ func TestFractionalRoundTrip(t *testing.T) {
 		t.Fatalf("account %+v trades %+v", acct, trades)
 	}
 }
+
+func TestNoCosts(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, func(c *sim.Config) { c.NoCosts, c.SlippageBps, c.CommissionCents = true, 50, 100 })
+	e.p.set("AAPL", 100.004, 100.004, 0, 0)
+	o, err := e.b.SubmitOrder(ctx, buy("c1", 2))
+	if err != nil || o.AvgFillPrice != 10000 {
+		t.Fatalf("buy %+v %v", o, err)
+	}
+	e.p.set("AAPL", 100.996, 100.996, 0, 0)
+	if o, err = e.b.SubmitOrder(ctx, sell("c2", 2)); err != nil || o.AvgFillPrice != 10100 {
+		t.Fatalf("sell %+v %v", o, err)
+	}
+	if a, _ := e.b.Account(ctx); a.Cash != 100200 || a.Fees != 0 {
+		t.Fatalf("account %+v", a)
+	}
+}

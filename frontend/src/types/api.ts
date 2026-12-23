@@ -843,6 +843,8 @@ export interface StrategyInfo {
   defaults: Record<string, number | boolean | string>
   params_hash?: string
   warmup_bars?: number
+  /** Why the strategy may never trade real money; absent while it is in use. */
+  retired?: string
 }
 
 /** Daily screener settings (dollars are filters, not accounting values). */

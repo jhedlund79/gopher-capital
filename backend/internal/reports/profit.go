@@ -273,6 +273,13 @@ func evaluateProfit(in profitInput) ProfitCheck {
 			fmt.Sprintf("%s after costs, against %s from holding %s over the same days (dividends left out).", c.NetAfterCosts, *in.bench, ProfitBenchmark))
 	}
 
+	for _, t := range in.trades {
+		if why, ok := strategy.Retired(t.Strategy); ok {
+			add("not_retired", "Made by a strategy still in use", false, "The run traded "+t.Strategy+", which can never use real money, so its result does not count. "+why)
+			break
+		}
+	}
+
 	if p, ok := luckPct(in.trades); ok {
 		info("luck", "Could it be luck?", fmt.Sprintf("A strategy with no edge would average this much per trade or more about %.0f%% of the time. Below 5%% is good evidence; most 30-day runs cannot show that.", p))
 	}
