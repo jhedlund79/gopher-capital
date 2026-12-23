@@ -62,6 +62,8 @@ type Options struct {
 	Events *EventsOptions
 	// Leaderboard, when set, serves GET /api/v1/ai/leaderboard.
 	Leaderboard *LeaderboardOptions
+	// Scoreboard, when set, serves GET /api/v1/scoreboard.
+	Scoreboard ScoreboardFunc
 	// Setup runs the first-run checks for GET /api/v1/setup/status. Optional.
 	Setup SetupChecker
 	// Safeguards serves /api/v1/safeguards (kill switch, reconciliation,
@@ -127,6 +129,7 @@ func NewHandler(o Options) http.Handler {
 	s.registerMarketContext(mux)
 	s.registerEvents(mux)
 	s.registerLeaderboard(mux)
+	s.registerScoreboard(mux)
 	s.registerSetup(mux)
 	s.registerSafeguards(mux)
 	s.registerAutopilot(mux)

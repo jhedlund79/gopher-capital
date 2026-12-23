@@ -25,6 +25,7 @@ With the default limits it holds at most two stocks, puts no more than $500 to w
 - You can backtest the strategies on past prices, with trading costs estimated for each stock.
 - Autopilot tries small changes to the strategy settings. It keeps a change only if it does better on data it wasn't tuned on, and undoes it if it goes badly later.
 - In the strategy lab, the local AI suggests new strategies as lists of rules for the app to test. The app never runs code the AI writes.
+- The scoreboard on the performance page puts every strategy next to the S&P 500 after costs, and shows how much of the difference could be luck.
 - The performance page, trade journal and reports cover every trade, with the reason for it and the AI's opinion.
 
 ## New in December 2026
