@@ -1,6 +1,6 @@
 // Package scoreboard puts every strategy next to the same money held in the
 // S&P 500 (SPY) and says how much of the difference luck alone could explain
-// (D-077). It is pure: callers load the values, this package only does
+// (D-078). It is pure: callers load the values, this package only does
 // arithmetic. It reads results and changes nothing.
 //
 // The luck test looks at how much a strategy gained on SPY each day (each week

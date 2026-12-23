@@ -2278,7 +2278,7 @@ paths:
         "409": { description: Refused with the reason, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /scoreboard:
     get:
-      summary: Every strategy next to the same money in the S&P 500 (SPY), after costs, and how much of the difference luck explains (D-077). Read only
+      summary: Every strategy next to the same money in the S&P 500 (SPY), after costs, and how much of the difference luck explains (D-078). Read only
       operationId: getScoreboard
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Scoreboard" } } } }

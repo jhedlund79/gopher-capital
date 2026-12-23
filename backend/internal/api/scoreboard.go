@@ -11,7 +11,7 @@ import (
 type ScoreboardFunc func(ctx context.Context) (scoreboard.Board, error)
 
 // registerScoreboard serves GET /api/v1/scoreboard: every strategy next to
-// the S&P 500, and how much of the difference luck explains (D-077).
+// the S&P 500, and how much of the difference luck explains (D-078).
 func (s *server) registerScoreboard(mux *http.ServeMux) {
 	if s.o.Scoreboard == nil {
 		return

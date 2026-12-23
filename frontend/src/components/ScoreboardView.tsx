@@ -135,7 +135,7 @@ function Section({ id, title, about, s, empty, benchmark }: { id: string; title:
   )
 }
 
-/** Every strategy next to the S&P 500, and how much of it luck explains (D-077). */
+/** Every strategy next to the S&P 500, and how much of it luck explains (D-078). */
 export function ScoreboardView() {
   const board = usePolling(getScoreboard, 60_000)
   if (board.kind === 'loading') return <Skeleton className="h-96 w-full" />

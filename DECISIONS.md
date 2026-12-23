@@ -401,7 +401,7 @@ Applies to every backtest, including those of the autopilot and the strategy lab
 - The same numbers go along as text, for the lock screen and because ntfy.sh deletes pictures after 3 hours. A server that refuses the picture gets the text alone.
 - Company stock stays out, as in D-068: ntfy.sh is a public push service, and anyone who knows the topic can read it.
 
-## D-077 Scoreboard against the S&P 500 — 2026-12-23
+## D-078 Scoreboard against the S&P 500 — 2026-12-23
 - Jason said yes to it on 2026-12-23. First tab of Performance (`#/performance`, `GET /api/v1/scoreboard`); the page's old content is the tab "Trading run" (`?tab=run`). No new page, because Performance is where results live (D-074). Code: `internal/scoreboard` (arithmetic only), `internal/app/scoreboard.go`, `internal/reports/curve.go`. Reads only; no migration.
 - **Two tables, never mixed:** runs going forward (trading runs, paper portfolios, the daily paper rule, the long-term paper portfolio) and saved tests on past prices (daily rules, the current strategy's longest backtest, the long-term ranking). Trading runs that ended within 5 trading days are left out and counted on the page.
 - **After costs** means what the profit check means (D-061): the trading strategy also carries its share of the $99 a month for market data. The result without it is shown below the number.

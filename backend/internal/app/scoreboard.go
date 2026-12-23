@@ -30,7 +30,7 @@ type intradayCurve struct {
 	equity map[string]money.Cents // by exchange date
 }
 
-// Scoreboard compares every strategy with the S&P 500 (D-077). It only reads.
+// Scoreboard compares every strategy with the S&P 500 (D-078). It only reads.
 func (a *App) Scoreboard(ctx context.Context) (scoreboard.Board, error) {
 	runs, leftOut, err := a.scoredRuns(ctx)
 	if err != nil {

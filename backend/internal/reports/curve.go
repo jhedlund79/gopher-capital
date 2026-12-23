@@ -12,7 +12,7 @@ import (
 )
 
 // RunCurve is a trading run's value at the end of each trading day, next to
-// the same money in the benchmark (D-077).
+// the same money in the benchmark (D-078).
 type RunCurve struct {
 	Session simulation.Session
 	Capital money.Cents
