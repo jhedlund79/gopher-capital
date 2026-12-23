@@ -1,5 +1,7 @@
 # NEXT_SESSION
 
+**Intraday strategy retired (branch `claude/project-thread-ey01rq`, 2026-12-23, D-079):** it made +1.23% without costs over 507 trades, no proven edge, and Jason retired it. It can never enter with real money, help pass the profit check or be tuned. Do not develop it further. Leave it switched on until the paper run ends on 2027-01-21. No migration. Tribunal done, its one P3 fixed. The D-057 lock, which also covers Jason's own purchases on the live account, needs a later run of 30+ days without momentum trades that passes the profit check, so switch momentum off before starting such a run. **Installed on Jason's Mac 2026-12-23 at main e915495 (PR 26).**
+
 **Monthly investing (PR 24, D-077):** installed on Jason's Mac 2026-12-23 at main 68de2ae, off. Next: Jason opens a second Alpaca paper account and puts its keys in `.env` (runbook, "Monthly investing"), then *Buy now* on a trading day and compare the order with the Alpaca dashboard. Never set live, arm or switch off its dry run for Jason. The false "trade_stream" alert after a restart is fixed on `claude/project-thread-dbarbe`: PR 25 is open and waits for Jason's yes; it goes in with the next approved install.
 
 **Scoreboard (PR 23, D-078):** installed on Jason's Mac 2026-12-23 at main 9c4a08d and checked. Runs can be judged from 15 trading days, about 2027-01-14; all three end 2027-01-21. The "S&P 500" portfolio should then read "Same as the S&P 500". "Current trading strategy" is missing from the past-price table until a backtest with today's settings is saved.

@@ -110,9 +110,11 @@ function StrategyCard({ st, token, canDisable, onChanged }: { st: StrategyInfo; 
         <CardTitle className="flex flex-wrap items-center gap-2">
           {st.name}
           <Badge variant={on ? 'success' : 'outline'}>{on ? 'Enabled' : 'Off'}</Badge>
+          {st.retired && <Badge variant="outline">Retired</Badge>}
           <Badge variant="outline" className="text-muted-foreground font-mono font-normal">v{st.version} · {st.params_hash?.slice(0, 8)}</Badge>
         </CardTitle>
         <CardDescription className="max-w-3xl">{st.description}</CardDescription>
+        {st.retired && <p className="text-muted-foreground max-w-3xl text-sm">{st.retired} It can finish the paper run but can never use real money.</p>}
         <CardAction>
           <label className="flex items-center gap-2 text-sm" title={on && !canDisable ? 'At least one strategy must stay enabled' : undefined}>
             <span className="text-muted-foreground">Trade signals</span>

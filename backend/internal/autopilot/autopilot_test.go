@@ -102,10 +102,12 @@ type src struct {
 	name  string
 	cands []candidates.Candidate
 	err   error
+	saw   candidates.History
 }
 
 func (s *src) Name() string { return s.name }
-func (s *src) Propose(_ context.Context, _ candidates.History, max int) ([]candidates.Candidate, error) {
+func (s *src) Propose(_ context.Context, h candidates.History, max int) ([]candidates.Candidate, error) {
+	s.saw = h
 	return s.cands[:min(max, len(s.cands))], s.err
 }
 
@@ -181,7 +183,7 @@ func (h hist) Coverage(context.Context) ([]string, []string, error) {
 	return []string{"SPY", "QQQ"}, h.sessions, nil
 }
 func (h hist) Snapshot(context.Context) candidates.History {
-	return candidates.History{Strategies: map[string]map[string]any{"momentum": {"rsi_min": 50.0}}}
+	return candidates.History{Strategies: map[string]map[string]any{"momentum": {"rsi_min": 50.0}, "orb": {"target_r": 2.0}}}
 }
 
 type liveFake struct {
@@ -529,6 +531,16 @@ func TestSkipsWithoutEnoughHistory(t *testing.T) {
 	run := r.run(t)
 	if run.Status != "skipped" || !strings.Contains(run.Outcome, "at least 20") {
 		t.Fatalf("%+v", run)
+	}
+}
+
+func TestSourcesDoNotSeeRetiredStrategies(t *testing.T) {
+	r := newRig(t, map[string]res{})
+	s := &src{name: "watch"}
+	r.ap.cfg.Sources = []candidates.Source{s}
+	r.run(t)
+	if _, ok := s.saw.Strategies["momentum"]; ok || len(s.saw.Strategies) != 1 || s.saw.Strategies["orb"] == nil {
+		t.Fatalf("sources saw %v", s.saw.Strategies)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jhedlund79/gopher-capital/backend/internal/backtest"
 	"github.com/jhedlund79/gopher-capital/backend/internal/config"
 	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 )
@@ -104,6 +105,14 @@ func TestBacktestAPI(t *testing.T) {
 	m, _ := res["metrics"].(map[string]any)
 	if code != 200 || res["id"] != id || m["sessions"] != float64(10) || m["starting_capital_cents"] != float64(100000) {
 		t.Fatalf("get: %d %v", code, res)
+	}
+	// The test without costs runs twice and leaves nothing behind.
+	with, without, err := a.BacktestNoCosts(ctx, backtest.Request{Symbols: []string{"SPY"}, From: "2026-11-09", To: "2026-11-20"}, false)
+	if err != nil || with.Assumptions["no_costs"] != nil || without.Assumptions["no_costs"] != true || with.Metrics.Sessions != 10 || without.Metrics.Sessions != 10 {
+		t.Fatalf("without costs: %v %v %v", err, with.Assumptions, without.Assumptions)
+	}
+	if raw, err := a.backtests.List(ctx, 10); err != nil || len(raw) != 1 {
+		t.Fatalf("a test without costs was saved: %d runs, %v", len(raw), err)
 	}
 	if code, _ := do(http.MethodGet, "/api/v1/backtests/bt_nope", "", ""); code != http.StatusNotFound {
 		t.Fatalf("unknown run: %d", code)

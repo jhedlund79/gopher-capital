@@ -158,8 +158,8 @@ func TestParamsEvaluatorApplyRestore(t *testing.T) {
 	ev := &autopilot.ParamsEvaluator{Strategies: a.strats}
 	cur := tuner.FieldMap(a.strats.Current().Params())
 	c := candidates.Candidate{ID: "c1", Kind: candidates.KindParams, StrategyID: strategy.MomentumID, Params: tuner.Merge(cur, map[string]any{"rsi_min": 52.0})}
-	if err := ev.Check(ctx, c, 0.25); err != nil {
-		t.Fatal(err)
+	if err := ev.Check(ctx, c, 0.25); err == nil || !strings.Contains(err.Error(), "retired") {
+		t.Fatalf("a retired strategy is still tuned: %v", err)
 	}
 	if err := ev.Check(ctx, candidates.Candidate{Kind: candidates.KindParams, StrategyID: strategy.ORBID, Params: map[string]any{"target_r": 2.2}}, 0.25); err == nil {
 		t.Fatal("disabled strategy accepted")

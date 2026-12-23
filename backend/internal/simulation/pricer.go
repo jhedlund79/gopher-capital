@@ -26,6 +26,18 @@ type Spreader interface {
 	HalfSpread(symbol string, price float64) float64
 }
 
+// CostFree is a Market whose prices may be used without any trading costs.
+// Only a backtest replay is one: the engine refuses sim.Config.NoCosts on
+// every other market, so a paper or live run can never leave costs out.
+type CostFree interface {
+	NoCosts() bool
+}
+
+func costFree(m Market) bool {
+	c, ok := m.(CostFree)
+	return ok && c.NoCosts()
+}
+
 // Pricer turns stored market data into simulator prices: the latest valid
 // quote, or else a conservative bar-close fallback with an assumed spread.
 // Entries require a usable quote (checked by the engine); the fallback
@@ -63,6 +75,9 @@ func (p *Pricer) fallback(ctx context.Context, symbol string) (sim.Price, error)
 		half := b.Close * hs / 2 / 10000
 		if s, ok := p.M.(Spreader); ok {
 			half = max(half, s.HalfSpread(symbol, b.Close))
+		}
+		if costFree(p.M) {
+			half = 0
 		}
 		return sim.Price{Bid: b.Close - half, Ask: b.Close + half, Time: b.End(), Source: "bar_fallback"}, nil
 	}

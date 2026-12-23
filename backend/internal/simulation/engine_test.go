@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jhedlund79/gopher-capital/backend/internal/broker"
+	"github.com/jhedlund79/gopher-capital/backend/internal/broker/sim"
 	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 	"github.com/jhedlund79/gopher-capital/backend/internal/money"
 	"github.com/jhedlund79/gopher-capital/backend/internal/risk"
@@ -369,3 +370,31 @@ func TestContinuousSessionKeepsRunning(t *testing.T) {
 		t.Fatalf("after restart: %+v", v.Session)
 	}
 }
+
+// Leaving costs out is refused on every market that is not a replay without
+// costs, so no paper or live run can do it (D-079).
+func TestNoCostsOnlyInAReplay(t *testing.T) {
+	ev := newEnv(t, "", nil)
+	cfg := simulation.Config{Limits: risk.DefaultLimits(), Timeframe: "5Min", StartingCapital: 100000, DurationDays: 30}
+	cfg.Execution.NoCosts = true
+	if _, err := simulation.NewEngine(ev.db.Simulation(), ev.m, cfg); err == nil {
+		t.Fatal("an ordinary market was accepted without costs")
+	}
+	free := freeMarket{ev.m}
+	if _, err := simulation.NewEngine(ev.db.Simulation(), free, cfg); err != nil {
+		t.Fatal(err)
+	}
+	outside := cfg
+	outside.NewBroker = func(sim.Store, sim.PriceSource, sim.Config) (simulation.ExecBroker, error) { return nil, nil }
+	if _, err := simulation.NewEngine(ev.db.Simulation(), free, outside); err == nil {
+		t.Fatal("an outside broker was accepted without costs")
+	}
+	cfg.Execution.NoCosts = false
+	if _, err := simulation.NewEngine(ev.db.Simulation(), free, cfg); err == nil {
+		t.Fatal("a market without costs was accepted for a run with costs")
+	}
+}
+
+type freeMarket struct{ simulation.Market }
+
+func (freeMarket) NoCosts() bool { return true }
