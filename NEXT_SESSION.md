@@ -1,5 +1,7 @@
 # NEXT_SESSION
 
+**Scoreboard (PR 23, D-078):** installed on Jason's Mac 2026-12-23 at main 9c4a08d and checked. Runs can be judged from 15 trading days, about January 14. "Current trading strategy" is missing from the past-price table until a backtest with today's settings is saved.
+
 **Daily summary on the phone (branch `claude/project-thread-6sj29x`, 2026-12-22, D-076):** built and tested, no migration. One card per trading day after 17:00 New York time with every running strategy. Jason approved the PR, the tribunal review and the merge once its findings are fixed; PR 22, merged and installed on his Mac on 2026-12-22 (main at b1ec976); that evening's summary appeared once in the dashboard, with every run. The tribunal findings on 09ed6f8 are fixed. It reaches the phone only when an ntfy topic is set in Settings → Alerts; none was set on 2026-12-22. After the install: check the first evening that the picture arrives on the phone; it was only tested against a fake ntfy server.
 
 **Fresh paper runs and new folder (2026-12-22):** the app on Jason's Mac runs from `~/go/src/github.com/jhedlund79/gopher-capital` (the old `microtrader-ai` path is a link to it). Jason asked for all paper runs to start again: the 30-day run is now session `sim_a7958ed305cff586`, and portfolios "S&P 500" (SPY) and "ARKK" were created again with Buy now. All three have $1,000 and end 2027-01-21. The earlier run `sim_ac97e0f218393b43` was ended on purpose at $994.64; its history is kept. The task `microtrader-daily-bug-check` uses the new folder and session.
