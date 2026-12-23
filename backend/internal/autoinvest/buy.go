@@ -332,7 +332,11 @@ func (s *Service) compare(account string, open []alpacapaper.Order, ps []alpacap
 			diff = append(diff, fmt.Sprintf("There is an open %s order for %s that the app did not place.", o.Side, o.Symbol))
 		}
 	}
-	busy := slices.ContainsFunc(b.Orders, func(o *Order) bool { return o.Open })
+	// An order can fill between two answers, so only its own symbol is let off.
+	busy := map[string]bool{}
+	for _, o := range b.Orders {
+		busy[o.Symbol] = busy[o.Symbol] || o.Open
+	}
 	seen := map[string]bool{}
 	for _, p := range ps {
 		qty, err := alpacapaper.ParseShares(p.Qty)
@@ -346,17 +350,13 @@ func (s *Service) compare(account string, open []alpacapaper.Order, ps []alpacap
 			have = h.Qty
 			h.Value = p.MarketValue.Cents()
 		}
-		if d := qty - have; d > qtySlack || d < -qtySlack {
-			if !busy {
-				diff = append(diff, fmt.Sprintf("The account holds %s %s; the app bought %s.", qty, p.Symbol, have))
-			}
+		if d := qty - have; !busy[p.Symbol] && (d > qtySlack || d < -qtySlack) {
+			diff = append(diff, fmt.Sprintf("The account holds %s %s; the app bought %s.", qty, p.Symbol, have))
 		}
 	}
-	if !busy {
-		for _, h := range b.Holdings {
-			if !seen[h.Symbol] {
-				diff = append(diff, fmt.Sprintf("The account holds no %s; the app bought %s.", h.Symbol, h.Qty))
-			}
+	for _, h := range b.Holdings {
+		if !seen[h.Symbol] && !busy[h.Symbol] {
+			diff = append(diff, fmt.Sprintf("The account holds no %s; the app bought %s.", h.Symbol, h.Qty))
 		}
 	}
 	s.problems = diff

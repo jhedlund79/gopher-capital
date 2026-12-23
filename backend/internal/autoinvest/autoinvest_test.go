@@ -840,3 +840,26 @@ func TestLoweringTheAmountStopsTheRunningPurchase(t *testing.T) {
 		t.Fatalf("%+v", q)
 	}
 }
+
+// An order that stays open lets off its own symbol only.
+func TestOpenOrderDoesNotHideOtherDifferences(t *testing.T) {
+	r := newRig(t, ModePaper, nil)
+	r.api.fill = false
+	r.save(spy)
+	r.tick()
+	r.api.orders["gc-monthly-2027-01-SPY-1"].Status = "suspended"
+	r.api.held["SPY"] = &pos{0.1, 50} // filled, and the order does not say so yet
+	r.tick()
+	r.tick()
+	if v := r.view(); v.Halted || len(v.Problems) > 0 {
+		t.Fatalf("%v", v.Problems)
+	}
+	r.api.held["VXUS"] = &pos{5, 250}
+	r.tick()
+	r.tick()
+	if v := r.view(); !v.Halted || len(v.Problems) != 1 || !strings.Contains(v.Problems[0], "VXUS") {
+		t.Fatalf("%v %v", v.Halted, v.Problems)
+	}
+	r.at("2027-02-04 11:00")
+	r.sent(1)
+}
