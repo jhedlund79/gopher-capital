@@ -43,7 +43,7 @@ it('shows basis, holding period and the share of savings', async () => {
   expect(lots).toHaveTextContent('Long-term from Feb 3, 2027')
   expect(lots).toHaveTextContent('44 days to go')
   expect(screen.getByTestId('rsu-savings')).toHaveTextContent('7.5%')
-  expect(screen.getByText(/not tax advice/)).toBeInTheDocument()
+  expect(screen.getByText('For orientation, not tax advice')).toBeInTheDocument()
 })
 
 it('previews an import and saves only after confirming', async () => {

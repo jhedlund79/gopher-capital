@@ -4,6 +4,8 @@ import { Fragment, useCallback, useRef, useState, type FormEvent } from 'react'
 import { ApiTokenField } from '@/components/ApiTokenField'
 import { Field, FormDialog } from '@/components/FormDialog'
 import { friendlyError } from '@/components/LoadState'
+import { PageTabs } from '@/components/PageTabs'
+import { RsuPlanner } from '@/components/RsuPlanner'
 import { Empty, Kpi, KpiGroup, Pnl } from '@/components/sim'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -407,21 +409,30 @@ function Body({ v, error, reload }: { v: RsuView; error: string; reload: () => v
           <AlertDescription>{friendlyError(v.quote_error)}</AlertDescription>
         </Alert>
       )}
-      <ImportCard symbol={v.settings.symbol} version={JSON.stringify([v.settings.symbol, v.lots.map((l) => [l.id, l.date, l.shares, l.withheld, l.withheld_known, l.price, l.grant, l.sales])])} token={token} onDone={done} />
-      <LotsCard v={v} locked={!token} open={setOpen} />
-      <SavingsCard key={`${v.settings.symbol}-${v.settings.other_savings_cents}`} v={v} token={token} onDone={done} />
-      <Alert>
-        <CircleAlert />
-        <AlertTitle>For orientation, not tax advice</AlertTitle>
-        <AlertDescription>
-          <ul className="list-disc space-y-1 pl-4">
-            <li>A sale is long-term from the day after one full year. The app does not check wash sales: selling at a loss within 30 days of a vest can postpone that loss.</li>
-            <li>Gain/loss reports often show a cost basis of zero for RSUs. Compare with the price at vest here before filing.</li>
-            <li>What you enter stays in the app's database on this computer and in its backups. It is never sent to your phone or given to the AI.</li>
-          </ul>
-        </AlertDescription>
-      </Alert>
-      <ApiTokenField state={state} onChange={setToken} />
+      <PageTabs
+        tabs={[
+          { value: 'shares', label: 'Shares', keep: true, content: (
+            <>
+            <ImportCard symbol={v.settings.symbol} version={JSON.stringify([v.settings.symbol, v.lots.map((l) => [l.id, l.date, l.shares, l.withheld, l.withheld_known, l.price, l.grant, l.sales])])} token={token} onDone={done} />
+            <LotsCard v={v} locked={!token} open={setOpen} />
+            <SavingsCard key={`${v.settings.symbol}-${v.settings.other_savings_cents}`} v={v} token={token} onDone={done} />
+            <Alert>
+              <CircleAlert />
+              <AlertTitle>For orientation, not tax advice</AlertTitle>
+              <AlertDescription>
+                <ul className="list-disc space-y-1 pl-4">
+                  <li>A sale is long-term from the day after one full year. Results of recorded sales do not account for wash sales: selling at a loss within 30 days of a vest can postpone that loss.</li>
+                  <li>Gain/loss reports often show a cost basis of zero for RSUs. Compare with the price at vest here before filing.</li>
+                  <li>What you enter stays in the app's database on this computer and in its backups. It is never sent to your phone or given to the AI.</li>
+                </ul>
+              </AlertDescription>
+            </Alert>
+            <ApiTokenField state={state} onChange={setToken} />
+            </>
+          ) },
+          { value: 'plan', label: 'Sale planner', keep: true, content: <RsuPlanner v={v} /> },
+        ]}
+      />
       {open?.kind === 'vest' && <VestDialog lot={open.lot} token={token} onDone={done} onClose={close} />}
       {open?.kind === 'sale' && <SaleDialog lot={open.lot} today={v.today} token={token} onDone={done} onClose={close} />}
       {open?.kind === 'delete-vest' && (

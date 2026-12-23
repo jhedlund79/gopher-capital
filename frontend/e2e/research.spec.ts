@@ -23,6 +23,23 @@ test('company stock page lists vests and opens the add form', async ({ page }) =
   await expect(page.getByRole('dialog').getByLabel('Vest date')).toBeVisible()
 })
 
+test('sale planner estimates tax once the rates are chosen', async ({ page }) => {
+  await page.goto('/#/rsu')
+  await page.getByRole('tab', { name: 'Sale planner' }).click()
+  const result = page.getByTestId('rsu-plan-result')
+  await expect(result).toContainText('Choose your tax rates')
+  for (const [label, option] of [['Federal rate on long-term gains', '15%'], ['Federal income tax bracket', '24%'], ['3.8% net investment income tax', 'Does not apply']]) {
+    await page.getByLabel(label).click()
+    await page.getByRole('option', { name: option, exact: true }).click()
+  }
+  await expect(result).toContainText('of the sale')
+  await expect(page.getByTestId('rsu-compare')).toContainText('Moving comes out ahead if AXP grows less than')
+  await page.getByRole('button', { name: 'Which rates are mine?' }).click()
+  await expect(page.getByTestId('rsu-limits')).toContainText('$98,900')
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
 test('paper portfolios compare with SPY and test a mix on past prices', async ({ page }) => {
   await page.goto('/#/portfolios')
   await expect(page.getByTestId('portfolio-list')).toContainText('Fast growers')
