@@ -18,6 +18,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/jhedlund79/gopher-capital/backend/internal/backtest"
@@ -247,6 +249,35 @@ type Run struct {
 	DurationMs int64             `json:"duration_ms"`
 
 	retry bool // skipped for a passing reason: worth trying again soon
+}
+
+// clone copies the run with everything in it that a cycle changes.
+func (r *Run) clone() *Run {
+	c := *r
+	c.FinishedAt = copyOf(r.FinishedAt)
+	c.Sources = maps.Clone(r.Sources)
+	c.Baseline = r.Baseline.clone()
+	if c.Split = copyOf(r.Split); c.Split != nil {
+		c.Split.Symbols, c.Split.OutDates, c.Split.dates = slices.Clone(r.Split.Symbols), slices.Clone(r.Split.OutDates), slices.Clone(r.Split.dates)
+	}
+	c.Candidates = slices.Clone(r.Candidates)
+	for i := range c.Candidates {
+		x := &c.Candidates[i]
+		x.Candidate.Params, x.Diff, x.Reasons, x.Result = maps.Clone(x.Candidate.Params), slices.Clone(x.Diff), slices.Clone(x.Reasons), x.Result.clone()
+	}
+	return &c
+}
+
+func (p Pair) clone() Pair {
+	return Pair{InSample: copyOf(p.InSample), OutOfSample: copyOf(p.OutOfSample)}
+}
+
+func copyOf[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
 }
 
 // Settings are the autopilot's own knobs. None of them reaches a risk
