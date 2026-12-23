@@ -19,6 +19,7 @@ import (
 	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/font/sfnt"
 	"golang.org/x/image/math/fixed"
 	"golang.org/x/image/vector"
 
@@ -59,6 +60,7 @@ const (
 	footH   = 44
 	totalX  = width - margin - pad // right edges of the columns
 	todayX  = totalX - 78
+	changeW = 68 // the most a change may take
 	// maxRows keeps the picture readable; the rest is a count.
 	maxRows = 12
 )
@@ -115,9 +117,13 @@ func PNG(d reports.DaySummary) ([]byte, error) {
 	c.right(f.medium, 12, todayX, y+23, muted, "Today")
 	c.right(f.medium, 12, totalX, y+23, muted, "Total")
 	y += columnH
-	for _, r := range rows {
+	for i, r := range rows {
 		c.line(y)
-		c.text(f.medium, 15, margin+pad, y+26, foreground, c.fit(f.medium, 15, r.Name, todayX-62-margin-pad))
+		name := drawable(f.medium, r.Name)
+		if name == "" {
+			name = fmt.Sprintf("Strategy %d", i+1)
+		}
+		c.text(f.medium, 15, margin+pad, y+26, foreground, c.fit(f.medium, 15, name, todayX-changeW-8-margin-pad))
 		today, ok := r.Today(d.Date)
 		if ok {
 			c.change(f, todayX, y+26, today)
@@ -196,7 +202,23 @@ func (c *canvas) change(f fonts, x, y, v float64) {
 	case v < 0:
 		col = negative
 	}
-	c.right(f.medium, 15, x, y, col, s)
+	size := 15.0
+	for size > 6 && c.width(f.medium, size, s) > changeW {
+		size -= 0.5
+	}
+	c.right(f.medium, size, x, y, col, s)
+}
+
+// drawable leaves out what the font has no picture for, such as emoji.
+func drawable(f *opentype.Font, s string) string {
+	var buf sfnt.Buffer
+	s = strings.Map(func(r rune) rune {
+		if i, err := f.GlyphIndex(&buf, r); err != nil || i == 0 {
+			return -1
+		}
+		return r
+	}, s)
+	return strings.Join(strings.Fields(s), " ")
 }
 
 // fit shortens s to at most w points.

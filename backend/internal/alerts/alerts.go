@@ -141,18 +141,13 @@ func (n *Notifier) SendImage(ctx context.Context, kind, title, body string, png 
 // failed, without showing it on this computer again. It returns false without
 // an error when phone alerts, or this kind, have been switched off since.
 func (n *Notifier) Push(ctx context.Context, kind, title, body string) (bool, error) {
-	return n.PushImage(ctx, kind, title, body, nil)
-}
-
-// PushImage is Push with a PNG picture (nil for none).
-func (n *Notifier) PushImage(ctx context.Context, kind, title, body string, png []byte) (bool, error) {
 	n.mu.Lock()
 	cfg := n.cfg
 	n.mu.Unlock()
 	if cfg.NtfyTopic == "" || cfg.NtfyServer == "" || !wants(cfg, kind) {
 		return false, nil
 	}
-	err := n.phone(ctx, cfg, Alert{Kind: kind, Title: clip(title, 120), Body: clip(body, 500), Priority: "default"}, png)
+	err := n.ntfy(ctx, cfg, Alert{Kind: kind, Title: clip(title, 120), Body: clip(body, 500), Priority: "default"}, nil)
 	return err == nil, err
 }
 
@@ -177,7 +172,8 @@ func (n *Notifier) Since(after int64) []Alert {
 var errRefused = errors.New("refused")
 
 // phone sends a to the phone, with the picture if the server takes it: some
-// servers allow no attachments, or have a limit on them.
+// servers allow no attachments, or have a limit on them. Without an answer it
+// sends nothing more, because the picture may have arrived.
 func (n *Notifier) phone(ctx context.Context, cfg settings.Alerts, a Alert, png []byte) error {
 	if len(png) > 0 {
 		err := n.ntfy(ctx, cfg, a, png)

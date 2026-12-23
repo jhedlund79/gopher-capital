@@ -69,11 +69,15 @@ func TestDailySummary(t *testing.T) {
 	step(at(23, 20), false, true, 2)  // refused with the picture and without
 	shown := len(a.alerts.Since(0))
 	status = http.StatusOK
+	step(at(23, 20).Add(time.Minute), false, false, 2) // not yet time to try again
 	step(at(23, 21), true, false, 3)
 	if len(a.alerts.Since(0)) != shown {
 		t.Error("the retry was shown again on this computer")
 	}
-	p := got[2]
+	if p := got[2]; p.text != "" || !strings.HasPrefix(p.body, "S&P 500: +1.0% today") {
+		t.Errorf("the retry is not the text alone: %+v", p)
+	}
+	p := got[0]
 	want := "S&P 500: +1.0% today, +1.0% total, $1010.00\nZürich: +0.0% total, $1000.00, at the Dec 22 close\nSPY +0.5% today. Virtual money."
 	if p.title != "Gopher Capital: Daily summary, Dec 23" || p.text != want {
 		t.Errorf("push %q\n%s", p.title, p.text)
@@ -112,7 +116,61 @@ func TestDailySummaryTradingRun(t *testing.T) {
 	if rs, _, _, _ = a.summaryOf(ctx, today); len(rs) != 1 || rs[0].Notes[1] != "ended" {
 		t.Errorf("ended today: %+v", rs)
 	}
+	if code, _, _ := call(t, a, "POST", "/api/v1/simulation/start", "tok", ""); code != http.StatusCreated {
+		t.Fatal("second start failed")
+	}
+	if rs, _, _, _ = a.summaryOf(ctx, today); len(rs) != 2 || len(rs[0].Notes)+len(rs[1].Notes) != 3 {
+		t.Errorf("one ended and one started today: %+v", rs)
+	}
+	if err := a.engine.Stop(ctx, "test"); err != nil {
+		t.Fatal(err)
+	}
 	if rs, _, _, _ = a.summaryOf(ctx, "2099-01-02"); len(rs) != 0 {
 		t.Errorf("ended before: %+v", rs)
+	}
+}
+
+// A phone service that never answers when there is a picture gets the text
+// next, and one that never answers at all is not asked forever.
+func TestDailySummaryPhoneWithoutAnswer(t *testing.T) {
+	for _, c := range []struct {
+		name            string
+		hangsOnText     bool
+		pictures, texts int
+	}{{"picture", false, 1, 1}, {"everything", true, 1, summaryTries - 1}} {
+		t.Run(c.name, func(t *testing.T) {
+			ctx := context.Background()
+			var pictures, texts int
+			ntfy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				picture := r.Header.Get("Filename") != ""
+				if picture {
+					pictures++
+				} else {
+					texts++
+				}
+				if picture || c.hangsOnText {
+					panic(http.ErrAbortHandler) // received, but the answer is lost
+				}
+			}))
+			defer ntfy.Close()
+			a := newTestApp(t, map[string]string{"ALERTS_NTFY_SERVER": ntfy.URL, "ALERTS_NTFY_TOPIC": "test-topic"})
+			if code, _, _ := call(t, a, "POST", "/api/v1/simulation/start", "tok", ""); code != http.StatusCreated {
+				t.Fatal("start failed")
+			}
+			now := time.Now().In(market.Exchange)
+			evening := time.Date(now.Year(), now.Month(), now.Day(), 17, 5, 0, 0, market.Exchange)
+			date := market.ExchangeDate(evening)
+			if err := a.db.Market().ReplaceSessions(ctx, date, date, []market.Session{{Date: date, Open: evening.Add(-7 * time.Hour), Close: evening.Add(-time.Hour)}}, now); err != nil {
+				t.Fatal(err)
+			}
+			done := false
+			for at := evening; !done && at.Before(evening.Add(6*time.Hour)); at = at.Add(5 * time.Minute) {
+				done, _ = a.summaryStep(ctx, at)
+			}
+			if !done || pictures != c.pictures || texts != c.texts {
+				t.Errorf("done %v, %d pictures, %d texts", done, pictures, texts)
+			}
+		})
 	}
 }

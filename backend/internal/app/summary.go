@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/jhedlund79/gopher-capital/backend/internal/daily"
 	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 	"github.com/jhedlund79/gopher-capital/backend/internal/reports"
+	"github.com/jhedlund79/gopher-capital/backend/internal/simulation"
 )
 
 // The daily summary (D-076) goes out once per trading day, as soon as the
@@ -19,37 +21,55 @@ const (
 	summaryLatest = 20
 	// summarySentKey stores the last day sent, so a restart sends nothing twice.
 	summarySentKey = "daily_summary.sent"
+	// summaryTries limits how often one summary is sent to the phone: when
+	// only the answer got lost, each try is one more copy.
+	summaryTries = 6
+	summaryWait  = 5 * time.Minute // before the second try, then doubling
 )
+
+// phoneRetry is a summary shown on this computer that the phone service has
+// not confirmed.
+type phoneRetry struct {
+	date  string
+	tries int
+	next  time.Time
+}
 
 // summaryOf collects the strategies running on date. upToDate is false while
 // one that is valued in the evening does not have that day's close yet.
 func (a *App) summaryOf(ctx context.Context, date string) (rs []reports.Running, spy *float64, upToDate bool, err error) {
 	upToDate = true
-	if id := a.engine.SessionID(ctx); id != "" {
-		sess, days, err := a.reports.DailySummaries(ctx, id) // newest first
+	runs, err := a.db.Insights().Sessions(ctx)
+	if err != nil {
+		return nil, nil, false, fmt.Errorf("trading runs: %w", err)
+	}
+	current := a.engine.SessionID(ctx)
+	for _, x := range runs { // one that ended today is in it once more
+		if x.EndedAt == nil && x.ID != current || x.EndedAt != nil && market.ExchangeDate(*x.EndedAt) != date {
+			continue
+		}
+		sess, days, err := a.reports.DailySummaries(ctx, x.ID) // newest first
 		if err != nil {
 			return nil, nil, false, fmt.Errorf("trading run: %w", err)
 		}
-		if sess.EndedAt == nil || market.ExchangeDate(*sess.EndedAt) == date {
-			r := reports.Running{Name: "Trading run", Start: sess.StartingCapital}
-			if len(days) > 0 {
-				d := days[0]
-				r.Date, r.Value, r.Before = d.Date, d.Day.EndEquity, d.Day.StartEquity
-				if d.Date == date {
-					r.Notes = append(r.Notes, tradeCount(d.Day.Trades, d.Day.Wins))
-					if d.Halted {
-						r.Notes = append(r.Notes, "loss limit hit")
-					}
+		r := reports.Running{Name: "Trading run", Value: sess.StartingCapital, Before: sess.StartingCapital, Start: sess.StartingCapital}
+		if len(days) > 0 {
+			d := days[0]
+			r.Date, r.Value, r.Before = d.Date, d.Day.EndEquity, d.Day.StartEquity
+			if d.Date == date {
+				r.Notes = append(r.Notes, tradeCount(d.Day.Trades, d.Day.Wins))
+				if d.Halted {
+					r.Notes = append(r.Notes, "loss limit hit")
 				}
 			}
-			switch {
-			case sess.EndedAt != nil:
-				r.Notes = append(r.Notes, "ended")
-			case sess.Status != "running":
-				r.Notes = append(r.Notes, string(sess.Status))
-			}
-			rs = append(rs, r)
 		}
+		switch {
+		case sess.EndedAt != nil:
+			r.Notes = append(r.Notes, "ended")
+		case sess.Status != simulation.StatusRunning:
+			r.Notes = append(r.Notes, string(sess.Status))
+		}
+		rs = append(rs, r)
 	}
 	add := func(pts []reports.ValuePoint, r reports.Running) {
 		rs = append(rs, r)
@@ -128,6 +148,10 @@ func (a *App) summaryStep(ctx context.Context, now time.Time) (bool, error) {
 	if err != nil || kv[summarySentKey] == date {
 		return err == nil, err
 	}
+	retry := a.summaryRetry.date == date
+	if retry && now.Before(a.summaryRetry.next) {
+		return false, nil
+	}
 	rs, spy, upToDate, err := a.summaryOf(ctx, date)
 	if err != nil || !upToDate && t.Hour() < summaryLatest {
 		return false, err
@@ -142,20 +166,27 @@ func (a *App) summaryStep(ctx context.Context, now time.Time) (bool, error) {
 	}
 	sum := reports.DaySummary{Date: date, Running: rs, SPY: spy, RealMoney: realMoney}
 	title, text := sum.Title(), sum.Text()
-	img, err := card.PNG(sum)
-	if err != nil { // the text says it all
-		a.log.Warn("daily summary card", "err", err)
-	}
-	if a.summaryRetry == date { // shown on this computer before; only the phone is missing
-		if _, err := a.alerts.PushImage(ctx, "daily_summary", title, text, img); err != nil {
-			return false, fmt.Errorf("to the phone, trying again: %w", err)
-		}
+	if retry {
+		// Without the picture, which may be what the connection fails on.
+		_, err = a.alerts.Push(ctx, "daily_summary", title, text)
 	} else {
-		al := a.alerts.SendImage(ctx, "daily_summary", title, text, img)
-		if slices.Contains(al.Failed, "ntfy") {
-			a.summaryRetry = date
-			return false, fmt.Errorf("the phone service did not accept it; trying again")
+		a.summaryRetry = phoneRetry{}
+		img, imgErr := card.PNG(sum)
+		if imgErr != nil { // the text says it all
+			a.log.Warn("daily summary card", "err", imgErr)
 		}
+		if al := a.alerts.SendImage(ctx, "daily_summary", title, text, img); slices.Contains(al.Failed, "ntfy") {
+			err = errors.New("the phone service did not confirm it")
+		}
+	}
+	if err != nil {
+		r := &a.summaryRetry
+		r.date, r.tries = date, r.tries+1
+		if r.tries < summaryTries {
+			r.next = now.Add(summaryWait << (r.tries - 1))
+			return false, fmt.Errorf("trying again at %s: %w", r.next.UTC().Format(time.RFC3339), err)
+		}
+		a.log.Warn("daily summary: giving up on the phone", "tries", r.tries, "err", err)
 	}
 	return true, ins.PutSettings(ctx, map[string]string{summarySentKey: date}, now)
 }
