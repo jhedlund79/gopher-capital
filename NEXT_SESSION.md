@@ -1,6 +1,6 @@
 # NEXT_SESSION
 
-**Monthly investing (PR 24, D-077):** installed on Jason's Mac 2026-12-23 at main 68de2ae, off. Next: Jason opens a second Alpaca paper account and puts its keys in `.env` (runbook, "Monthly investing"). Known and harmless: the start-up self-check in `internal/app/ops.go` can run a moment before the order stream connects, sends a false "trade_stream" alert, and shows "not connected" until the next check 5 minutes later.
+**Monthly investing (PR 24, D-077):** installed on Jason's Mac 2026-12-23 at main 68de2ae, off. Next: Jason opens a second Alpaca paper account and puts its keys in `.env` (runbook, "Monthly investing"). The false "trade_stream" alert after a restart is fixed on `claude/project-thread-dbarbe`: needs a PR, then goes in with the next approved install.
 
 **Scoreboard (PR 23, D-078):** installed on Jason's Mac 2026-12-23 at main 9c4a08d and checked. Runs can be judged from 15 trading days, about January 14. "Current trading strategy" is missing from the past-price table until a backtest with today's settings is saved.
 

@@ -29,6 +29,8 @@ type opsState struct {
 	power   heartbeat.PowerSettings
 	caff    bool
 	skew    *time.Duration
+	// streamWait is how long the first self-check waits for the trade stream.
+	streamWait time.Duration
 }
 
 // OpsView is GET /api/v1/ops (no URLs, topics or secrets).
@@ -51,7 +53,7 @@ type OpsView struct {
 }
 
 func (a *App) buildOps() {
-	o := &opsState{}
+	o := &opsState{streamWait: 10 * time.Second}
 	o.pinger = heartbeat.NewPinger(heartbeat.PingerConfig{
 		URL: a.cfg.HeartbeatURL, FailURL: a.cfg.HeartbeatFailURL,
 		Interval: time.Duration(a.cfg.HeartbeatInterval) * time.Second,
@@ -238,11 +240,32 @@ func absDur(d time.Duration) time.Duration {
 	return d
 }
 
+// awaitTradeStream returns once the trade stream is connected, or after limit.
+// The self-check at start-up must not report a stream that is still
+// connecting; one that is still down after limit is reported as before.
+func (a *App) awaitTradeStream(ctx context.Context, limit time.Duration) {
+	if a.tradeStream == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	t := time.NewTicker(100 * time.Millisecond)
+	defer t.Stop()
+	for !a.tradeStream.Status().Connected {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
 // opsLoop runs the heartbeat, the phone kill switch, sleep detection and
 // the self-check.
 func (a *App) opsLoop(ctx context.Context) {
 	go a.ops.pinger.Run(ctx)
 	go a.ops.remote.Run(ctx)
+	a.awaitTradeStream(ctx, a.ops.streamWait)
 	a.selfCheck(ctx)
 	t := time.NewTicker(30 * time.Second)
 	defer t.Stop()
