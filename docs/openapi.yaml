@@ -15,15 +15,23 @@ components:
       type: http
       scheme: bearer
   schemas:
+    MonthlyHoldings: { type: array, minItems: 1, maxItems: 10, items: { type: object, required: [symbol, weight_bps], properties: { symbol: { type: string }, weight_bps: { type: integer, minimum: 1, maximum: 10000 } } } }
     MonthlyPlan:
       type: object
       required: [holdings, amount_cents, limit_cents, day, on]
       properties:
-        holdings: { type: array, minItems: 1, maxItems: 10, items: { type: object, required: [symbol, weight_bps], properties: { symbol: { type: string }, weight_bps: { type: integer, minimum: 1, maximum: 10000 } } } }
+        holdings: { $ref: "#/components/schemas/MonthlyHoldings" }
         amount_cents: { type: integer, minimum: 100 }
         limit_cents: { type: integer, maximum: 10000000, description: The most that is invested at one time }
         day: { type: integer, minimum: 1, maximum: 28 }
         "on": { type: boolean }
+    MonthlyPart:
+      type: object
+      properties:
+        symbol: { type: string }
+        amount_cents: { type: integer, description: Planned }
+        spent_cents: { type: integer }
+        note: { type: string, description: Why nothing was bought at the last try }
     MonthlyInvesting:
       type: object
       description: See MonthlyView in frontend/src/types/autoinvest.ts
@@ -35,6 +43,8 @@ components:
         halted: { type: boolean }
         blocked: { type: string }
         next_date: { type: string, format: date }
+        month_bought: { type: boolean, description: "This calendar month's purchase was already made" }
+        next_parts: { type: array, items: { $ref: "#/components/schemas/MonthlyPart" }, description: What the next purchase is expected to buy }
         plan: { oneOf: [{ $ref: "#/components/schemas/MonthlyPlan" }, { type: "null" }] }
     LongtermView:
       type: object
@@ -2451,7 +2461,7 @@ paths:
       summary: Allow real purchases. Needs the exact phrase and every requirement met
       operationId: armMonthlyInvesting
       security: [{ bearerToken: [] }]
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [phrase], properties: { phrase: { type: string } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [phrase, holdings], properties: { phrase: { type: string }, holdings: { $ref: "#/components/schemas/MonthlyHoldings" } } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyInvesting" } } } }
         "400": { description: Invalid JSON, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
@@ -2474,6 +2484,7 @@ paths:
       summary: Make this month's purchase now (market open). A month is bought once
       operationId: buyMonthNow
       security: [{ bearerToken: [] }]
+      requestBody: { required: true, description: The plan as shown to the owner. Another saved plan is refused, content: { application/json: { schema: { type: object, required: [holdings, amount_cents], properties: { holdings: { $ref: "#/components/schemas/MonthlyHoldings" }, amount_cents: { type: integer, minimum: 100 } } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyInvesting" } } } }
         "400": { description: Invalid JSON, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }

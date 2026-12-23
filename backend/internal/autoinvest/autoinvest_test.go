@@ -210,6 +210,7 @@ func (r *rig) save(p Plan) {
 		r.t.Fatal(err)
 	}
 }
+func (r *rig) plan() Plan  { p, _ := r.s.currentPlan(); return p }
 func (r *rig) tick()       { r.s.Tick(context.Background()) }
 func (r *rig) at(s string) { r.now = et(s); r.tick() }
 func (r *rig) view() View  { return r.s.View(context.Background()) }
@@ -473,7 +474,7 @@ func TestSameAccountAsStrategyIsRefused(t *testing.T) {
 		if v := r.view(); v.Connected || v.Error == "" {
 			t.Fatalf("%+v", v)
 		}
-		if err := r.s.BuyNow(context.Background()); err == nil {
+		if err := r.s.BuyNow(context.Background(), r.plan()); err == nil {
 			t.Fatal("bought")
 		}
 	}
@@ -547,10 +548,10 @@ func TestLiveNeedsArming(t *testing.T) {
 	if v := r.view(); !v.CanArm || v.Phrase != "ARM MONTHLY INVESTING WITH $100.00 A MONTH UP TO $1000.00" || len(v.Holdings) != 0 {
 		t.Fatalf("%+v", v)
 	}
-	if r.s.BuyNow(ctx) == nil || r.s.Arm(ctx, "yes") == nil {
+	if r.s.BuyNow(ctx, r.plan()) == nil || r.s.Arm(ctx, "yes", spy) == nil {
 		t.Fatal("not refused")
 	}
-	if err := r.s.Arm(ctx, "ARM MONTHLY INVESTING WITH $100.00 A MONTH UP TO $1000.00"); err != nil {
+	if err := r.s.Arm(ctx, "ARM MONTHLY INVESTING WITH $100.00 A MONTH UP TO $1000.00", spy); err != nil {
 		t.Fatal(err)
 	}
 	if v := r.view(); v.Lock.Nonce != "" || !v.Lock.Armed {
@@ -583,7 +584,7 @@ func TestLiveNeedsArming(t *testing.T) {
 func TestArmingSurvivesRestartButNotACopy(t *testing.T) {
 	ctx := context.Background()
 	r := liveRig(t, false)
-	if err := r.s.Arm(ctx, Phrase(spy)); err != nil {
+	if err := r.s.Arm(ctx, Phrase(spy), spy); err != nil {
 		t.Fatal(err)
 	}
 	r.start()
@@ -604,7 +605,7 @@ func TestArmingSurvivesRestartButNotACopy(t *testing.T) {
 func TestDisarmBetweenSavingAndSending(t *testing.T) {
 	ctx := context.Background()
 	r := liveRig(t, false)
-	if err := r.s.Arm(ctx, Phrase(spy)); err != nil {
+	if err := r.s.Arm(ctx, Phrase(spy), spy); err != nil {
 		t.Fatal(err)
 	}
 	quotes := r.s.o.Quotes
@@ -634,7 +635,7 @@ func TestArmingRequirements(t *testing.T) {
 	} {
 		r := liveRig(t, false)
 		edit(r)
-		if err := r.s.Arm(ctx, Phrase(spy)); err == nil {
+		if err := r.s.Arm(ctx, Phrase(spy), spy); err == nil {
 			t.Errorf("%s: armed", name)
 		}
 	}
@@ -693,7 +694,7 @@ func TestBuyNowReplacesTheScheduledPurchase(t *testing.T) {
 	p := spy
 	p.Day = 15
 	r.save(p)
-	if err := r.s.BuyNow(ctx); err != nil {
+	if err := r.s.BuyNow(ctx, r.plan()); err != nil {
 		t.Fatal(err)
 	}
 	r.sent(1)
@@ -706,7 +707,7 @@ func TestBuyNowReplacesTheScheduledPurchase(t *testing.T) {
 	for d := et("2027-01-05 11:00"); d.Before(et("2027-02-01 00:00")); d = d.AddDate(0, 0, 1) {
 		r.now = d
 		r.tick()
-		if err := r.s.BuyNow(ctx); err == nil {
+		if err := r.s.BuyNow(ctx, r.plan()); err == nil {
 			t.Fatalf("bought again on %s", d)
 		}
 	}
@@ -724,7 +725,7 @@ func TestMovingTheDayDoesNotBuyAMonthTwice(t *testing.T) {
 		p := spy
 		p.Day = day
 		r.save(p)
-		if err := r.s.BuyNow(context.Background()); err == nil {
+		if err := r.s.BuyNow(context.Background(), r.plan()); err == nil {
 			t.Fatalf("day %d: bought again", day)
 		}
 		for d := r.now; d.Before(et("2027-02-01 00:00")); d = d.AddDate(0, 0, 1) {
@@ -750,7 +751,7 @@ func TestOnePurchasePerCalendarMonth(t *testing.T) {
 			for i := 0; r.now.Before(et("2027-07-01 00:00")); i++ {
 				r.tick()
 				if press > 0 && i%press == 0 {
-					_ = r.s.BuyNow(context.Background())
+					_ = r.s.BuyNow(context.Background(), r.plan())
 				}
 				r.now = r.now.AddDate(0, 0, 1)
 			}
@@ -862,4 +863,121 @@ func TestOpenOrderDoesNotHideOtherDifferences(t *testing.T) {
 	}
 	r.at("2027-02-04 11:00")
 	r.sent(1)
+}
+
+// Reported on 2026-12-23: the page showed the S&P 500, unsaved, and Buy now
+// bought the older plan that was saved.
+func TestBuyNowBuysOnlyWhatWasShown(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t, ModePaper, nil)
+	mixed := spy
+	mixed.Day = 15
+	mixed.Targets = []invest.Target{{Symbol: "SPY", WeightBps: 6000}, {Symbol: "VXUS", WeightBps: 4000}}
+	r.save(mixed)
+	other, more := spy, mixed
+	more.Amount++
+	for _, seen := range []Plan{{}, other, more} {
+		if err := r.s.BuyNow(ctx, seen); err == nil {
+			t.Fatalf("bought another plan than %+v", seen)
+		}
+	}
+	r.sent(0)
+	r.tick() // reads the account
+	v := r.view()
+	if len(v.NextParts) != 2 || v.NextParts[0].Amount != 6000 || v.NextParts[1].Amount != 4000 || v.MonthBought {
+		t.Fatalf("%+v", v.NextParts)
+	}
+	if err := r.s.BuyNow(ctx, mixed); err != nil {
+		t.Fatal(err)
+	}
+	r.sent(2)
+	if v := r.view(); !v.MonthBought || v.Purchases[0].Parts[1].Spent == 0 || v.Purchases[0].Parts[0].Spent+v.Purchases[0].Parts[1].Spent != v.Purchases[0].Spent {
+		t.Fatalf("%+v", v.Purchases[0])
+	}
+}
+
+func TestArmingChecksTheMixThatWasShown(t *testing.T) {
+	r := liveRig(t, false)
+	seen := spy
+	seen.Targets = []invest.Target{{Symbol: "VTI", WeightBps: 10_000}}
+	if err := r.s.Arm(context.Background(), Phrase(spy), seen); err == nil || r.view().Lock.Armed {
+		t.Fatal("armed a mix that was not shown")
+	}
+}
+
+// On 2026-12-23 the first order had filled at Alpaca while the book still had
+// it open. It counted twice, and the third fund was not bought.
+func TestFillBetweenOrdersIsNotCountedTwice(t *testing.T) {
+	r := newRig(t, ModePaper, nil)
+	r.api.fill = false
+	r.api.cash = 5000
+	p := spy
+	p.Targets = []invest.Target{{Symbol: "SPY", WeightBps: 6000}, {Symbol: "VXUS", WeightBps: 3000}, {Symbol: "BND", WeightBps: 1000}}
+	p.Amount, p.Limit, p.Day = 100_000, 100_000, 15 // the limit leaves no room at all
+	r.save(p)
+	quotes, first := r.s.o.Quotes, true
+	r.s.o.Quotes = func(ctx context.Context, syms []string) (map[string]market.QuoteResult, error) {
+		if syms[0] == "BND" && first { // SPY fills just before BND is checked
+			first = false
+			r.api.execute(r.api.orders["gc-monthly-2027-01-SPY-1"], 1)
+		}
+		return quotes(ctx, syms)
+	}
+	if err := r.s.BuyNow(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	r.sent(3)
+	if v := r.view(); v.Waiting != "" || v.Purchases[0].Parts[2].Note != "" {
+		t.Fatalf("%q %+v", v.Waiting, v.Purchases[0])
+	}
+}
+
+// Alpaca's positions can be behind a fill. The limit must hold anyway.
+func TestLimitHoldsWhenPositionsLag(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t, ModePaper, nil)
+	r.api.cash = 5000
+	r.save(spy)
+	r.tick()
+	r.sent(1)
+	lag := r.api.held["SPY"]
+	delete(r.api.held, "SPY")
+	bought := r.view().Totals.Cost
+	if err := r.s.room(ctx, spy.Limit-bought+1); err == nil {
+		t.Fatal("passed the limit while the position was missing")
+	}
+	r.api.held["SPY"] = lag
+	if err := r.s.room(ctx, spy.Limit-bought+1); err == nil {
+		t.Fatal("passed the limit")
+	}
+	if err := r.s.room(ctx, spy.Limit-bought); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSkippedFundSaysWhy(t *testing.T) {
+	r := newRig(t, ModePaper, nil)
+	p := spy
+	p.Targets = []invest.Target{{Symbol: "SPY", WeightBps: 5000}, {Symbol: "BND", WeightBps: 5000}}
+	p.Day = 15
+	r.save(p)
+	quotes := r.s.o.Quotes
+	r.s.o.Quotes = func(ctx context.Context, syms []string) (map[string]market.QuoteResult, error) {
+		if syms[0] == "BND" {
+			return nil, errors.New("down")
+		}
+		return quotes(ctx, syms)
+	}
+	if err := r.s.BuyNow(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	if parts := r.view().Purchases[0].Parts; parts[0].Note != "" || !strings.Contains(parts[1].Note, "BND") {
+		t.Fatalf("%+v", parts)
+	}
+	r.s.o.Quotes = quotes
+	r.now = r.now.Add(time.Minute)
+	r.tick()
+	if parts := r.view().Purchases[0].Parts; parts[1].Note != "" || parts[1].Spent == 0 {
+		t.Fatalf("%+v", parts)
+	}
 }

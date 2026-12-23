@@ -1,5 +1,5 @@
 import { CircleCheck, CircleDashed, CircleX, Loader2, LockOpen, ShieldOff, TriangleAlert, Zap } from 'lucide-react'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { ApiTokenField } from '@/components/ApiTokenField'
 import { CompareChart, type CompareSeries } from '@/components/CompareChart'
@@ -20,12 +20,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useKept } from '@/hooks/useKept'
 import { usePolling } from '@/hooks/usePolling'
 import { ago, longDay, num, shares, signedPct, tone, usd } from '@/lib/format'
-import { mixRow, rowsOf, toMix } from '@/lib/mix'
+import { mixRow, mixText, rowsOf, toMix, type MixRow } from '@/lib/mix'
 import { rememberManualToken, tokenOf, useApiToken } from '@/lib/token'
 import { need } from '@/lib/utils'
 import { acceptAccount, armMonthly, buyMonth, disarmMonthly, getMonthly, savePlan, sellHolding } from '@/services/autoinvest'
 import type { LiveEventType } from '@/types/api'
-import type { MonthlyView } from '@/types/autoinvest'
+import type { MonthlyPart, MonthlyPlan, MonthlyView } from '@/types/autoinvest'
 
 const NO_EVENTS: readonly LiveEventType[] = []
 const errText = (e: unknown) => friendlyError(e instanceof Error ? e.message : String(e))
@@ -41,46 +41,70 @@ function ModeTag({ v }: { v: MonthlyView }) {
 
 const money = (v: MonthlyView) => (v.mode === 'live' ? 'real money' : 'virtual money')
 
+/** The next month no longer fits in the total limit. A purchase that is still running does. */
+const limitReached = (v: MonthlyView) =>
+  !!v.plan && !v.purchases.some((p) => !p.done) && v.totals.cost_cents + v.plan.amount_cents > v.plan.limit_cents
+
 function nextLine(v: MonthlyView): string {
   if (!v.plan) return 'Save a plan to start.'
   if (!v.plan.on) return 'Paused. Nothing is bought until you switch the plan on.'
   if (v.mode === 'off') return 'The plan is saved. It starts once an Alpaca account is connected.'
   if (v.blocked) return `Nothing is bought now: ${v.blocked}.`
   if (v.waiting) return v.waiting
+  if (limitReached(v)) return `Nothing more is bought: ${usd(v.totals.cost_cents)} is invested, and another ${usd(v.plan.amount_cents)} would pass your total limit of ${usd(v.plan.limit_cents)}. Raise the limit to go on.`
   if (v.next_date) return `Next purchase: ${longDay(v.next_date)}${v.dry_run ? ', logged and not sent' : ''}.`
   return ''
 }
 
-function PlanCard({ v, token, act }: { v: MonthlyView; token: string; act: Act }) {
+const cents = (s: string) => Math.round(num(s) * 100)
+const planText = (p: MonthlyPlan) => `${usd(p.amount_cents)} a month in ${mixText(p.holdings)}`
+
+/** Whether the form shows something else than the saved plan. */
+function differs(p: MonthlyPlan, rows: MixRow[], amount: string, limit: string, day: string, on: boolean): boolean {
+  const mix = rows.filter((r) => r.symbol.trim() || r.pct.trim()).map((r) => [r.symbol.trim().toUpperCase(), cents(r.pct)])
+  return JSON.stringify(mix) !== JSON.stringify(p.holdings.map((h) => [h.symbol, h.weight_bps]))
+    || cents(amount) !== p.amount_cents || cents(limit) !== p.limit_cents || Number(day) !== p.day || on !== p.on
+}
+
+function PlanCard({ v, token, act, saved, onSaved, onUnsaved }: {
+  v: MonthlyView
+  token: string
+  act: Act
+  saved: boolean
+  onSaved: (yes: boolean) => void
+  onUnsaved: (yes: boolean) => void
+}) {
   const p = v.plan
-  const [from, setFrom] = useState(p ? 'own' : 'sp500')
+  const [from, setFrom] = useState(() => (p ? v.mixes.find((m) => mixText(m.holdings) === mixText(p.holdings))?.id ?? 'own' : 'sp500'))
   const [rows, setRows] = useState(() => rowsOf(p?.holdings ?? v.mixes.find((m) => m.id === 'sp500')?.holdings ?? []))
   const [amount, setAmount] = useState(String((p?.amount_cents ?? 10_000) / 100))
   const [limit, setLimit] = useState(String((p?.limit_cents ?? 100_000) / 100))
   const [day, setDay] = useState(String(p?.day ?? 1))
   const [on, setOn] = useState(p?.on ?? true)
   const [busy, setBusy] = useState(false)
-  const [note, setNote] = useState<{ bad: boolean; text: string } | null>(null)
+  const [problem, setProblem] = useState('')
   const mix = v.mixes.find((m) => m.id === from)
   const choose = (id: string) => {
     const m = v.mixes.find((x) => x.id === id)
     setFrom(id)
     setRows(m ? rowsOf(m.holdings) : [mixRow()])
   }
-  const cents = (s: string) => Math.round(num(s) * 100)
+  const unsaved = !!p && differs(p, rows, amount, limit, day, on)
+  useEffect(() => onUnsaved(unsaved), [unsaved, onUnsaved])
   const raised = v.lock.armed && p && (cents(amount) > p.amount_cents || cents(limit) > p.limit_cents)
   const save = async () => {
     setBusy(true)
-    setNote(null)
+    setProblem('')
+    onSaved(false)
     try {
       const holdings = toMix(rows)
       need(holdings.length > 0, 'Enter at least one fund or stock.')
       need(cents(amount) >= 100, 'Enter how much to invest each month.')
       need(cents(limit) >= cents(amount), 'The limit must be at least the monthly amount.')
       await act(() => savePlan({ holdings, amount_cents: cents(amount), limit_cents: cents(limit), day: Number(day), on }, token))
-      setNote({ bad: false, text: 'Plan saved.' })
+      onSaved(true)
     } catch (e) {
-      setNote({ bad: true, text: errText(e) })
+      setProblem(errText(e))
     } finally {
       setBusy(false)
     }
@@ -104,7 +128,7 @@ function PlanCard({ v, token, act }: { v: MonthlyView; token: string; act: Act }
               </Select>
             </Field>
             <Field id="m-amount" label="Every month ($)"><Input id="m-amount" inputMode="decimal" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
-            <Field id="m-limit" label="Spending limit ($)" hint="The most that is invested at one time."><Input id="m-limit" inputMode="decimal" autoComplete="off" value={limit} onChange={(e) => setLimit(e.target.value)} /></Field>
+            <Field id="m-limit" label="Total limit ($)" hint="For all months together."><Input id="m-limit" inputMode="decimal" autoComplete="off" value={limit} onChange={(e) => setLimit(e.target.value)} /></Field>
             <Field id="m-day" label="Day of the month" hint="Or the next trading day.">
               <Select value={day} onValueChange={setDay}>
                 <SelectTrigger id="m-day" className="w-full"><SelectValue /></SelectTrigger>
@@ -115,10 +139,15 @@ function PlanCard({ v, token, act }: { v: MonthlyView; token: string; act: Act }
           {mix && <p className="text-muted-foreground text-sm">{mix.description} An example, not advice.</p>}
           <MixRows rows={rows} onChange={(r) => { setRows(r); setFrom('own') }} max={10} rest="still to give out" />
           <label className="flex items-center gap-2 text-sm"><Switch checked={on} onCheckedChange={setOn} aria-label="Buy every month" /> Buy every month</label>
+          {cents(amount) > 0 && cents(limit) >= cents(amount) && cents(limit) < 2 * cents(amount) && (
+            <p className="text-warning text-sm">The total limit covers one month only. After that nothing more is bought until you raise it.</p>
+          )}
           {raised && <p className="text-xs">A higher amount or limit disarms. You arm again with the new amounts.</p>}
           <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" disabled={!token || busy}>{busy && <Loader2 className="animate-spin" />} Save plan</Button>
-            {note && <p className={`text-sm ${note.bad ? 'text-negative' : 'text-muted-foreground'}`} role={note.bad ? 'alert' : 'status'}>{note.text}</p>}
+            {problem ? <p className="text-negative text-sm" role="alert">Not saved: {problem}</p>
+              : unsaved && p ? <p className="text-warning text-sm" role="status">Not saved yet. The saved plan is still {planText(p)}.</p>
+              : saved && p ? <p className="text-muted-foreground text-sm" role="status">Saved: {planText(p)}.</p> : null}
           </div>
         </form>
         {v.test && (
@@ -138,7 +167,7 @@ const SETUP: Record<MonthlyView['mode'], string> = {
   live: 'Real purchases need the switch in .env, your typed phrase and everything below. The kill switch stops purchases, but it does not sell these holdings.',
 }
 
-function LockCard({ v, token, act, onArm }: { v: MonthlyView; token: string; act: Act; onArm: () => void }) {
+function LockCard({ v, token, unsaved, act, onArm }: { v: MonthlyView; token: string; unsaved: boolean; act: Act; onArm: () => void }) {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const disarm = async () => {
@@ -173,7 +202,7 @@ function LockCard({ v, token, act, onArm }: { v: MonthlyView; token: string; act
                 {v.lock.armed ? (
                   <Button variant="outline" disabled={!token || busy} onClick={() => void disarm()}>{busy ? <Loader2 className="animate-spin" /> : <ShieldOff />} Disarm</Button>
                 ) : (
-                  <Button variant="destructive-outline" disabled={!token || !v.can_arm} onClick={onArm}><LockOpen /> Arm with real money</Button>
+                  <Button variant="destructive-outline" disabled={!token || !v.can_arm || unsaved} onClick={onArm}><LockOpen /> Arm with real money</Button>
                 )}
                 <p className="text-muted-foreground text-xs">
                   {v.lock.armed ? `Armed ${ago(v.lock.armed_at)}.` : v.lock.disarmed_at ? `Disarmed ${ago(v.lock.disarmed_at)}: ${v.lock.disarm_reason ?? ''}` : 'Never armed.'}
@@ -188,21 +217,21 @@ function LockCard({ v, token, act, onArm }: { v: MonthlyView; token: string; act
   )
 }
 
-function ArmDialog({ v, token, act, onClose }: { v: MonthlyView; token: string; act: Act; onClose: () => void }) {
+function ArmDialog({ v, plan, token, act, onClose }: { v: MonthlyView; plan: MonthlyPlan; token: string; act: Act; onClose: () => void }) {
   const [typed, setTyped] = useState('')
   return (
     <FormDialog title="Buy with real money?" submit="Arm with real money" onClose={onClose}
-      description={`The app will buy for ${usd(v.plan?.amount_cents)} every month from your Alpaca account, up to ${usd(v.plan?.limit_cents)} in total. It never sells by itself, also not when prices fall.`}
+      description={`The app will buy for ${planText(plan)} from your Alpaca account, up to ${usd(plan.limit_cents)} in total. It never sells by itself, also not when prices fall.`}
       onSubmit={async () => {
         need(typed.trim().split(/\s+/).join(' ') === v.phrase, 'Type the phrase exactly as shown.')
-        await act(() => armMonthly(typed, token))
+        await act(() => armMonthly(typed, plan, token))
       }}>
       <Field id="m-phrase" label={`Type: ${v.phrase ?? ''}`}><Input id="m-phrase" autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} /></Field>
     </FormDialog>
   )
 }
 
-function Results({ v, token, onSell, onBuy }: { v: MonthlyView; token: string; onSell: (symbol: string) => void; onBuy: () => void }) {
+function Results({ v, token, unsaved, onSell, onBuy }: { v: MonthlyView; token: string; unsaved: boolean; onSell: (symbol: string) => void; onBuy: () => void }) {
   const t = v.totals
   const series = useMemo<CompareSeries[]>(() => {
     const at = (d: string) => `${d}T21:00:00Z`
@@ -216,9 +245,13 @@ function Results({ v, token, onSell, onBuy }: { v: MonthlyView; token: string; o
     <Card data-testid="monthly-results">
       <CardHeader>
         <CardTitle>Holdings</CardTitle>
-        <CardDescription data-testid="monthly-next">{nextLine(v)}</CardDescription>
+        <CardDescription data-testid="monthly-next">
+          {nextLine(v)}
+          {v.plan && <span className="block">Saved plan: {planText(v.plan)}.</span>}
+          {unsaved && <span className="text-warning block">The plan below has changes that are not saved. Save them before you buy.</span>}
+        </CardDescription>
         <CardAction>
-          <Button variant="outline" disabled={!token || !v.market_open || !!v.blocked || !v.connected} onClick={onBuy} title={v.market_open ? undefined : 'Works while the market is open'}><Zap /> Buy now</Button>
+          <Button variant="outline" disabled={!token || !v.market_open || !!v.blocked || !v.connected || v.month_bought || unsaved} onClick={onBuy} title={!v.market_open ? 'Works while the market is open' : v.month_bought ? 'This month was already bought' : unsaved ? 'Save the plan first' : undefined}><Zap /> Buy now</Button>
         </CardAction>
       </CardHeader>
       <CardContent className="space-y-5">
@@ -254,7 +287,10 @@ function Results({ v, token, onSell, onBuy }: { v: MonthlyView; token: string; o
               {v.purchases.map((p) => (
                 <TableRow key={p.period}>
                   <TableCell>{month(p.period)}</TableCell>
-                  <TableCell className="whitespace-normal"><span className="font-mono">{p.parts.map((x) => x.symbol).join(', ')}</span>{!p.done && <span className="text-muted-foreground"> in progress</span>}{p.note && <span className="text-muted-foreground block text-xs">{p.note}</span>}</TableCell>
+                  <TableCell className="whitespace-normal">{p.parts.map((x) => (
+                    <span key={x.symbol} className="mr-3 inline-block"><span className="font-mono">{x.symbol}</span> <span className="text-muted-foreground">{x.spent_cents > 0 ? usd(x.spent_cents) : p.done ? 'not bought' : 'not bought yet'}</span></span>
+                  ))}{p.parts.filter((x) => x.note && !x.spent_cents).map((x) => <span key={x.symbol} className="text-warning block text-xs">{x.symbol}: {x.note}</span>)}
+                    {p.note && <span className="text-muted-foreground block text-xs">{p.note}</span>}</TableCell>
                   <TableCell className="text-right tabular-nums">{usd(p.amount_cents)}</TableCell>
                   <TableCell className="text-right tabular-nums">{usd(p.spent_cents)}</TableCell>
                 </TableRow>
@@ -277,16 +313,25 @@ function Results({ v, token, onSell, onBuy }: { v: MonthlyView; token: string; o
 /** Buying a fund or a mix every month in its own Alpaca account (D-077). */
 export function MonthlyInvestingPage() {
   const [n, setN] = useState(0)
+  const [saved, setSaved] = useState(false)
+  const [unsaved, setUnsaved] = useState(false)
   const [token, setToken] = useApiToken()
-  const [open, setOpen] = useState<{ kind: 'arm' | 'buy' | 'accept' } | { kind: 'sell'; symbol: string } | null>(null)
+  const [open, setOpen] = useState<{ kind: 'arm'; plan: MonthlyPlan } | { kind: 'buy'; plan: MonthlyPlan; parts: MonthlyPart[] } | { kind: 'accept' } | { kind: 'sell'; symbol: string } | null>(null)
   const load = useCallback((sig: AbortSignal) => getMonthly(sig), [n]) // eslint-disable-line react-hooks/exhaustive-deps -- n forces a reload
-  const { data: v, error } = useKept(usePolling(load, 15_000, NO_EVENTS))
+  const poll = usePolling(load, 15_000, NO_EVENTS)
+  const { data, error } = useKept(poll)
+  const latest = useRef(poll)
+  useEffect(() => { latest.current = poll }, [poll])
+  // What a change returned counts until a refresh after it succeeds.
+  const [changed, setChanged] = useState<{ view: MonthlyView; after: typeof poll } | null>(null)
+  const v = changed && (poll.kind !== 'ready' || poll === changed.after) ? changed.view : data
   if (!v && !error) return <Skeleton className="h-96 w-full" />
   if (!v) return <Alert variant="destructive"><CircleX /><AlertTitle>Monthly investing unavailable</AlertTitle><AlertDescription>{friendlyError(error)}</AlertDescription></Alert>
   const t = tokenOf(token)
   const act: Act = async (run) => {
     try {
-      await run()
+      const view = await run()
+      setChanged({ view, after: latest.current })
       rememberManualToken(token)
     } finally {
       setN((x) => x + 1)
@@ -311,14 +356,20 @@ export function MonthlyInvestingPage() {
           </AlertDescription>
         </Alert>
       )}
-      <Results v={v} token={t} onBuy={() => setOpen({ kind: 'buy' })} onSell={(symbol) => setOpen({ kind: 'sell', symbol })} />
-      <PlanCard key={JSON.stringify(v.plan)} v={v} token={t} act={act} />
-      <LockCard v={v} token={t} act={act} onArm={() => setOpen({ kind: 'arm' })} />
-      {open?.kind === 'arm' && <ArmDialog v={v} token={t} act={act} onClose={close} />}
-      {open?.kind === 'buy' && v.plan && (
+      <Results v={v} token={t} unsaved={unsaved} onBuy={() => v.plan && setOpen({ kind: 'buy', plan: v.plan, parts: v.next_parts })} onSell={(symbol) => setOpen({ kind: 'sell', symbol })} />
+      <PlanCard key={JSON.stringify(v.plan)} v={v} token={t} act={act} saved={saved} onSaved={setSaved} onUnsaved={setUnsaved} />
+      <LockCard v={v} token={t} unsaved={unsaved} act={act} onArm={() => v.plan && setOpen({ kind: 'arm', plan: v.plan })} />
+      {open?.kind === 'arm' && <ArmDialog v={v} plan={open.plan} token={t} act={act} onClose={close} />}
+      {open?.kind === 'buy' && (
         <FormDialog title="Buy this month now?" submit={v.dry_run ? 'Log the orders' : 'Buy now'} onClose={close}
-          description={v.dry_run ? 'Dry run: the orders are logged and not sent.' : `Buys for ${usd(v.plan.amount_cents)} with ${money(v)}. A month is bought once, so this replaces the scheduled purchase if it has not happened yet.`}
-          onSubmit={() => act(() => buyMonth(t))} />
+          description={v.dry_run ? 'Dry run: the orders are logged and not sent.' : `Buys for ${usd(open.plan.amount_cents)} with ${money(v)}. A month is bought once, so this replaces the scheduled purchase if it has not happened yet.`}
+          onSubmit={() => act(() => buyMonth(open.plan, t))}>
+          <ul className="divide-border divide-y rounded-md border text-sm" data-testid="monthly-buy-list">
+            {open.parts.map((x) => (
+              <li key={x.symbol} className="flex justify-between px-3 py-2"><span className="font-mono font-semibold">{x.symbol}</span><span className="tabular-nums">about {usd(x.amount_cents)}</span></li>
+            ))}
+          </ul>
+        </FormDialog>
       )}
       {open?.kind === 'sell' && (
         <FormDialog title={`Sell all ${open.symbol}?`} submit={`Sell ${open.symbol}`} onClose={close}

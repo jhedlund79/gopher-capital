@@ -114,7 +114,7 @@ Buys a fund or a mix with a set amount every month and keeps it. It has its own 
 
 1. In the Alpaca dashboard, click the paper account number, choose *Open New Paper Account*, and generate API keys for the new account. Do not use the trading run's account: that run stops when it finds stocks it did not buy. The app compares the two account numbers and refuses the same one.
 2. In `.env` set `AUTOINVEST_PAPER_KEY_ID`, `AUTOINVEST_PAPER_SECRET_KEY` and `AUTOINVEST_MODE=paper`. Restart.
-3. On the *Monthly investing* page choose the fund or mix, the monthly amount, the spending limit and the day, and save. It buys on that day or the next trading day, from 30 minutes after the open. *Buy now* makes this calendar month's purchase right away while the market is open, in place of the scheduled one. If the Mac is off from that day until the month ends, that month is skipped, so a day early in the month is safer.
+3. On the *Monthly investing* page choose the fund or mix, the monthly amount, the total limit (for all months together, not per month) and the day, and save. The page then states what is saved; *Buy now* lists every fund and amount before it buys. It buys on that day or the next trading day, from 30 minutes after the open. *Buy now* makes this calendar month's purchase right away while the market is open, in place of the scheduled one. If the Mac is off from that day until the month ends, that month is skipped, so a day early in the month is safer.
 
 **Real money, only when you want it**
 

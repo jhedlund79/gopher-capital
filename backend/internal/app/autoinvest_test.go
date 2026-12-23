@@ -36,7 +36,7 @@ func TestMonthlyInvestingIsOffByDefault(t *testing.T) {
 	if code, body, _ := call(t, a, "PUT", "/api/v1/autoinvest/plan", "tok", plan); code != 200 || body["plan"].(map[string]any)["day"] != float64(4) {
 		t.Fatalf("plan: %d %v", code, body)
 	}
-	for path, b := range map[string]string{"buy": "", "sell": `{"symbol":"SPY"}`, "arm": `{"phrase":"ARM MONTHLY INVESTING WITH $100.00 A MONTH UP TO $1000.00"}`} {
+	for path, b := range map[string]string{"buy": `{"holdings":[{"symbol":"SPY","weight_bps":10000}],"amount_cents":10000}`, "sell": `{"symbol":"SPY"}`, "arm": `{"phrase":"ARM MONTHLY INVESTING WITH $100.00 A MONTH UP TO $1000.00","holdings":[{"symbol":"SPY","weight_bps":10000}]}`} {
 		if code, body, _ := call(t, a, "POST", "/api/v1/autoinvest/"+path, "tok", b); code != 409 {
 			t.Fatalf("%s while off: %d %v", path, code, body)
 		}

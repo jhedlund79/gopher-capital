@@ -22,6 +22,13 @@ export interface MonthlyOrder {
   filled_cents: number
 }
 
+export interface MonthlyPart {
+  symbol: string
+  amount_cents: number
+  spent_cents: number
+  note?: string
+}
+
 export interface MonthlyPurchase {
   period: string
   started_at: string
@@ -29,7 +36,7 @@ export interface MonthlyPurchase {
   spent_cents: number
   done: boolean
   note?: string
-  parts: { symbol: string; amount_cents: number }[]
+  parts: MonthlyPart[]
 }
 
 export interface MonthlyView {
@@ -47,6 +54,8 @@ export interface MonthlyView {
   blocked?: string
   waiting?: string
   next_date?: string
+  next_parts: MonthlyPart[]
+  month_bought: boolean
   problems: string[]
   halted: boolean
   totals: { value_cents: number; cost_cents: number; gain_cents: number; return: number; benchmark_cents: number; benchmark_return: number; realized_cents: number }

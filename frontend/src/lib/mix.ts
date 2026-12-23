@@ -13,6 +13,10 @@ export const mixRow = (symbol = '', pct = ''): MixRow => ({ key: nextKey++, symb
 
 export const rowsOf = (mix: MixPart[]) => mix.map((h) => mixRow(h.symbol, String(h.weight_bps / 100)))
 
+/** "60% VTI, 40% BND", or just the ticker when it is all of it. */
+export const mixText = (mix: MixPart[]) =>
+  mix.length === 1 ? mix[0].symbol : mix.map((h) => `${h.weight_bps / 100}% ${h.symbol}`).join(', ')
+
 /** The filled-in rows as a mix; throws a message for the form. */
 export function toMix(rows: MixRow[]): MixPart[] {
   const out = rows.filter((r) => r.symbol.trim() || r.pct.trim()).map((r) => {
