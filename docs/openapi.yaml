@@ -28,6 +28,44 @@ components:
         backtest: { type: object, nullable: true }
         portfolio: { type: object, nullable: true, description: Paper portfolio that follows the monthly ranking forward with virtual money (D-062) }
         recommendations: { type: object, nullable: true, description: "Buy or watch per top stock with its reasons, the past-price test behind it and the recorded Buy calls (D-071). Research only; null before the first ranking" }
+    Scoreboard:
+      type: object
+      properties:
+        generated_at: { type: string, format: date-time }
+        benchmark: { type: string }
+        min_returns: { type: integer, description: Fewest daily or weekly returns before luck is judged }
+        runs: { $ref: "#/components/schemas/ScoreSection" }
+        tests: { $ref: "#/components/schemas/ScoreSection" }
+    ScoreSection:
+      type: object
+      properties:
+        headline: { type: string }
+        left_out: { type: integer, description: Trading runs that ended within a few days }
+        rows:
+          type: array
+          items:
+            type: object
+            description: Returns are fractions, a year each when per_year is set. lead, luck_low and luck_high are differences from benchmark
+            properties:
+              id: { type: string }
+              name: { type: string }
+              kind: { type: string, enum: [trading, daily, portfolio, longterm] }
+              status: { type: string, enum: [running, paused, finished, stopped, test] }
+              from: { type: string, format: date }
+              to: { type: string, format: date }
+              ends: { type: string, format: date }
+              returns: { type: integer }
+              per_year: { type: boolean }
+              return: { type: number, description: After every cost }
+              before_data: { type: number, description: Without the market-data cost }
+              benchmark: { type: number }
+              lead: { type: number }
+              luck_low: { type: number }
+              luck_high: { type: number }
+              luck: { type: number, description: Chance that a strategy without an edge does at least this well (ahead) or this badly (behind) }
+              luck_before_data: { type: boolean }
+              verdict: { type: string, enum: [ahead, behind, unclear, flattered, same, early, unknown] }
+              note: { type: string }
     DailyView:
       type: object
       description: See frontend/src/types/daily.ts for the full shape.
@@ -2239,6 +2277,13 @@ paths:
         "200": { description: Sent, content: { application/json: { schema: { $ref: "#/components/schemas/LiveOrder" } } } }
         "401": { description: Missing or wrong bearer token }
         "409": { description: Refused with the reason, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /scoreboard:
+    get:
+      summary: Every strategy next to the same money in the S&P 500 (SPY), after costs, and how much of the difference luck explains (D-078). Read only
+      operationId: getScoreboard
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Scoreboard" } } } }
+        "500": { description: Could not be built, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /performance/profit-check:
     get:
       summary: Whether the latest run of 30+ days made money after all costs (including market data) and beat holding SPY (D-061). Required by the readiness checklist
