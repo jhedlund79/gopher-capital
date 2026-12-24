@@ -699,6 +699,24 @@ type PositionView struct {
 	MarketValue money.Cents `json:"market_value_cents"`
 	Unrealized  money.Cents `json:"unrealized_pnl_cents"`
 	Manual      bool        `json:"manual,omitempty"` // bought by hand
+
+	ask float64 // of the quote behind Mark; 0 without one
+}
+
+// maxStopSpread is the widest spread, as a share of the bid, at which the bid
+// alone may trigger a stop.
+const maxStopSpread = 0.005
+
+// doubtfulBid reports a bid that is no proof the price fell to the stop: the
+// spread is wide and the ask is still above the stop. One exchange's quote
+// (IEX) often shows a far-away bid while trades go on near the ask. The lows
+// of completed bars and the stop resting at the broker still guard the
+// position (D-083).
+func doubtfulBid(pv PositionView, stop money.Cents) bool {
+	if pv.MarkSource != "quote" || pv.Mark <= 0 {
+		return false
+	}
+	return (pv.ask-pv.Mark)/pv.Mark > maxStopSpread && pv.ask > stop.Dollars()
 }
 
 func (e *Engine) value(ctx context.Context) (Valuation, error) {
@@ -720,6 +738,9 @@ func (e *Engine) value(ctx context.Context) (Valuation, error) {
 		if px, err := e.pricer.Price(ctx, p.Symbol); err == nil {
 			pv.Mark, pv.MarkSource = px.Bid, px.Source
 			pv.MarketValue = money.ValueDown(money.Down(px.Bid), p.Qty)
+			if px.Source == "quote" {
+				pv.ask = px.Ask
+			}
 		} else {
 			pv.MarkSource, pv.MarketValue = "cost", p.CostBasis // no price: mark at cost, flagged
 		}
@@ -996,14 +1017,14 @@ func (e *Engine) manage(ctx context.Context, sess market.Session, now time.Time,
 
 // stopOrTarget checks the stop against the bid and against the low of any
 // complete bar that started after entry (a stop touched between polls),
-// and the target against the bid.
+// and the target against the bid. A doubtful bid does not count for the stop.
 func (e *Engine) stopOrTarget(ctx context.Context, p broker.Position, pv PositionView, now time.Time) (string, money.Cents) {
 	bid := money.Down(pv.Mark)
 	if pv.MarkSource == "cost" {
 		bid = 0
 	}
 	if p.Stop > 0 {
-		if bid > 0 && bid <= p.Stop {
+		if bid > 0 && bid <= p.Stop && !doubtfulBid(pv, p.Stop) {
 			return e.stopReason(ctx, p), p.Stop
 		}
 		bars, err := e.m.StoredBars(ctx, p.Symbol, e.cfg.Timeframe, p.OpenedAt, now)

@@ -462,3 +462,10 @@ Applies to every backtest, including those of the autopilot and the strategy lab
 - Tribunal's review of 2fedb78 found no P0 or P1 and two P2, both about a month bought twice: after going back and up again, and after a restored backup followed by *Use the account as it is*. The rules above fix them. The re-check of 7e660b7 found four P3 (other mixes after a backup or rollback, a closed month without funds, the wording of the dialog), all fixed.
 - The page keeps a server's answer to a change only until the next refresh succeeds (P3 from the review of PR 29).
 - Not done: a result against SPY per plan. The comparison, the chart and the phone summary cover the account.
+
+## D-083 A far-away bid does not trigger a stop — 2026-12-23
+- All three stop exits so far (NVDA 2026-12-21, MSFT 2026-12-22, META 2026-12-23) were sold above their stop. The IEX quote at that minute had a bid 0.8% to 1% below the ask (META: 723.05 / 730.15, stop 727.67, sold at 729.46). The stored bars of NVDA and META never came near the stop; MSFT was held for two seconds, too short for a bar, and sold 1.60 above it.
+- When the spread of the live quote is over 0.5% of the bid and the ask is still above the stop, the bid alone no longer triggers a stop. This changes D-025's "stops are checked against the bid" for such quotes only. A rising stop (D-063) neither sells nor moves up on such a quote; it waits for a normal one.
+- A real fall is still caught: by the stop resting at Alpaca, by the low of the next completed bar, and by the quote once the ask reaches the stop too or the spread is normal. Without a stop at the broker, that can be up to one bar (5 minutes) later than before.
+- Not changed: strategy settings, risk limits, and the value of open positions, which still uses the bid. A far-away bid can therefore still make the day's loss look larger for a minute.
+- Tribunal review (2026-12-24): no P0 or P1. P2, open: the valuation above. P3, accepted: backtests follow the same rule, so results for stocks with a usual spread over 0.5% can shift slightly.

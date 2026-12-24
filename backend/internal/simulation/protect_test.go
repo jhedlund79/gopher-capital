@@ -412,3 +412,24 @@ func TestSimilarStockLimitIgnoresOffHours(t *testing.T) {
 		t.Errorf("%+v", out)
 	}
 }
+
+func TestRisingStopWaitsOnAFarAwayBid(t *testing.T) {
+	ev := enterAAPL(t, risingStop)
+	start := ev.m.Now().Truncate(5 * time.Minute).Add(5 * time.Minute)
+	ev.m.bars["AAPL"] = []market.Bar{{Symbol: "AAPL", Timeframe: "5Min", Start: start, Open: 100, High: 103, Low: 100, Close: 103, Volume: 1}}
+	ev.m.set(start.Add(5*time.Minute + time.Second))
+	ev.m.quote("AAPL", 101.5, 103.1) // the stop belongs at about 102
+	if err := ev.e.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := ev.position(t); !ok || p.Stop != 9900 {
+		t.Fatalf("a far-away bid must neither sell nor raise: held %v, stop %s", ok, p.Stop)
+	}
+	ev.m.quote("AAPL", 103.0, 103.02)
+	if err := ev.e.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := ev.position(t); !ok || p.Stop <= 10100 {
+		t.Fatalf("a normal quote must raise the stop: held %v, stop %s", ok, p.Stop)
+	}
+}
