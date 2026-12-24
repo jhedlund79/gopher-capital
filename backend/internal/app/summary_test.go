@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -75,10 +76,10 @@ func TestDailySummary(t *testing.T) {
 	if len(a.alerts.Since(0)) != shown {
 		t.Error("the retry was shown again on this computer")
 	}
-	if p := got[2]; p.text != "" || !strings.HasPrefix(p.body, "S&P 500: +1.0% today") {
-		t.Errorf("the retry is not the text alone: %+v", p)
+	if p := got[1]; p.text != "" || !strings.HasPrefix(p.body, "S&P 500: +1.0% today") {
+		t.Errorf("not the text alone after a refused picture: %+v", p)
 	}
-	p := got[0]
+	p := got[2] // a refused summary still gets its picture later
 	want := "S&P 500: +1.0% today, +1.0% total, $1010.00\nZürich: +0.0% total, $1000.00, at the Dec 22 close\nSPY +0.5% today. Virtual money."
 	if p.title != "Gopher Capital: Daily summary, Dec 23" || p.text != want {
 		t.Errorf("push %q\n%s", p.title, p.text)
@@ -143,7 +144,7 @@ func TestDailySummaryPhoneWithoutAnswer(t *testing.T) {
 		done            bool
 	}{{name: "picture", pictures: 1, texts: 1, done: true},
 		{name: "everything", hangsOnText: true, pictures: 1, texts: summaryTries - 1, done: true},
-		{name: "refused", refuses: true, pictures: 1, texts: 28}, // 17:05 to 23:50, every 15 minutes
+		{name: "refused", refuses: true, pictures: 28, texts: 28}, // 17:05 to 23:50, every 15 minutes
 		{name: "no connection", down: true}} {
 		t.Run(c.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -186,5 +187,43 @@ func TestDailySummaryPhoneWithoutAnswer(t *testing.T) {
 				t.Errorf("done %v, %d pictures, %d texts", done, pictures.Load(), texts.Load())
 			}
 		})
+	}
+}
+
+// The Mac was offline when the summary was due: the card goes out later.
+func TestDailySummaryPictureAfterOutage(t *testing.T) {
+	ctx := context.Background()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	l.Close()
+	a := newTestApp(t, map[string]string{"ALERTS_NTFY_SERVER": "http://" + addr, "ALERTS_NTFY_TOPIC": "test-topic"})
+	if code, _, _ := call(t, a, "POST", "/api/v1/simulation/start", "tok", ""); code != http.StatusCreated {
+		t.Fatal("start failed")
+	}
+	now := time.Now().In(market.Exchange)
+	evening := time.Date(now.Year(), now.Month(), now.Day(), 17, 5, 0, 0, market.Exchange)
+	date := market.ExchangeDate(evening)
+	if err := a.db.Market().ReplaceSessions(ctx, date, date, []market.Session{{Date: date, Open: evening.Add(-7 * time.Hour), Close: evening.Add(-time.Hour)}}, now); err != nil {
+		t.Fatal(err)
+	}
+	if done, err := a.summaryStep(ctx, evening); done || err == nil {
+		t.Fatalf("offline: done %v, %v", done, err)
+	}
+	if l, err = net.Listen("tcp", addr); err != nil {
+		t.Fatal(err)
+	}
+	var pictures atomic.Int32
+	srv := &http.Server{Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if _, err := png.Decode(r.Body); err == nil && r.Header.Get("Filename") != "" {
+			pictures.Add(1)
+		}
+	})}
+	go func() { _ = srv.Serve(l) }()
+	defer srv.Close()
+	if done, err := a.summaryStep(ctx, evening.Add(20*time.Minute)); !done || err != nil || pictures.Load() != 1 {
+		t.Fatalf("online again: done %v, %v, %d pictures", done, err, pictures.Load())
 	}
 }

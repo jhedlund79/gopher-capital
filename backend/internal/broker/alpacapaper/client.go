@@ -144,10 +144,10 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 }
 
 // NewLiveClient builds a client that can only reach Alpaca's real-money
-// host. Only the app's live wiring calls it (TRADING_MODE=live and
-// LIVE_TRADING_ENABLED=true), and it wraps the client in internal/live's
-// gate, which refuses entries unless Jason armed live trading and sends
-// nothing at all in dry-run mode.
+// host. Two places in internal/app call it, each behind its own lock that only
+// Jason arms, and neither buys anything in dry-run mode: the trading strategy
+// (TRADING_MODE=live and LIVE_TRADING_ENABLED=true, wrapped in internal/live's
+// gate) and monthly investing (AUTOINVEST_MODE=live, internal/autoinvest).
 func NewLiveClient(cfg ClientConfig) (*Client, error) {
 	if err := CheckLiveBaseURL(cfg.BaseURL); err != nil {
 		return nil, err
@@ -392,6 +392,10 @@ func priceCents(s string, up bool) (money.Cents, error) {
 	}
 	return money.Cents(c), nil
 }
+
+// PriceMicros parses a price string to millionths of a dollar. Averages can
+// have fractions of a cent, which Amount drops.
+func PriceMicros(s string) (int64, error) { return parseMicros(s) }
 
 // Shares parses a share quantity string to micro-shares (exact up to 6
 // decimals; Alpaca reports up to 9, extra digits are rounded to nearest).

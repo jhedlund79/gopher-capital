@@ -176,7 +176,7 @@ const settings = {
   alert_events: ['trade', 'risk_halt', 'emergency', 'data_stale', 'ai_down', 'session', 'daily_summary', 'monthly_report', 'health'], live_trading_enabled: false, trading_mode: 'simulation',
 }
 
-const strategies = { strategies: [{ id: 'momentum', name: 'Intraday momentum', description: 'Long-only intraday momentum with EMA trend, RSI band, relative volume and VWAP filters.', version: 1, active: true, enabled: true,
+const strategies = { strategies: [{ id: 'momentum', retired: 'Retired on 2026-12-23: in the 2026 backtest it made almost nothing even without trading costs, and lost 24.9% with them.', name: 'Intraday momentum', description: 'Long-only intraday momentum with EMA trend, RSI band, relative volume and VWAP filters.', version: 1, active: true, enabled: true,
   params: { ema_fast: 9, ema_slow: 21, rsi_period: 14, rsi_min: 50, rsi_max: 70, rsi_exit: 80, atr_period: 14, momentum_bars: 6, momentum_min: 0.002, relvol_lookback: 10, relvol_min: 1.5, require_above_vwap: true, min_price: 5, no_entry_first_minutes: 15, no_entry_last_minutes: 30, stop_atr: 1.5, target_atr: 3, exit_below_ema_fast: true, exit_below_vwap: true, exit_minutes_before_close: 10 },
   defaults: { ema_fast: 9, ema_slow: 21, rsi_period: 14, rsi_min: 50, rsi_max: 70, rsi_exit: 80, atr_period: 14, momentum_bars: 6, momentum_min: 0.002, relvol_lookback: 10, relvol_min: 1.5, require_above_vwap: true, min_price: 5, no_entry_first_minutes: 15, no_entry_last_minutes: 30, stop_atr: 1.5, target_atr: 3, exit_below_ema_fast: true, exit_below_vwap: true, exit_minutes_before_close: 10 },
   params_hash: '3f9a2c1d7e', warmup_bars: 30 },

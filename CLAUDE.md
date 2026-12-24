@@ -25,7 +25,7 @@ Gopher Capital is a local-first, autonomous **simulated** stock-trading research
 
 ## Hard rules (never violate)
 
-- **No live trading without Jason.** `LIVE_TRADING_ENABLED` defaults to false and nothing (config migration, model output, restart, autopilot) may turn it on. The locked live broker exists (DECISIONS.md D-057): it needs `TRADING_MODE=live` + `LIVE_TRADING_ENABLED=true`, Keychain live keys, arming by Jason (`make arm-live` + typed phrase), a capital cap, and is dry-run by default. Never enable, arm, raise the cap or turn off dry run on Jason's behalf.
+- **No live trading without Jason.** `LIVE_TRADING_ENABLED` defaults to false and nothing (config migration, model output, restart, autopilot) may turn it on. The locked live broker exists (DECISIONS.md D-057): it needs `TRADING_MODE=live` + `LIVE_TRADING_ENABLED=true`, Keychain live keys, arming by Jason (`make arm-live` + typed phrase), a capital cap, and is dry-run by default. Never enable, arm, raise the cap or turn off dry run on Jason's behalf. The same holds for the second lock, monthly investing (D-077): `AUTOINVEST_MODE` defaults to off, `AUTOINVEST_DRY_RUN` to true, and only Jason sets live, arms it or raises its amount or limit.
 - **Alpaca market-data client is read-only** (GET only, paper host for calendar/assets). Order placement belongs behind the future `Broker` interface and risk engine, never in `internal/market`.
 - **AI is advisory only.** AI cannot submit orders, change risk limits, change balances, see credentials, or override deterministic strategy/risk decisions. Validate every model response; invalid or missing output fails safe (no trade).
 - **No cloud AI.** No paid or hosted LLM dependencies.

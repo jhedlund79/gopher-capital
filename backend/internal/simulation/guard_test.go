@@ -148,3 +148,39 @@ func TestEntryBooksBrokerFillsFirst(t *testing.T) {
 		t.Fatalf("open buys seen by the guard: %d, %+v", open, out)
 	}
 }
+
+// With real money a retired strategy cannot open a position, whichever way
+// its signal names it; other strategies can, and exits always work (D-079).
+func TestRetiredStrategyNeverEntersWithRealMoney(t *testing.T) {
+	ctx := context.Background()
+	enter := func(ev *env, uid, sym, id string) simulation.SignalOutcome {
+		ev.m.quote(sym, 99.98, 100.00)
+		s := signal(uid, sym, strategy.ActionEnterLong, ev.m.Now(), 99, 103)
+		s.StrategyID = id
+		return ev.e.HandleSignal(ctx, s, true, "ok")
+	}
+	paper := newEnv(t, "", nil)
+	mustStart(t, paper)
+	if out := enter(paper, "momentum|1", "AAPL", strategy.MomentumID); out.Status != "order_submitted" {
+		t.Fatalf("the paper run was stopped: %+v", out)
+	}
+	real := newEnv(t, "", func(c *simulation.Config) { c.RealMoney = true })
+	mustStart(t, real)
+	for i, id := range []string{strategy.MomentumID, ""} {
+		uid := "momentum|2"
+		if i == 0 {
+			uid = "x"
+		}
+		if out := enter(real, uid, "AAPL", id); out.Status != "rejected_risk" || out.Order != nil || !strings.HasPrefix(out.Reason, "retired_strategy") {
+			t.Fatalf("a retired strategy entered: %+v", out)
+		}
+	}
+	if out := enter(real, "orb|1", "MSFT", strategy.ORBID); out.Status != "order_submitted" {
+		t.Fatalf("another strategy was refused: %+v", out)
+	}
+	exit := signal("orb|2", "MSFT", strategy.ActionExitLong, real.m.Now(), 0, 0)
+	exit.StrategyID = strategy.ORBID
+	if out := real.e.HandleSignal(ctx, exit, true, ""); out.Status != "order_submitted" {
+		t.Fatalf("exit refused: %+v", out)
+	}
+}

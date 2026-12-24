@@ -70,6 +70,9 @@ func TestLiveModeStartsInDryRun(t *testing.T) {
 	if a.paper == nil || a.cfg.EffectiveTradingMode() != "live" || !a.live.Config().Active || !a.live.Config().DryRun {
 		t.Fatalf("live wiring: %+v", a.live.Config())
 	}
+	if !a.engine.RealMoney() {
+		t.Fatal("a retired strategy could trade real money")
+	}
 	// Dry run cannot be armed (nothing would be sent anyway).
 	code, body, _ := call(t, a, "POST", "/api/v1/live/arm", "tok", `{"phrase":"ARM LIVE TRADING WITH $100.00"}`)
 	if code != 409 || !strings.Contains(body["error"].(string), "LIVE_DRY_RUN") {

@@ -44,15 +44,15 @@ type OrderHistory interface {
 	OrdersSince(ctx context.Context, after time.Time) ([]alpacapaper.Order, error)
 }
 
-func parseCents(s *string) (money.Cents, bool) {
-	if s == nil || *s == "" {
-		return 0, false
-	}
-	var a alpacapaper.Amount
-	if err := a.UnmarshalJSON([]byte(`"` + *s + `"`)); err != nil {
-		return 0, false
-	}
-	return a.Cents(), true
+const microsPerCent = 10_000
+
+// priceTolerance is how far apart the two average prices of an order may be,
+// in millionths of a dollar a share. The local book works in whole cents: it
+// rounds the price (up to 2 cents a share) and the amount paid or received
+// (up to 2 cents an order). The second part is large per share when only a
+// fraction of a share was traded (D-081).
+func priceTolerance(q money.Shares) int64 {
+	return 2*microsPerCent + 2*microsPerCent*int64(money.ShareUnit)/int64(q)
 }
 
 // fillMismatch describes how the broker's record of an order differs from the
@@ -65,10 +65,16 @@ func fillMismatch(o broker.Order, ro alpacapaper.Order) (string, error) {
 	if rq != o.FilledQty {
 		return fmt.Sprintf("%s %s order %s: broker filled %s, local book %s", o.Symbol, o.Side, o.ID, rq, o.FilledQty), nil
 	}
-	if avg, ok := parseCents(ro.FilledAvgPrice); ok {
-		if d := avg - o.AvgFillPrice; d > 1 || d < -1 {
-			return fmt.Sprintf("%s %s order %s: broker average price %s, local %s", o.Symbol, o.Side, o.ID, avg, o.AvgFillPrice), nil
-		}
+	if ro.FilledAvgPrice == nil || *ro.FilledAvgPrice == "" || rq <= 0 {
+		return "", nil
+	}
+	avg, err := alpacapaper.PriceMicros(*ro.FilledAvgPrice)
+	if err != nil {
+		// Not an error: that would stop every other comparison too.
+		return fmt.Sprintf("%s %s order %s: broker average price %q is unreadable", o.Symbol, o.Side, o.ID, *ro.FilledAvgPrice), nil
+	}
+	if d := avg - int64(o.AvgFillPrice)*microsPerCent; max(d, -d) > priceTolerance(rq) {
+		return fmt.Sprintf("%s %s order %s: broker average price $%s, local %s", o.Symbol, o.Side, o.ID, *ro.FilledAvgPrice, o.AvgFillPrice), nil
 	}
 	return "", nil
 }

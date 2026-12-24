@@ -10,7 +10,7 @@ const dir = process.env.SCREENS
 test.use({ viewport: { width: 1440, height: 1000 } })
 
 const pages = [['overview', '/'], ['trading', '/#/trading'], ['scanner', '/#/scanner'], ['backtest', '/#/backtest'], ['ai', '/#/ai'],
-  ['controls', '/#/controls'], ['performance', '/#/performance'], ['journal', '/#/journal'], ['reports', '/#/reports'], ['activity', '/#/activity'],
+  ['controls', '/#/controls'], ['performance', '/#/performance'], ['performance-run', '/#/performance?tab=run'], ['journal', '/#/journal'], ['reports', '/#/reports'], ['activity', '/#/activity'],
   ['settings', '/#/settings']] as const
 
 const keep = (p: string) => p === '/health' || p === '/auth/local-token' || p === '/setup/status'

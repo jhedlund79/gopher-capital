@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 	"github.com/jhedlund79/gopher-capital/backend/internal/candidates"
 	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 	"github.com/jhedlund79/gopher-capital/backend/internal/money"
+	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
 	"github.com/jhedlund79/gopher-capital/backend/internal/tuner"
 )
 
@@ -71,7 +73,7 @@ type Autopilot struct {
 	applyMu sync.Mutex // serializes promotions, rollbacks and reverts
 
 	mu       sync.Mutex
-	current  *Run   // the run in progress
+	current  *Run   // the run in progress as last published; shares nothing with the cycle's own
 	step     string // what it is doing
 	settings Settings
 	cancel   context.CancelFunc
@@ -163,15 +165,15 @@ func (a *Autopilot) setStep(s string) {
 	a.mu.Unlock()
 }
 
-// Running returns the run in progress (nil if none) and its current step.
+// Running returns a copy of the run in progress (nil if none) and its current
+// step. The caller may keep it and read it while the run goes on.
 func (a *Autopilot) Running() (*Run, string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.current == nil {
 		return nil, ""
 	}
-	r := *a.current
-	return &r, a.step
+	return a.current.clone(), a.step
 }
 
 // Cancel stops the run in progress.
@@ -226,7 +228,7 @@ func (a *Autopilot) begin(id, trigger string, cancel context.CancelFunc) {
 func (a *Autopilot) cycle(ctx context.Context, id, trigger string) Run {
 	log := a.cfg.Logger.With("autopilot_run", id, "trigger", trigger)
 	a.mu.Lock()
-	run := *a.current
+	run := *a.current.clone() // only this goroutine uses it; others see what publish copies
 	a.mu.Unlock()
 	began := a.cfg.Now()
 	_ = a.cfg.Store.SaveRun(ctx, run)
@@ -481,9 +483,7 @@ func (a *Autopilot) publish(run *Run) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.current != nil && a.current.ID == run.ID {
-		r := *run
-		r.Candidates = slices.Clone(run.Candidates)
-		a.current = &r
+		a.current = run.clone()
 	}
 }
 
@@ -520,6 +520,9 @@ func (a *Autopilot) split(ctx context.Context, s Settings) (*Split, error) {
 func (a *Autopilot) collect(ctx context.Context, s Settings, sp *Split, total int, run *Run) []candidates.Candidate {
 	h := a.cfg.History.Snapshot(ctx)
 	h.From, h.To, h.Symbols = sp.InFrom, sp.InTo, sp.Symbols // sources see the in-sample range only
+	// Retired strategies are not tuned (D-079), so sources need not see them.
+	h.Strategies = maps.Clone(h.Strategies)
+	maps.DeleteFunc(h.Strategies, func(id string, _ map[string]any) bool { _, ok := strategy.Retired(id); return ok })
 	var aiSrc, other []candidates.Source
 	for _, src := range a.cfg.Sources {
 		if strings.HasSuffix(src.Name(), ":ai") {
@@ -571,6 +574,7 @@ func (a *Autopilot) collect(ctx context.Context, s Settings, sp *Split, total in
 		default:
 			run.Sources[src.Name()] = fmt.Sprintf("%d candidates", n)
 		}
+		a.publish(run)
 	}
 	return out
 }

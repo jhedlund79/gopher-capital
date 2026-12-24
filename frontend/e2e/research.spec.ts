@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test'
 
 import { simView } from '../src/test/fixtures'
+import { emptyInstall } from './emptyMocks'
 import { mockApi } from './mockApi'
+import { monthlyInvesting } from './researchMocks'
 import { liveDryRunView } from './safeguardsMocks'
 
 test.beforeEach(async ({ page }) => mockApi(page))
@@ -21,6 +23,23 @@ test('company stock page lists vests and opens the add form', async ({ page }) =
   await expect(page.getByTestId('rsu-upcoming')).toContainText('Feb 1, 2027')
   await page.getByRole('button', { name: 'Add vest' }).click()
   await expect(page.getByRole('dialog').getByLabel('Vest date')).toBeVisible()
+})
+
+test('sale planner estimates tax once the rates are chosen', async ({ page }) => {
+  await page.goto('/#/rsu')
+  await page.getByRole('tab', { name: 'Sale planner' }).click()
+  const result = page.getByTestId('rsu-plan-result')
+  await expect(result).toContainText('Choose your tax rates')
+  for (const [label, option] of [['Federal rate on long-term gains', '15%'], ['Federal income tax bracket', '24%'], ['3.8% net investment income tax', 'Does not apply']]) {
+    await page.getByLabel(label).click()
+    await page.getByRole('option', { name: option, exact: true }).click()
+  }
+  await expect(result).toContainText('of the sale')
+  await expect(page.getByTestId('rsu-compare')).toContainText('Moving comes out ahead if AXP grows less than')
+  await page.getByRole('button', { name: 'Which rates are mine?' }).click()
+  await expect(page.getByTestId('rsu-limits')).toContainText('$98,900')
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
 
 test('paper portfolios compare with SPY and test a mix on past prices', async ({ page }) => {
@@ -108,9 +127,52 @@ test('company stock page fits a phone', async ({ page }) => {
   }
 })
 
+test('scoreboard is the first thing on Performance and links to each strategy', async ({ page }) => {
+  await page.goto('/#/performance')
+  await expect(page.getByTestId('score-runs')).toContainText('not by more than luck explains')
+  await expect(page.getByText('30 days is too short to prove that a strategy works')).toBeVisible()
+  await page.getByTestId('score-test-trend').getByRole('link').click()
+  await expect(page.getByTestId('daily-summary')).toBeVisible()
+  await page.goto('/#/performance')
+  await page.getByRole('tab', { name: 'Trading run' }).click()
+  await expect(page.getByText('Profit factor')).toBeVisible()
+})
+
 test('reports page has the monthly report', async ({ page }) => {
   await page.goto('/#/reports')
   await page.getByRole('tab', { name: 'Monthly' }).click()
   await expect(page.getByTestId('monthly-reports')).toContainText('November 2026 report')
   if (process.env.SCREENS) await page.screenshot({ path: `${process.env.SCREENS}/monthly.png` })
+})
+
+test('a second monthly plan is saved once, next to the first, and Buy now shows what it buys', async ({ page }) => {
+  const { mixes } = emptyInstall['/autoinvest'].body as { mixes: unknown } // the app's own list
+  const [market] = monthlyInvesting.plans
+  let view = { ...monthlyInvesting, mixes, mode: 'paper', plans: [market] } as Record<string, unknown>
+  const saves: { name: string; holdings: { symbol: string }[] }[] = []
+  await page.route('**/api/v1/autoinvest', (route) => route.fulfill({ json: view }))
+  await page.route('**/api/v1/autoinvest/plan', (route) => {
+    const plan = route.request().postDataJSON()
+    saves.push(plan)
+    const next_parts = plan.holdings.map((h: { symbol: string; weight_bps: number }) => ({ symbol: h.symbol, amount_cents: (plan.amount_cents * h.weight_bps) / 10_000, spent_cents: 0 }))
+    view = { ...view, plans: [market, { ...plan, id: 2, value_cents: 0, cost_cents: 0, test: null, month_bought: false, next_parts }] }
+    return route.fulfill({ json: view })
+  })
+  await page.goto('/#/monthly-investing')
+  await page.getByRole('button', { name: 'Add plan' }).click()
+  const what = page.getByLabel('What to buy')
+  await what.click()
+  await page.getByRole('option', { name: 'Whole market' }).click()
+  await expect(page.getByLabel('Plan name')).toHaveValue('Whole market 2')
+  await what.click()
+  await page.getByRole('option', { name: 'S&P 500' }).click()
+  await expect(page.getByLabel('Plan name')).toHaveValue('S&P 500')
+  await page.getByRole('button', { name: 'Save plan' }).click()
+  await expect(page.getByTestId('monthly-plans')).toContainText('Saved: S&P 500, $100.00 a month in SPY.')
+  await expect(page.getByTestId('monthly-plan-row')).toHaveCount(2)
+  await page.waitForTimeout(1500)
+  expect(saves.map((s) => [s.name, ...s.holdings.map((h) => h.symbol)])).toEqual([['S&P 500', 'SPY']])
+  await page.getByTestId('monthly-plan-row').filter({ hasText: 'in SPY' }).getByRole('button', { name: 'Buy now' }).click()
+  await expect(page.getByRole('dialog')).toContainText('Buy S&P 500 now?')
+  await expect(page.getByTestId('monthly-buy-list')).toHaveText(/^SPYabout \$100.00$/)
 })

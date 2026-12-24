@@ -15,6 +15,60 @@ components:
       type: http
       scheme: bearer
   schemas:
+    MonthlyHoldings: { type: array, minItems: 1, maxItems: 10, items: { type: object, required: [symbol, weight_bps], properties: { symbol: { type: string }, weight_bps: { type: integer, minimum: 1, maximum: 10000 } } } }
+    MonthlyPlan:
+      type: object
+      required: [name, holdings, amount_cents, day, "on"]
+      properties:
+        id: { type: integer, description: 0 or left out for a new plan }
+        name: { type: string, maxLength: 40, description: Different for every plan }
+        holdings: { $ref: "#/components/schemas/MonthlyHoldings" }
+        amount_cents: { type: integer, minimum: 100 }
+        day: { type: integer, minimum: 1, maximum: 28 }
+        "on": { type: boolean }
+    MonthlyPlanSave:
+      allOf:
+        - { $ref: "#/components/schemas/MonthlyPlan" }
+        - { type: object, required: [limit_cents], properties: { limit_cents: { type: integer, maximum: 10000000, description: The most all plans together have invested at one time } } }
+    MonthlyPlanShown:
+      type: object
+      description: A saved plan as it was shown to the owner. When another one is saved, the request is refused
+      required: [id, holdings, amount_cents]
+      properties:
+        id: { type: integer }
+        holdings: { $ref: "#/components/schemas/MonthlyHoldings" }
+        amount_cents: { type: integer, minimum: 100 }
+    MonthlyPlanView:
+      allOf:
+        - { $ref: "#/components/schemas/MonthlyPlan" }
+        - type: object
+          properties:
+            value_cents: { type: integer }
+            cost_cents: { type: integer }
+            waiting: { type: string }
+            next_date: { type: string, format: date }
+            month_bought: { type: boolean, description: "This calendar month's purchase was already made" }
+            next_parts: { type: array, items: { $ref: "#/components/schemas/MonthlyPart" }, description: What the next purchase is expected to buy }
+    MonthlyPart:
+      type: object
+      properties:
+        symbol: { type: string }
+        amount_cents: { type: integer, description: Planned }
+        spent_cents: { type: integer }
+        note: { type: string, description: Why nothing was bought at the last try }
+    MonthlyInvesting:
+      type: object
+      description: See MonthlyView in frontend/src/types/autoinvest.ts
+      properties:
+        mode: { type: string, enum: ["off", paper, live] }
+        dry_run: { type: boolean }
+        connected: { type: boolean }
+        can_arm: { type: boolean }
+        halted: { type: boolean }
+        blocked: { type: string }
+        plans: { type: array, items: { $ref: "#/components/schemas/MonthlyPlanView" } }
+        limit_cents: { type: integer, description: Of all plans together }
+        monthly_cents: { type: integer, description: "Of all plans, paused ones too" }
     LongtermView:
       type: object
       description: See frontend/src/types/longterm.ts for the full shape.
@@ -28,6 +82,44 @@ components:
         backtest: { type: object, nullable: true }
         portfolio: { type: object, nullable: true, description: Paper portfolio that follows the monthly ranking forward with virtual money (D-062) }
         recommendations: { type: object, nullable: true, description: "Buy or watch per top stock with its reasons, the past-price test behind it and the recorded Buy calls (D-071). Research only; null before the first ranking" }
+    Scoreboard:
+      type: object
+      properties:
+        generated_at: { type: string, format: date-time }
+        benchmark: { type: string }
+        min_returns: { type: integer, description: Fewest daily or weekly returns before luck is judged }
+        runs: { $ref: "#/components/schemas/ScoreSection" }
+        tests: { $ref: "#/components/schemas/ScoreSection" }
+    ScoreSection:
+      type: object
+      properties:
+        headline: { type: string }
+        left_out: { type: integer, description: Trading runs that ended within a few days }
+        rows:
+          type: array
+          items:
+            type: object
+            description: Returns are fractions, a year each when per_year is set. lead, luck_low and luck_high are differences from benchmark
+            properties:
+              id: { type: string }
+              name: { type: string }
+              kind: { type: string, enum: [trading, daily, portfolio, longterm] }
+              status: { type: string, enum: [running, paused, finished, stopped, test] }
+              from: { type: string, format: date }
+              to: { type: string, format: date }
+              ends: { type: string, format: date }
+              returns: { type: integer }
+              per_year: { type: boolean }
+              return: { type: number, description: After every cost }
+              before_data: { type: number, description: Without the market-data cost }
+              benchmark: { type: number }
+              lead: { type: number }
+              luck_low: { type: number }
+              luck_high: { type: number }
+              luck: { type: number, description: Chance that a strategy without an edge does at least this well (ahead) or this badly (behind) }
+              luck_before_data: { type: boolean }
+              verdict: { type: string, enum: [ahead, behind, unclear, flattered, same, early, unknown] }
+              note: { type: string }
     DailyView:
       type: object
       description: See frontend/src/types/daily.ts for the full shape.
@@ -323,6 +415,7 @@ components:
         defaults: { type: object, additionalProperties: true }
         params_hash: { type: string }
         warmup_bars: { type: integer }
+        retired: { type: string, description: Why the strategy may never trade real money (absent while it is in use) }
     Recommendation:
       type: object
       properties:
@@ -2238,6 +2331,13 @@ paths:
         "200": { description: Sent, content: { application/json: { schema: { $ref: "#/components/schemas/LiveOrder" } } } }
         "401": { description: Missing or wrong bearer token }
         "409": { description: Refused with the reason, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /scoreboard:
+    get:
+      summary: Every strategy next to the same money in the S&P 500 (SPY), after costs, and how much of the difference luck explains (D-078). Read only
+      operationId: getScoreboard
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Scoreboard" } } } }
+        "500": { description: Could not be built, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /performance/profit-check:
     get:
       summary: Whether the latest run of 30+ days made money after all costs (including market data) and beat holding SPY (D-061). Required by the readiness checklist
@@ -2361,6 +2461,93 @@ paths:
         "202": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DailyView" } } } }
         "401": { description: Missing or invalid token }
         "409": { description: None is running, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /autoinvest:
+    get:
+      summary: Monthly investing (D-077, D-082) - its plans, lock, holdings and purchases
+      operationId: getMonthlyInvesting
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyInvesting" } } } }
+  /autoinvest/plan:
+    put:
+      summary: Save one plan and the total limit. A new plan, a higher amount or limit, or another mix disarms
+      operationId: saveMonthlyPlan
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyPlanSave" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyInvesting" } } } }
+        "400": { description: Invalid JSON, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: Refused; the error says why, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: Alpaca could not be reached, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /autoinvest/plan/{id}:
+    delete:
+      summary: Remove a plan that holds nothing. Its past purchases stay
+      operationId: removeMonthlyPlan
+      security: [{ bearerToken: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyInvesting" } } } }
+        "401": { description: Missing or invalid token }
+        "404": { description: Not a number, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: Refused; the error says why, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /autoinvest/arm:
+    post:
+      summary: Allow real purchases. Needs the exact phrase and every requirement met
+      operationId: armMonthlyInvesting
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [phrase, plans], properties: { phrase: { type: string }, plans: { type: array, items: { $ref: "#/components/schemas/MonthlyPlanShown" } } } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyInvesting" } } } }
+        "400": { description: Invalid JSON, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: Refused; the error says why, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: Alpaca could not be reached, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /autoinvest/disarm:
+    post:
+      summary: Stop real purchases now. Nothing is sold
+      operationId: disarmMonthlyInvesting
+      security: [{ bearerToken: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyInvesting" } } } }
+        "400": { description: Invalid JSON, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: Refused; the error says why, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: Alpaca could not be reached, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /autoinvest/buy:
+    post:
+      summary: Make one plan's purchase of this month now (market open). A plan buys once a month
+      operationId: buyMonthNow
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, description: The plan as shown to the owner. Another saved plan is refused, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyPlanShown" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyInvesting" } } } }
+        "400": { description: Invalid JSON, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: Refused; the error says why, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: Alpaca could not be reached, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /autoinvest/sell:
+    post:
+      summary: Sell everything one plan holds of a symbol at the market price and pause that plan
+      operationId: sellMonthlyHolding
+      security: [{ bearerToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [plan, symbol], properties: { plan: { type: integer, description: 0 for a holding that belongs to no plan }, symbol: { type: string } } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyInvesting" } } } }
+        "400": { description: Invalid JSON, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: Refused; the error says why, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: Alpaca could not be reached, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /autoinvest/accept:
+    post:
+      summary: Take over what the account holds after a difference stopped purchases
+      operationId: acceptMonthlyAccount
+      security: [{ bearerToken: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyInvesting" } } } }
+        "400": { description: Invalid JSON, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid token }
+        "409": { description: Refused; the error says why, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: Alpaca could not be reached, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /portfolios:
     get:
       summary: The owner's paper portfolios (D-070, virtual money) and the ready-made mixes

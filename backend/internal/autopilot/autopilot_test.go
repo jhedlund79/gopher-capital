@@ -102,10 +102,12 @@ type src struct {
 	name  string
 	cands []candidates.Candidate
 	err   error
+	saw   candidates.History
 }
 
 func (s *src) Name() string { return s.name }
-func (s *src) Propose(_ context.Context, _ candidates.History, max int) ([]candidates.Candidate, error) {
+func (s *src) Propose(_ context.Context, h candidates.History, max int) ([]candidates.Candidate, error) {
+	s.saw = h
 	return s.cands[:min(max, len(s.cands))], s.err
 }
 
@@ -181,7 +183,7 @@ func (h hist) Coverage(context.Context) ([]string, []string, error) {
 	return []string{"SPY", "QQQ"}, h.sessions, nil
 }
 func (h hist) Snapshot(context.Context) candidates.History {
-	return candidates.History{Strategies: map[string]map[string]any{"momentum": {"rsi_min": 50.0}}}
+	return candidates.History{Strategies: map[string]map[string]any{"momentum": {"rsi_min": 50.0}, "orb": {"target_r": 2.0}}}
 }
 
 type liveFake struct {
@@ -532,6 +534,16 @@ func TestSkipsWithoutEnoughHistory(t *testing.T) {
 	}
 }
 
+func TestSourcesDoNotSeeRetiredStrategies(t *testing.T) {
+	r := newRig(t, map[string]res{})
+	s := &src{name: "watch"}
+	r.ap.cfg.Sources = []candidates.Source{s}
+	r.run(t)
+	if _, ok := s.saw.Strategies["momentum"]; ok || len(s.saw.Strategies) != 1 || s.saw.Strategies["orb"] == nil {
+		t.Fatalf("sources saw %v", s.saw.Strategies)
+	}
+}
+
 func TestSourceErrorsAndAIBudget(t *testing.T) {
 	r := newRig(t, map[string]res{})
 	aiSrc := &src{name: "tuner:ai", err: errors.New("ollama down")}
@@ -546,6 +558,69 @@ func TestSourceErrorsAndAIBudget(t *testing.T) {
 	run = r.run(t)
 	if !strings.Contains(run.Sources["tuner:ai"], "off") {
 		t.Fatalf("%+v", run.Sources)
+	}
+}
+
+type lookSource struct {
+	name string
+	look func()
+}
+
+func (s lookSource) Name() string { return s.name }
+func (s lookSource) Propose(context.Context, candidates.History, int) ([]candidates.Candidate, error) {
+	s.look()
+	return nil, nil
+}
+
+// What Running returns is the caller's: the run goes on without touching it,
+// and a page can turn it into JSON meanwhile (run with -race).
+func TestRunningIsACopy(t *testing.T) {
+	r := newRig(t, map[string]res{"a": {in: m(5000, 900, 25, 70), out: m(3000, 900, 12, 30)}, "b": {in: m(4000, 900, 25, 70), out: m(100, 900, 12, 30)}}, cand("a"), cand("b"))
+	var mid *Run
+	r.ap.cfg.Sources = append(r.ap.cfg.Sources, lookSource{"tuner:look", func() { mid, _ = r.ap.Running() }})
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				run, _ := r.ap.Running()
+				if _, err := json.Marshal(run); err != nil {
+					t.Error(err)
+				}
+			}
+		}
+	}()
+	var run Run
+	for range 20 {
+		run = r.run(t)
+	}
+	close(stop)
+	<-done
+	if mid == nil || len(mid.Sources) != 1 || mid.Sources["tuner:search"] == "" { // progress so far, and no more
+		t.Fatalf("%+v", mid)
+	}
+	if len(run.Sources) != 2 || len(run.Candidates) != 2 {
+		t.Fatalf("%+v", run)
+	}
+
+	// Changing a copy changes nothing else, and the JSON is the same.
+	want, _ := json.Marshal(run)
+	c := run.clone()
+	if got, _ := json.Marshal(c); string(got) != string(want) {
+		t.Fatalf("%s\n%s", got, want)
+	}
+	c.Sources["x"], c.Split.Symbols[0], c.Baseline.InSample.Trades = "x", "x", -1
+	x := &c.Candidates[0]
+	x.Status, x.Reasons, x.Candidate.Params["rsi_min"], x.Result.InSample.Trades = "x", append(x.Reasons, "x"), -1, -1
+	*c.FinishedAt = time.Time{}
+	if got, _ := json.Marshal(run); string(got) != string(want) {
+		t.Fatalf("%s\n%s", got, want)
+	}
+	if e, _ := json.Marshal((&Run{Candidates: []Scored{}, Sources: map[string]string{}}).clone()); !strings.Contains(string(e), `"candidates":[],"sources":{}`) {
+		t.Fatal(string(e))
 	}
 }
 

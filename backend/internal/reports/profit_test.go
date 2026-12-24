@@ -164,6 +164,17 @@ func TestProfitCheckUsesLatestFinishedRun(t *testing.T) {
 			t.Fatalf("%s: a later losing run must count: %+v %v", status, c, err)
 		}
 	}
+	// A win by a retired strategy never counts toward real money (D-079).
+	old := d
+	old.sessions = d.sessions[4:]
+	old.trades = map[string][]broker.Trade{"won": tradesOf(40, 1000)}
+	for i := range old.trades["won"] {
+		old.trades["won"][i].Strategy = strategy.MomentumID
+	}
+	s.d = old
+	if c, err = s.ProfitCheck(context.Background()); err != nil || c.Passed || c.Interim || statusOf(c, "not_retired") != "not_met" || statusOf(c, "beats_benchmark") != "met" {
+		t.Fatalf("a retired strategy passed: %+v %v", c, err)
+	}
 	// A later run without trades (a live dry run) says nothing either way.
 	d.sessions = []simulation.Session{d.sessions[4], fin("dry", 40, 71, simulation.StatusCompleted)}
 	s.d = d

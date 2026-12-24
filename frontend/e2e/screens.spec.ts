@@ -10,10 +10,10 @@ test.use({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: scale })
 
 /** Every page, and every tab a page has. */
 const pages = [
-  ['overview', '/'], ['trading', '/#/trading'], ['journal', '/#/journal?trade=5'], ['performance', '/#/performance'],
+  ['overview', '/'], ['trading', '/#/trading'], ['journal', '/#/journal?trade=5'], ['performance', '/#/performance'], ['performance-run', '/#/performance?tab=run'],
   ['reports', '/#/reports'], ['reports-daily', '/#/reports?tab=daily'],
   ['longterm', '/#/longterm'], ['longterm-portfolio', '/#/longterm?tab=portfolio'], ['longterm-backtest', '/#/longterm?tab=backtest'], ['longterm-settings', '/#/longterm?tab=settings'],
-  ['portfolios', '/#/portfolios'], ['rsu', '/#/rsu'], ['scanner', '/#/scanner'], ['backtest', '/#/backtest'],
+  ['portfolios', '/#/portfolios'], ['monthly-investing', '/#/monthly-investing'], ['rsu', '/#/rsu'], ['rsu-plan', '/#/rsu?tab=plan'], ['scanner', '/#/scanner'], ['backtest', '/#/backtest'],
   ['daily', '/#/daily?tab=backtest'], ['daily-paper', '/#/daily?tab=paper'],
   ['autopilot', '/#/autopilot'], ['autopilot-guardrails', '/#/autopilot?tab=guardrails'], ['lab', '/#/lab'],
   ['ai', '/#/ai'], ['ai-models', '/#/ai?tab=models'],
@@ -29,6 +29,7 @@ for (const scheme of ['light', 'dark'] as const) {
     test(`${scheme} ${name}`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme })
       await mockApi(page)
+      await page.addInitScript(() => localStorage.setItem('gopher-capital.rsuPlan', JSON.stringify({ long: '15', short: '24', niit: 'no', stateLong: '3', stateShort: '4' })))
       await page.goto(path)
       await page.waitForTimeout(1200)
       await page.screenshot({ path: `${dir}/${scheme}-${name}.png`, fullPage: true })

@@ -16,6 +16,7 @@ import (
 	"github.com/jhedlund79/gopher-capital/backend/internal/ai"
 	"github.com/jhedlund79/gopher-capital/backend/internal/alerts"
 	"github.com/jhedlund79/gopher-capital/backend/internal/api"
+	"github.com/jhedlund79/gopher-capital/backend/internal/autoinvest"
 	"github.com/jhedlund79/gopher-capital/backend/internal/autopilot"
 	"github.com/jhedlund79/gopher-capital/backend/internal/backtest"
 	"github.com/jhedlund79/gopher-capital/backend/internal/broker/alpacapaper"
@@ -86,18 +87,20 @@ type App struct {
 	// summaryRetry is the daily summary that may not have reached the phone.
 	// Used by summaryLoop only.
 	summaryRetry phoneRetry
-	invest       *invest.Service // the owner's paper portfolios (D-070)
-	daily        *daily.Service  // daily strategies on free data (research only, D-067)
-	rsu          *rsu.Service    // company stock tracker (D-069)
-	lab          *lab.Lab        // AI strategy lab (lab.go)
-	ops          *opsState       // heartbeat, phone kill switch, self-check (ops.go)
-	metrics      *api.Metrics    // API request/error/latency counts (ops.go)
-	corp         corpActions     // splits and halt watch (corpactions.go)
-	btSplits     splitCache      // splits for backtests (backtest.go)
+	invest       *invest.Service     // the owner's paper portfolios (D-070)
+	autoinvest   *autoinvest.Service // monthly investing in its own account (D-077)
+	daily        *daily.Service      // daily strategies on free data (research only, D-067)
+	rsu          *rsu.Service        // company stock tracker (D-069)
+	lab          *lab.Lab            // AI strategy lab (lab.go)
+	ops          *opsState           // heartbeat, phone kill switch, self-check (ops.go)
+	metrics      *api.Metrics        // API request/error/latency counts (ops.go)
+	corp         corpActions         // splits and halt watch (corpactions.go)
+	btSplits     splitCache          // splits for backtests (backtest.go)
 	// tradeStream wakes order processing on Alpaca trade_updates (paper only).
 	tradeStream *alpacapaper.TradeStream
 	orderKick   chan struct{}
 	calCache    calibrationCache // fill calibration report (calibration.go)
+	scoreCurve  intradayCurve    // the backtest on the scoreboard (scoreboard.go)
 }
 
 // New opens the database (running migrations) and builds the HTTP server.
@@ -153,6 +156,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.buildDaily(ctx)
 	a.buildRSU()
 	a.buildInvest(ctx)
+	a.buildAutoinvest(ctx)
 	if err := a.buildLab(ctx); err != nil {
 		db.Close()
 		return nil, err
@@ -222,6 +226,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		MarketContext: a.mctx,
 		Events:        &api.EventsOptions{Bus: a.bus},
 		Leaderboard:   &api.LeaderboardOptions{Board: a.Leaderboard},
+		Scoreboard:    a.Scoreboard,
 		Setup:         a.setupCheck,
 		Safeguards:    &api.SafeguardsOptions{Manager: a.guards},
 		Autopilot:     &api.AutopilotOptions{Service: a.autopilot, Base: a.btCtx},
@@ -229,11 +234,11 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Longterm:      a.longterm,
 		Daily:         a.daily,
 		RSU:           a.rsu,
-		Invest:        a.invest,
-		Ops:           a.OpsStatus,
-		Calibration:   a.CalibrationStatus,
-		Stops:         a.StopsStatus,
-		Metrics:       a.metrics,
+		Autoinvest:    a.autoinvest, Invest: a.invest,
+		Ops:         a.OpsStatus,
+		Calibration: a.CalibrationStatus,
+		Stops:       a.StopsStatus,
+		Metrics:     a.metrics,
 		Live: &api.LiveOptions{
 			Status: func(ctx context.Context) (any, error) { return a.LiveStatus(ctx) },
 			Arm: func(ctx context.Context, phrase, source string) (any, error) {
@@ -334,7 +339,7 @@ func (a *App) buildEngine(ctx context.Context) error {
 		EODExitMinutes: c.SimEODExitMinutes, FallbackSpreadBps: c.SimFallbackSpreadBps,
 		Execution: sim.Config{SlippageBps: c.SimSlippageBps, CommissionCents: money.Nearest(c.SimCommission),
 			SellFeeBps: c.SimSellFeeBps, PartialFills: c.SimPartialFills, Fractional: c.SimFractionalShares},
-		Logger: a.log.With("component", "simulation"), NewBroker: newBroker, ManualOrders: c.LiveBrokerActive(),
+		Logger: a.log.With("component", "simulation"), NewBroker: newBroker, ManualOrders: c.LiveBrokerActive(), RealMoney: c.LiveBrokerActive(),
 	})
 	if err != nil {
 		return err
@@ -473,6 +478,9 @@ func (a *App) Run(ctx context.Context) error {
 	go a.dailyLoop(ctx)
 	if a.invest != nil {
 		go a.investLoop(ctx)
+	}
+	if a.autoinvest != nil {
+		go a.autoinvestLoop(ctx)
 	}
 	go a.rsuLoop(ctx)
 	go a.monthlyLoop(ctx)

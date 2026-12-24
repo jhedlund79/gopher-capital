@@ -1,7 +1,7 @@
 # Run from the repository root. `.env` and `./data/` live here.
 export GOTOOLCHAIN ?= auto
 
-.PHONY: help setup build build-backend run-backend run-frontend dev backtest daily-backtest env-sync test test-backend test-frontend lint fmt docker-up docker-down market-check ai-check sqlc sim-status sim-start sim-pause sim-resume sim-emergency-stop install-agents uninstall-agents agents-status kill-switch kill-switch-release kill-switch-status mac-setup upgrade rollback restore-db backup-drill live-keys live-status arm-live disarm-live
+.PHONY: help setup build build-backend run-backend run-frontend dev backtest daily-backtest env-sync test test-backend test-frontend lint fmt docker-up docker-down market-check ai-check sqlc sim-status sim-start sim-pause sim-resume sim-emergency-stop install-agents uninstall-agents agents-status kill-switch kill-switch-release kill-switch-status mac-setup upgrade rollback restore-db backup-drill live-keys live-status arm-live disarm-live autoinvest-keys autoinvest-status autoinvest-disarm
 
 help:          ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -88,12 +88,21 @@ arm-live:      ## Arm real-money entries: type the confirmation phrase (needs TR
 disarm-live:   ## Stop new real-money entries now (exits keep working). REASON="..." optional
 	REASON="$(REASON)" ./scripts/live.sh disarm
 
+autoinvest-keys: ## macOS: store the keys of the monthly investing plan's own LIVE Alpaca account in the Keychain — D-077
+	./scripts/autoinvest.sh keys
+
+autoinvest-status: ## Show the monthly investing plan, its lock and what blocks a purchase
+	./scripts/autoinvest.sh status
+
+autoinvest-disarm: ## Stop real monthly purchases now (nothing is sold)
+	./scripts/autoinvest.sh disarm
+
 backup-drill:  ## Back up now, copy offsite (BACKUP_OFFSITE_DIR) and restore-drill the copy (server must be running)
 	./scripts/backup-drill.sh
 
-backtest:      ## Replay history: FROM=YYYY-MM-DD TO=YYYY-MM-DD SYMBOLS=SPY,AAPL PROFILE=conservative STRATEGIES=momentum,orb FETCH=1 (downloads bars first) — all optional
+backtest:      ## Replay history: FROM=YYYY-MM-DD TO=YYYY-MM-DD SYMBOLS=SPY,AAPL PROFILE=conservative STRATEGIES=momentum,orb FETCH=1 (downloads bars first) NOCOSTS=1 (test only: with and without trading costs, saves nothing) — all optional
 	cd backend && go build -o bin/backtest ./cmd/backtest
-	./backend/bin/backtest -from "$(FROM)" -to "$(TO)" -symbols "$(SYMBOLS)" -name "$(NAME)" -profile "$(PROFILE)" -strategies "$(STRATEGIES)" $(if $(FETCH),-fetch,)
+	./backend/bin/backtest -from "$(FROM)" -to "$(TO)" -symbols "$(SYMBOLS)" -name "$(NAME)" -profile "$(PROFILE)" -strategies "$(STRATEGIES)" $(if $(FETCH),-fetch,) $(if $(NOCOSTS),-no-costs,)
 
 env-sync:      ## Add settings missing from .env (suggested values) and generate API_TOKEN if empty; never changes existing values
 	./scripts/env-sync.sh

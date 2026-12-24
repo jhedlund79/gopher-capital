@@ -6,6 +6,7 @@ import { CompareChart, type CompareSeries } from '@/components/CompareChart'
 import { Field, FormDialog } from '@/components/FormDialog'
 import { Disclaimer } from '@/components/Disclaimer'
 import { friendlyError } from '@/components/LoadState'
+import { MixRows } from '@/components/MixRows'
 import { Empty, Kpi, KpiGroup, Pnl } from '@/components/sim'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -19,12 +20,13 @@ import { navigate, useHashParams } from '@/hooks/useHashRoute'
 import { useKept } from '@/hooks/useKept'
 import { usePolling } from '@/hooks/usePolling'
 import { longDay, num, sessionDay, signedPct, tone, usd } from '@/lib/format'
+import { evenRows, mixRow as row, toMix, type MixRow as Row } from '@/lib/mix'
 import { rememberManualToken, tokenOf, useApiToken } from '@/lib/token'
 import { need } from '@/lib/utils'
 import { buyWaitingNow, cancelOrder, createPortfolio, deletePortfolio, getPortfolios, placeOrder, simulateMix } from '@/services/invest'
 import { once } from '@/services/request'
 import type { LiveEventType } from '@/types/api'
-import type { MixPart, MixSimulation, PaperPoint, PaperPortfolio, PortfoliosView, Rebalance } from '@/types/invest'
+import type { MixSimulation, PaperPoint, PaperPortfolio, PortfoliosView, Rebalance } from '@/types/invest'
 
 const NO_EVENTS: readonly LiveEventType[] = []
 const REBALANCE: Record<Rebalance, string> = { none: 'Never', quarterly: 'Every quarter', yearly: 'Every year' }
@@ -39,14 +41,6 @@ const curves = (name: string, benchmark: string, points: PaperPoint[]): CompareS
   ]
 }
 
-interface Row {
-  key: number
-  symbol: string
-  pct: string
-}
-let nextKey = 0
-const row = (symbol = '', pct = ''): Row => ({ key: nextKey++, symbol, pct })
-
 /** When a purchase is made: right away, or at the next closing price. */
 function BuyWhen({ id, now, marketOpen, onChange }: { id: string; now: boolean; marketOpen: boolean; onChange: (now: boolean) => void }) {
   return (
@@ -60,19 +54,6 @@ function BuyWhen({ id, now, marketOpen, onChange }: { id: string; now: boolean; 
       </Select>
     </Field>
   )
-}
-
-/** The filled-in rows as a mix; throws a message for the form. */
-function toMix(rows: Row[]): MixPart[] {
-  const out = rows.filter((r) => r.symbol.trim() || r.pct.trim()).map((r) => {
-    const symbol = r.symbol.trim().toUpperCase()
-    const weight = Math.round(num(r.pct) * 100)
-    need(symbol !== '', 'Enter a ticker on every line, or remove the line.')
-    need(weight >= 1 && weight <= 10_000, `Enter a share of 0.01 to 100% for ${symbol}.`)
-    return { symbol, weight_bps: weight }
-  })
-  need(out.reduce((s, x) => s + x.weight_bps, 0) <= 10_000, 'The shares add up to more than 100%.')
-  return out
 }
 
 function SimulationResult({ s, benchmark }: { s: MixSimulation; benchmark: string }) {
@@ -134,9 +115,6 @@ function SimulationResult({ s, benchmark }: { s: MixSimulation; benchmark: strin
   )
 }
 
-/** Tickers in equal parts; whole hundredths of a percent, never above 100. */
-const evenRows = (symbols: string[]) => symbols.map((s) => row(s, String(Math.floor(10_000 / symbols.length) / 100)))
-
 function Builder({ v, picks, token, onCreated, onClose }: { v: PortfoliosView; picks: string[]; token: string; onCreated: (view: PortfoliosView) => void; onClose?: () => void }) {
   const [from, setFrom] = useState('own')
   const [name, setName] = useState(picks.length > 1 ? 'Recommended stocks' : picks.length ? `${picks[0]} recommendation` : '')
@@ -151,7 +129,6 @@ function Builder({ v, picks, token, onCreated, onClose }: { v: PortfoliosView; p
   const [sim, setSim] = useState<{ s: MixSimulation; of: string } | null>(null)
   const now = v.market_open === true && !atClose
   const mix = v.mixes.find((m) => m.id === from)
-  const total = rows.reduce((s, r) => s + (num(r.pct, 0) || 0), 0)
   // The result stays only while it belongs to what is filled in.
   const state = JSON.stringify([rows.map((r) => [r.symbol, r.pct]), rebalance, years])
   const choose = (id: string) => {
@@ -160,11 +137,6 @@ function Builder({ v, picks, token, onCreated, onClose }: { v: PortfoliosView; p
     if (!name.trim() || name === mix?.name) setName(m?.name ?? '') // keep a typed name
     setRows(m ? m.holdings.map((h) => row(h.symbol, String(h.weight_bps / 100))) : [row(), row(), row()])
     setRebalance(m?.rebalance ?? 'none')
-  }
-  const edit = (key: number, change: Partial<Row>) => setRows(rows.map((r) => (r.key === key ? { ...r, ...change } : r)))
-  const even = () => {
-    const n = rows.filter((r) => r.symbol.trim()).length
-    if (n) setRows(rows.map((r) => ({ ...r, pct: r.symbol.trim() ? String(Math.floor(10_000 / n) / 100) : '' })))
   }
   const run = async (kind: 'create' | 'simulate', fn: () => Promise<void>) => {
     setBusy(kind)
@@ -225,25 +197,7 @@ function Builder({ v, picks, token, onCreated, onClose }: { v: PortfoliosView; p
           </Field>
         </div>
         {mix && <p className="text-muted-foreground text-sm">{mix.description} An example to compare with, not advice.</p>}
-        <div className="space-y-2">
-          <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2 xl:grid-cols-3">
-            {rows.map((r, i) => (
-              <div key={r.key} className="flex items-center gap-2">
-                <Input aria-label={`Ticker ${i + 1}`} placeholder="Ticker" className="min-w-0 flex-1 font-mono uppercase" maxLength={10} value={r.symbol} onChange={(e) => edit(r.key, { symbol: e.target.value })} />
-                <Input aria-label={`Share ${i + 1} in percent`} placeholder="0" inputMode="decimal" className="w-20 text-right tabular-nums" value={r.pct} onChange={(e) => edit(r.key, { pct: e.target.value })} />
-                <span className="text-muted-foreground text-sm">%</span>
-                <Button variant="ghost" size="icon" className="size-8" aria-label={`Remove line ${i + 1}`} disabled={rows.length === 1} onClick={() => setRows(rows.filter((x) => x.key !== r.key))}><X /></Button>
-              </div>
-            ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" disabled={rows.length >= 30} onClick={() => setRows([...rows, row()])}><Plus /> Add stock</Button>
-            <Button variant="outline" size="sm" onClick={even}>Split evenly</Button>
-            <span className={`text-sm tabular-nums ${total > 100.001 ? 'text-negative' : 'text-muted-foreground'}`} data-testid="mix-total">
-              {total.toFixed(2).replace(/\.?0+$/, '')}% invested{total < 99.995 ? `, ${(100 - total).toFixed(2).replace(/\.?0+$/, '')}% stays in cash` : ''}
-            </span>
-          </div>
-        </div>
+        <MixRows rows={rows} onChange={setRows} max={30} rest="stays in cash" />
         <div className="flex flex-wrap items-end gap-3">
           <Button disabled={busy !== '' || !token || !v.available} onClick={() => void create()}>
             {busy === 'create' && <Loader2 className="animate-spin" />} Start portfolio
