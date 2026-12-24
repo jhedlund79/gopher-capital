@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/jhedlund79/gopher-capital/backend/internal/autoinvest"
 	"github.com/jhedlund79/gopher-capital/backend/internal/card"
 	"github.com/jhedlund79/gopher-capital/backend/internal/daily"
+	"github.com/jhedlund79/gopher-capital/backend/internal/mail"
 	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 	"github.com/jhedlund79/gopher-capital/backend/internal/reports"
 	"github.com/jhedlund79/gopher-capital/backend/internal/simulation"
@@ -22,6 +24,8 @@ const (
 	summaryLatest = 20
 	// summarySentKey stores the last day sent, so a restart sends nothing twice.
 	summarySentKey = "daily_summary.sent"
+	// summaryMailedKey is the same for the email.
+	summaryMailedKey = "daily_summary.emailed"
 	// summaryTries limits how often one summary is sent to the phone: when
 	// only the answer got lost, each try is one more copy.
 	summaryTries = 6
@@ -37,6 +41,16 @@ type phoneRetry struct {
 	date  string
 	tries int // that may have arrived
 	next  time.Time
+}
+
+// mailSender is mail.Sender.
+type mailSender interface {
+	Send(ctx context.Context, m mail.Message, now time.Time) error
+}
+
+// waiting tells whether date's next try is still to come.
+func (r phoneRetry) waiting(date string, now time.Time) bool {
+	return r.date == date && now.Before(r.next)
 }
 
 // summaryOf collects the strategies running on date. upToDate is false while
@@ -169,11 +183,16 @@ func (a *App) summaryStep(ctx context.Context, now time.Time) (bool, error) {
 	}
 	ins := a.db.Insights()
 	kv, err := ins.Settings(ctx)
-	if err != nil || kv[summarySentKey] == date {
-		return err == nil, err
+	if err != nil {
+		return false, err
 	}
-	retry := a.summaryRetry.date == date
-	if retry && now.Before(a.summaryRetry.next) {
+	phoned := kv[summarySentKey] == date
+	mailed := a.mailer == nil || kv[summaryMailedKey] == date || !a.alerts.Wants("daily_summary")
+	if phoned && mailed {
+		return true, nil
+	}
+	phone, email := !phoned && !a.summaryRetry.waiting(date, now), !mailed && !a.mailRetry.waiting(date, now)
+	if !phone && !email {
 		return false, nil
 	}
 	rs, spy, upToDate, err := a.summaryOf(ctx, date)
@@ -189,16 +208,31 @@ func (a *App) summaryStep(ctx context.Context, now time.Time) (bool, error) {
 		return false, err
 	}
 	sum := reports.DaySummary{Date: date, Running: rs, SPY: spy, RealMoney: realMoney}
-	title, text := sum.Title(), sum.Text()
+	img, err := card.PNG(sum)
+	if err != nil { // the text says it all
+		a.log.Warn("daily summary card", "err", err)
+	}
+	var phoneErr, mailErr error
+	if phone {
+		phoned, phoneErr = a.phoneSummary(ctx, sum, img, now)
+	}
+	if email {
+		mailed, mailErr = a.mailSummary(ctx, sum, img, now)
+	}
+	return phoned && mailed, errors.Join(phoneErr, mailErr)
+}
+
+// phoneSummary shows the summary on this computer and sends it to the phone.
+// It returns whether that is settled for the day.
+func (a *App) phoneSummary(ctx context.Context, sum reports.DaySummary, img []byte, now time.Time) (bool, error) {
+	date, title, text := sum.Date, sum.Title(), sum.Text()
+	retry := a.summaryRetry.date == date
+	var err error
 	if !retry {
 		a.summaryRetry = phoneRetry{}
 	}
-	var img []byte
-	if a.summaryRetry.tries == 0 { // else the picture may be what the connection fails on
-		var imgErr error
-		if img, imgErr = card.PNG(sum); imgErr != nil { // the text says it all
-			a.log.Warn("daily summary card", "err", imgErr)
-		}
+	if a.summaryRetry.tries > 0 { // the picture may be what the connection fails on
+		img = nil
 	}
 	if retry {
 		_, err = a.alerts.PushImage(ctx, "daily_summary", title, text, img)
@@ -221,7 +255,42 @@ func (a *App) summaryStep(ctx context.Context, now time.Time) (bool, error) {
 		}
 		a.log.Warn("daily summary: giving up on the phone", "tries", r.tries, "err", err)
 	}
-	return true, ins.PutSettings(ctx, map[string]string{summarySentKey: date}, now)
+	return true, a.db.Insights().PutSettings(ctx, map[string]string{summarySentKey: date}, now)
+}
+
+// mailSummary sends the summary by email and returns whether that is settled
+// for the day. Sending it again is harmless (mail.Message), so it is tried
+// until midnight unless the server says no.
+func (a *App) mailSummary(ctx context.Context, sum reports.DaySummary, img []byte, now time.Time) (bool, error) {
+	err := a.mailer.Send(ctx, mail.Message{ID: "daily-summary-" + sum.Date, Subject: sum.Title(), Text: sum.Text(), PNG: img}, now)
+	switch {
+	case mail.Refused(err):
+		a.alerts.Send(ctx, "health", "Daily summary email refused", mailHelp)
+		a.log.Warn("daily summary email", "err", err)
+	case err != nil:
+		a.mailRetry = phoneRetry{date: sum.Date, next: now.Add(summaryAgain)}
+		return false, fmt.Errorf("email, trying again: %w", err)
+	}
+	return true, a.db.Insights().PutSettings(ctx, map[string]string{summaryMailedKey: sum.Date}, now)
+}
+
+const mailHelp = "The mail server did not accept it. Check EMAIL_USER, EMAIL_APP_PASSWORD and EMAIL_TO in .env, then restart the app."
+
+// testMail sends a test email in the background when email is set up.
+func (a *App) testMail(ctx context.Context) {
+	if a.mailer == nil {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	go func() {
+		now := time.Now()
+		err := a.mailer.Send(ctx, mail.Message{ID: fmt.Sprintf("test-%d", now.UnixNano()), Subject: "Test email",
+			Text: "Email works. The daily summary arrives here after each trading day."}, now)
+		if err != nil {
+			a.log.Warn("test email", "err", err)
+			a.alerts.Send(ctx, "health", "Test email failed", mailHelp)
+		}
+	}()
 }
 
 func (a *App) summaryLoop(ctx context.Context) {

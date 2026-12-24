@@ -462,3 +462,9 @@ Applies to every backtest, including those of the autopilot and the strategy lab
 - Tribunal's review of 2fedb78 found no P0 or P1 and two P2, both about a month bought twice: after going back and up again, and after a restored backup followed by *Use the account as it is*. The rules above fix them. The re-check of 7e660b7 found four P3 (other mixes after a backup or rollback, a closed month without funds, the wording of the dialog), all fixed.
 - The page keeps a server's answer to a change only until the next refresh succeeds (P3 from the review of PR 29).
 - Not done: a result against SPY per plan. The comparison, the chart and the phone summary cover the account.
+
+## D-083 The daily summary by email — 2026-12-24
+- **Why:** ntfy.sh deletes pictures after 3 hours, and its iPhone app keeps the card only when the message is opened within that time (ntfy issue 2101). Jason opened his Dec 23 summary after 6.5 hours and saw text only. An inbox keeps the card. Proposed to Jason next to iMessage, a paid ntfy plan and leaving it.
+- Off unless `EMAIL_USER`, `EMAIL_APP_PASSWORD` and `EMAIL_TO` are in `.env`. TLS from the start, an app password, sent from his own account to his own address. Only the daily summary goes by email; ntfy stays as it is. Code: `internal/mail`, `internal/app/summary.go`.
+- Tried every 15 minutes until midnight New York time, unless the server says no (wrong password): then one alert and no more tries that day. The Message-ID is the same for each try, so a lost answer gives no second copy in Gmail. The day sent is stored on its own (`daily_summary.emailed`).
+- "Send test alert" also sends a test email. Password and addresses are never logged or shown in the dashboard.

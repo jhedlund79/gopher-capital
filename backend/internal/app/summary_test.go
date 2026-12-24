@@ -9,12 +9,14 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/textproto"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jhedlund79/gopher-capital/backend/internal/mail"
 	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 	"github.com/jhedlund79/gopher-capital/backend/internal/storage"
 )
@@ -225,5 +227,69 @@ func TestDailySummaryPictureAfterOutage(t *testing.T) {
 	defer srv.Close()
 	if done, err := a.summaryStep(ctx, evening.Add(20*time.Minute)); !done || err != nil || pictures.Load() != 1 {
 		t.Fatalf("online again: done %v, %v, %d pictures", done, err, pictures.Load())
+	}
+}
+
+type fakeMail struct {
+	errs []error // of the next tries
+	sent []mail.Message
+}
+
+func (f *fakeMail) Send(_ context.Context, m mail.Message, _ time.Time) error {
+	f.sent = append(f.sent, m)
+	if len(f.errs) == 0 {
+		return nil
+	}
+	err := f.errs[0]
+	f.errs = f.errs[1:]
+	return err
+}
+
+func TestDailySummaryEmail(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name  string
+		errs  []error
+		tries int
+		done  bool // at the first try
+	}{{"sent", nil, 1, true}, {"outage", []error{io.ErrUnexpectedEOF, io.ErrUnexpectedEOF}, 3, false},
+		{"refused", []error{&textproto.Error{Code: 535, Msg: "bad password"}}, 1, true}} {
+		t.Run(c.name, func(t *testing.T) {
+			a := newTestApp(t, nil)
+			f := &fakeMail{errs: c.errs}
+			a.mailer = f
+			if code, _, _ := call(t, a, "POST", "/api/v1/simulation/start", "tok", ""); code != http.StatusCreated {
+				t.Fatal("start failed")
+			}
+			now := time.Now().In(market.Exchange)
+			evening := time.Date(now.Year(), now.Month(), now.Day(), 17, 5, 0, 0, market.Exchange)
+			date := market.ExchangeDate(evening)
+			if err := a.db.Market().ReplaceSessions(ctx, date, date, []market.Session{{Date: date, Open: evening.Add(-7 * time.Hour), Close: evening.Add(-time.Hour)}}, now); err != nil {
+				t.Fatal(err)
+			}
+			if done, _ := a.summaryStep(ctx, evening); done != c.done {
+				t.Fatalf("first try: done %v", done)
+			}
+			for i := range 20 {
+				_, _ = a.summaryStep(ctx, evening.Add(time.Duration(i)*5*time.Minute))
+			}
+			if len(f.sent) != c.tries || len(f.sent[0].PNG) == 0 || f.sent[0].ID != "daily-summary-"+date || !strings.Contains(f.sent[0].Text, "Trading run") {
+				t.Errorf("%d tries, first %q", len(f.sent), f.sent[0].ID)
+			}
+			summaries, refused := 0, 0
+			for _, x := range a.alerts.Since(0) {
+				switch x.Title {
+				case "Daily summary email refused":
+					refused++
+				default:
+					if x.Kind == "daily_summary" {
+						summaries++
+					}
+				}
+			}
+			if summaries != 1 || refused != map[bool]int{true: 1}[c.name == "refused"] {
+				t.Errorf("%d summaries and %d refusals shown on this computer", summaries, refused)
+			}
+		})
 	}
 }

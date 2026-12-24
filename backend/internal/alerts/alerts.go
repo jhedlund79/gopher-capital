@@ -159,6 +159,13 @@ func (n *Notifier) PushImage(ctx context.Context, kind, title, body string, png 
 	return err == nil, err
 }
 
+// Wants reports whether alerts of this kind are switched on.
+func (n *Notifier) Wants(kind string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return wants(n.cfg, kind)
+}
+
 func wants(cfg settings.Alerts, kind string) bool {
 	return len(cfg.Events) == 0 || slices.Contains(cfg.Events, kind)
 }

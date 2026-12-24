@@ -9,11 +9,15 @@ import (
 
 	"github.com/jhedlund79/gopher-capital/backend/internal/alerts"
 	"github.com/jhedlund79/gopher-capital/backend/internal/events"
+	"github.com/jhedlund79/gopher-capital/backend/internal/mail"
 	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 	"github.com/jhedlund79/gopher-capital/backend/internal/storage"
 )
 
 func (a *App) buildAlerts() {
+	if a.cfg.Email.On() {
+		a.mailer = mail.New(a.cfg.Email)
+	}
 	a.alerts = alerts.New(a.settings.Get().Alerts, a.log.With("component", "alerts"), func(ctx context.Context, al alerts.Alert) {
 		b, _ := json.Marshal(map[string]any{"kind": al.Kind, "title": al.Title, "body": al.Body, "channels": al.Channels})
 		_ = a.db.RecordAudit(ctx, storage.AuditEvent{Category: "alert", Action: al.Kind, Details: string(b)})
