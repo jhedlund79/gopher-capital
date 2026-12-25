@@ -6,14 +6,17 @@ import (
 	"image/png"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jhedlund79/gopher-capital/backend/internal/imessage"
 	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 	"github.com/jhedlund79/gopher-capital/backend/internal/storage"
 )
@@ -75,10 +78,10 @@ func TestDailySummary(t *testing.T) {
 	if len(a.alerts.Since(0)) != shown {
 		t.Error("the retry was shown again on this computer")
 	}
-	if p := got[2]; p.text != "" || !strings.HasPrefix(p.body, "S&P 500: +1.0% today") {
-		t.Errorf("the retry is not the text alone: %+v", p)
+	if p := got[1]; p.text != "" || !strings.HasPrefix(p.body, "S&P 500: +1.0% today") {
+		t.Errorf("not the text alone after a refused picture: %+v", p)
 	}
-	p := got[0]
+	p := got[2] // a refused summary still gets its picture later
 	want := "S&P 500: +1.0% today, +1.0% total, $1010.00\nZürich: +0.0% total, $1000.00, at the Dec 22 close\nSPY +0.5% today. Virtual money."
 	if p.title != "Gopher Capital: Daily summary, Dec 23" || p.text != want {
 		t.Errorf("push %q\n%s", p.title, p.text)
@@ -143,7 +146,7 @@ func TestDailySummaryPhoneWithoutAnswer(t *testing.T) {
 		done            bool
 	}{{name: "picture", pictures: 1, texts: 1, done: true},
 		{name: "everything", hangsOnText: true, pictures: 1, texts: summaryTries - 1, done: true},
-		{name: "refused", refuses: true, pictures: 1, texts: 28}, // 17:05 to 23:50, every 15 minutes
+		{name: "refused", refuses: true, pictures: 28, texts: 28}, // 17:05 to 23:50, every 15 minutes
 		{name: "no connection", down: true}} {
 		t.Run(c.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -186,5 +189,194 @@ func TestDailySummaryPhoneWithoutAnswer(t *testing.T) {
 				t.Errorf("done %v, %d pictures, %d texts", done, pictures.Load(), texts.Load())
 			}
 		})
+	}
+}
+
+// The Mac was offline when the summary was due: the card goes out later.
+func TestDailySummaryPictureAfterOutage(t *testing.T) {
+	ctx := context.Background()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	l.Close()
+	a := newTestApp(t, map[string]string{"ALERTS_NTFY_SERVER": "http://" + addr, "ALERTS_NTFY_TOPIC": "test-topic"})
+	if code, _, _ := call(t, a, "POST", "/api/v1/simulation/start", "tok", ""); code != http.StatusCreated {
+		t.Fatal("start failed")
+	}
+	now := time.Now().In(market.Exchange)
+	evening := time.Date(now.Year(), now.Month(), now.Day(), 17, 5, 0, 0, market.Exchange)
+	date := market.ExchangeDate(evening)
+	if err := a.db.Market().ReplaceSessions(ctx, date, date, []market.Session{{Date: date, Open: evening.Add(-7 * time.Hour), Close: evening.Add(-time.Hour)}}, now); err != nil {
+		t.Fatal(err)
+	}
+	if done, err := a.summaryStep(ctx, evening); done || err == nil {
+		t.Fatalf("offline: done %v, %v", done, err)
+	}
+	if l, err = net.Listen("tcp", addr); err != nil {
+		t.Fatal(err)
+	}
+	var pictures atomic.Int32
+	srv := &http.Server{Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if _, err := png.Decode(r.Body); err == nil && r.Header.Get("Filename") != "" {
+			pictures.Add(1)
+		}
+	})}
+	go func() { _ = srv.Serve(l) }()
+	defer srv.Close()
+	if done, err := a.summaryStep(ctx, evening.Add(20*time.Minute)); !done || err != nil || pictures.Load() != 1 {
+		t.Fatalf("online again: done %v, %v, %d pictures", done, err, pictures.Load())
+	}
+}
+
+type fakeMessages struct {
+	errs  []error // of the next tries
+	names []string
+	on    func() // during a send
+}
+
+func (f *fakeMessages) Send(_ context.Context, name string, png []byte, _ time.Time) error {
+	if len(png) == 0 {
+		name = "no picture"
+	}
+	f.names = append(f.names, name)
+	if f.on != nil {
+		f.on()
+	}
+	if len(f.errs) == 0 {
+		return nil
+	}
+	err := f.errs[0]
+	f.errs = f.errs[1:]
+	return err
+}
+
+func TestDailySummaryIMessage(t *testing.T) {
+	ctx := context.Background()
+	down := io.ErrUnexpectedEOF
+	for _, c := range []struct {
+		name     string
+		errs     []error
+		tries    int
+		done     bool // at the first try
+		problems int
+	}{{"sent", nil, 1, true, 0}, {"outage", []error{down, down}, 3, false, 0},
+		{"never", slices.Repeat([]error{down}, 20), summaryTries, false, 1},
+		{"unknown", []error{imessage.ErrUnknown}, 1, true, 1}, {"not allowed", []error{imessage.ErrNotAllowed}, 1, true, 1}} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := &fakeMessages{errs: c.errs}
+			a, evening, date := messageApp(t, f)
+			if done, _ := a.summaryStep(ctx, evening); done != c.done {
+				t.Fatalf("first try: done %v", done)
+			}
+			for i := range 40 {
+				_, _ = a.summaryStep(ctx, evening.Add(time.Duration(i)*5*time.Minute))
+			}
+			if len(f.names) != c.tries || f.names[0] != "daily-summary-"+date {
+				t.Errorf("sent %q", f.names)
+			}
+			summaries, problems := 0, 0
+			for _, x := range a.alerts.Since(0) {
+				if x.Title == "Daily summary card not confirmed" {
+					problems++
+				} else if x.Kind == "daily_summary" {
+					summaries++
+				}
+			}
+			if summaries != 1 || problems != c.problems {
+				t.Errorf("%d summaries and %d problems shown on this computer", summaries, problems)
+			}
+		})
+	}
+}
+
+// messageApp is an app with a trading run on a trading day, just after 17:00.
+func messageApp(t *testing.T, f *fakeMessages) (a *App, evening time.Time, date string) {
+	t.Helper()
+	a = newTestApp(t, nil)
+	a.messages = f
+	if code, _, _ := call(t, a, "POST", "/api/v1/simulation/start", "tok", ""); code != http.StatusCreated {
+		t.Fatal("start failed")
+	}
+	now := time.Now().In(market.Exchange)
+	evening = time.Date(now.Year(), now.Month(), now.Day(), 17, 5, 0, 0, market.Exchange)
+	date = market.ExchangeDate(evening)
+	if err := a.db.Market().ReplaceSessions(context.Background(), date, date, []market.Session{{Date: date, Open: evening.Add(-7 * time.Hour), Close: evening.Add(-time.Hour)}}, now); err != nil {
+		t.Fatal(err)
+	}
+	return a, evening, date
+}
+
+func problems(a *App) (n int) {
+	for _, x := range a.alerts.Since(0) {
+		if x.Title == "Daily summary card not confirmed" {
+			n++
+		}
+	}
+	return n
+}
+
+// The app stops while the card is on its way: it is not sent again after the
+// restart, and one alert says that it is not confirmed.
+func TestDailySummaryIMessageInterrupted(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	f := &fakeMessages{errs: []error{imessage.ErrUnknown}, on: stop}
+	a, evening, _ := messageApp(t, f)
+	if done, err := a.summaryStep(ctx, evening); done || err == nil || problems(a) != 0 {
+		t.Fatalf("stopping: done %v, %v", done, err)
+	}
+	a.summaryDone, a.messageDone, a.messageRetry = "", "", phoneRetry{} // a restart knows only the database
+	for range 3 {
+		if done, err := a.summaryStep(context.Background(), evening.Add(5*time.Minute)); !done || err != nil {
+			t.Fatalf("restarted: done %v, %v", done, err)
+		}
+	}
+	if len(f.names) != 1 || problems(a) != 1 {
+		t.Errorf("%d cards, %d problems", len(f.names), problems(a))
+	}
+}
+
+// When the day sent cannot be stored, nothing is sent twice.
+func TestDailySummaryNotStored(t *testing.T) {
+	ctx := context.Background()
+	f := &fakeMessages{}
+	a, evening, _ := messageApp(t, f)
+	f.on = func() { // from now on every write of a setting fails
+		if _, err := a.db.Exec(`CREATE TRIGGER no_write BEFORE INSERT ON application_settings BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := a.summaryStep(ctx, evening); err == nil {
+		t.Fatal("the write did not fail")
+	}
+	for i := range 5 {
+		if done, err := a.summaryStep(ctx, evening.Add(time.Duration(i+1)*20*time.Minute)); !done || err != nil {
+			t.Fatalf("done %v, %v", done, err)
+		}
+	}
+	if len(f.names) != 1 {
+		t.Errorf("%d cards", len(f.names))
+	}
+}
+
+// Late in the evening there is no time for all tries; the alert still comes.
+func TestDailySummaryIMessageLate(t *testing.T) {
+	f := &fakeMessages{errs: slices.Repeat([]error{io.ErrUnexpectedEOF}, 20)}
+	a, evening, date := messageApp(t, f)
+	for at := evening.Add(6 * time.Hour); market.ExchangeDate(at) == date; at = at.Add(summaryTick) {
+		_, _ = a.summaryStep(context.Background(), at)
+	}
+	if len(f.names) < 2 || len(f.names) >= summaryTries || problems(a) != 1 {
+		t.Errorf("%d tries, %d problems", len(f.names), problems(a))
+	}
+}
+
+func TestDailySummaryIMessageNoCard(t *testing.T) {
+	f := &fakeMessages{}
+	a, evening, date := messageApp(t, f)
+	if done, err := a.messageSummary(context.Background(), date, nil, false, evening); !done || err != nil || len(f.names) != 0 || problems(a) != 1 {
+		t.Errorf("done %v, %v, %d cards, %d problems", done, err, len(f.names), problems(a))
 	}
 }

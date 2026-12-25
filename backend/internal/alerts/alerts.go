@@ -144,14 +144,26 @@ func (n *Notifier) SendImage(ctx context.Context, kind, title, body string, png 
 // failed, without showing it on this computer again. It returns false without
 // an error when phone alerts, or this kind, have been switched off since.
 func (n *Notifier) Push(ctx context.Context, kind, title, body string) (bool, error) {
+	return n.PushImage(ctx, kind, title, body, nil)
+}
+
+// PushImage is Push with a PNG picture (nil for none).
+func (n *Notifier) PushImage(ctx context.Context, kind, title, body string, png []byte) (bool, error) {
 	n.mu.Lock()
 	cfg := n.cfg
 	n.mu.Unlock()
 	if cfg.NtfyTopic == "" || cfg.NtfyServer == "" || !wants(cfg, kind) {
 		return false, nil
 	}
-	err := n.ntfy(ctx, cfg, Alert{Kind: kind, Title: clip(title, 120), Body: clip(body, 500), Priority: "default"}, nil)
+	err := n.phone(ctx, cfg, Alert{Kind: kind, Title: clip(title, 120), Body: clip(body, 500), Priority: "default"}, png)
 	return err == nil, err
+}
+
+// Wants reports whether alerts of this kind are switched on.
+func (n *Notifier) Wants(kind string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return wants(n.cfg, kind)
 }
 
 func wants(cfg settings.Alerts, kind string) bool {
