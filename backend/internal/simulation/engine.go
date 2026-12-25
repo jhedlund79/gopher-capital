@@ -700,12 +700,25 @@ type PositionView struct {
 	Unrealized  money.Cents `json:"unrealized_pnl_cents"`
 	Manual      bool        `json:"manual,omitempty"` // bought by hand
 
-	ask float64 // of the quote behind Mark; 0 without one
+	bid, ask float64 // stops and targets use the bid, not Mark; ask is 0 without a real quote
 }
 
-// maxStopSpread is the widest spread, as a share of the bid, at which the bid
-// alone may trigger a stop.
-const maxStopSpread = 0.005
+const (
+	// maxSureSpread is the widest spread, as a share of the bid, at which the
+	// bid alone may trigger a stop or value a position.
+	maxSureSpread = 0.005
+	// maxMarkAge is the oldest bar close that may value a position instead.
+	maxMarkAge = 15 * time.Minute
+)
+
+func wideQuote(bid, ask float64) bool { return bid > 0 && (ask-bid)/bid > maxSureSpread }
+
+// realQuote reports a price quoted by an exchange. A backtest makes its quotes
+// from bars and a usual spread, so a wide one there is never a far-away bid.
+func (e *Engine) realQuote(px sim.Price) bool {
+	_, modelled := e.m.(Spreader)
+	return px.Source == "quote" && !modelled
+}
 
 // doubtfulBid reports a bid that is no proof the price fell to the stop: the
 // spread is wide and the ask is still above the stop. One exchange's quote
@@ -713,10 +726,29 @@ const maxStopSpread = 0.005
 // of completed bars and the stop resting at the broker still guard the
 // position (D-083).
 func doubtfulBid(pv PositionView, stop money.Cents) bool {
-	if pv.MarkSource != "quote" || pv.Mark <= 0 {
-		return false
+	return wideQuote(pv.bid, pv.ask) && pv.ask > stop.Dollars()
+}
+
+// fairMark is what a share is worth for the valuation and the loss limits:
+// the bid, or on a wide quote the last bar's close kept between bid and ask.
+func (e *Engine) fairMark(ctx context.Context, symbol string, px sim.Price) (float64, string) {
+	if !e.realQuote(px) || !wideQuote(px.Bid, px.Ask) {
+		return px.Bid, px.Source
 	}
-	return (pv.ask-pv.Mark)/pv.Mark > maxStopSpread && pv.ask > stop.Dollars()
+	now := e.m.Now()
+	bars, err := e.m.StoredBars(ctx, symbol, e.cfg.Timeframe, now.Add(-24*time.Hour), now)
+	if err != nil {
+		return px.Bid, px.Source
+	}
+	for i := len(bars) - 1; i >= 0; i-- {
+		if b := bars[i]; market.IsComplete(b, now) && b.Close > 0 {
+			if now.Sub(b.End()) > maxMarkAge {
+				break
+			}
+			return min(max(b.Close, px.Bid), px.Ask), "bar_fallback"
+		}
+	}
+	return px.Bid, px.Source
 }
 
 func (e *Engine) value(ctx context.Context) (Valuation, error) {
@@ -736,9 +768,10 @@ func (e *Engine) value(ctx context.Context) (Valuation, error) {
 	for _, p := range ps {
 		pv := PositionView{Position: p, Manual: e.isManual(ctx, p)}
 		if px, err := e.pricer.Price(ctx, p.Symbol); err == nil {
-			pv.Mark, pv.MarkSource = px.Bid, px.Source
-			pv.MarketValue = money.ValueDown(money.Down(px.Bid), p.Qty)
-			if px.Source == "quote" {
+			pv.bid = px.Bid
+			pv.Mark, pv.MarkSource = e.fairMark(ctx, p.Symbol, px)
+			pv.MarketValue = money.ValueDown(money.Down(pv.Mark), p.Qty)
+			if e.realQuote(px) {
 				pv.ask = px.Ask
 			}
 		} else {
@@ -1019,10 +1052,7 @@ func (e *Engine) manage(ctx context.Context, sess market.Session, now time.Time,
 // complete bar that started after entry (a stop touched between polls),
 // and the target against the bid. A doubtful bid does not count for the stop.
 func (e *Engine) stopOrTarget(ctx context.Context, p broker.Position, pv PositionView, now time.Time) (string, money.Cents) {
-	bid := money.Down(pv.Mark)
-	if pv.MarkSource == "cost" {
-		bid = 0
-	}
+	bid := money.Down(pv.bid) // 0 without a price
 	if p.Stop > 0 {
 		if bid > 0 && bid <= p.Stop && !doubtfulBid(pv, p.Stop) {
 			return e.stopReason(ctx, p), p.Stop
