@@ -18,6 +18,7 @@ import (
 	"github.com/joho/godotenv"
 
 	"github.com/jhedlund79/gopher-capital/backend/internal/ai"
+	"github.com/jhedlund79/gopher-capital/backend/internal/imessage"
 	"github.com/jhedlund79/gopher-capital/backend/internal/money"
 	"github.com/jhedlund79/gopher-capital/backend/internal/risk"
 )
@@ -128,6 +129,9 @@ type Config struct {
 	AlertsDesktop    bool   // macOS notifications on this computer
 	AlertsNtfyServer string // e.g. https://ntfy.sh (opt-in)
 	AlertsNtfyTopic  string
+	// IMessageTo gets the daily summary card through this Mac's Messages app
+	// (D-084); "" is off.
+	IMessageTo string
 
 	// BackupDir receives a nightly copy of the database ("" disables).
 	BackupDir string
@@ -335,6 +339,7 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		AlertsDesktop:             atob("ALERTS_DESKTOP", "true"),
 		AlertsNtfyServer:          strings.TrimRight(get("ALERTS_NTFY_SERVER", "https://ntfy.sh"), "/"),
 		AlertsNtfyTopic:           get("ALERTS_NTFY_TOPIC", ""),
+		IMessageTo:                get("IMESSAGE_TO", ""),
 		BackupDir:                 get("BACKUP_DIR", "./data/backups"),
 		BackupKeep:                atoi("BACKUP_KEEP", "14"),
 		BackupOffsiteDir:          get("BACKUP_OFFSITE_DIR", ""),
@@ -418,6 +423,9 @@ func (c Config) validate() []error {
 	}
 	if m := c.AutoinvestMode; m != "off" && m != "paper" && m != "live" {
 		errs = append(errs, fmt.Errorf("AUTOINVEST_MODE must be off, paper or live, got %q", m))
+	}
+	if err := imessage.Validate(c.IMessageTo); err != nil {
+		errs = append(errs, err)
 	}
 	if !(c.MarketDataMonthlyCost >= 0 && c.MarketDataMonthlyCost <= 10000) {
 		errs = append(errs, fmt.Errorf("MARKET_DATA_MONTHLY_COST must be between 0 and 10000 dollars, got %v", c.MarketDataMonthlyCost))

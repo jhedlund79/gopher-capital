@@ -9,11 +9,19 @@ import (
 
 	"github.com/jhedlund79/gopher-capital/backend/internal/alerts"
 	"github.com/jhedlund79/gopher-capital/backend/internal/events"
+	"github.com/jhedlund79/gopher-capital/backend/internal/imessage"
 	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 	"github.com/jhedlund79/gopher-capital/backend/internal/storage"
 )
 
 func (a *App) buildAlerts() {
+	if a.cfg.IMessageTo != "" {
+		if s, err := imessage.New(a.cfg.IMessageTo); err != nil {
+			a.log.Error("iMessage", "err", err)
+		} else {
+			a.messages = s
+		}
+	}
 	a.alerts = alerts.New(a.settings.Get().Alerts, a.log.With("component", "alerts"), func(ctx context.Context, al alerts.Alert) {
 		b, _ := json.Marshal(map[string]any{"kind": al.Kind, "title": al.Title, "body": al.Body, "channels": al.Channels})
 		_ = a.db.RecordAudit(ctx, storage.AuditEvent{Category: "alert", Action: al.Kind, Details: string(b)})
