@@ -87,17 +87,19 @@ type App struct {
 	// summaryRetry is the daily summary that may not have reached the phone.
 	// Used by summaryLoop only.
 	summaryRetry phoneRetry
-	messages     pictureSender       // the daily summary by iMessage, nil when not set up
-	messageRetry phoneRetry          // the same for iMessage
-	invest       *invest.Service     // the owner's paper portfolios (D-070)
-	autoinvest   *autoinvest.Service // monthly investing in its own account (D-077)
-	daily        *daily.Service      // daily strategies on free data (research only, D-067)
-	rsu          *rsu.Service        // company stock tracker (D-069)
-	lab          *lab.Lab            // AI strategy lab (lab.go)
-	ops          *opsState           // heartbeat, phone kill switch, self-check (ops.go)
-	metrics      *api.Metrics        // API request/error/latency counts (ops.go)
-	corp         corpActions         // splits and halt watch (corpactions.go)
-	btSplits     splitCache          // splits for backtests (backtest.go)
+	// The last days settled, in case storing that failed.
+	summaryDone, messageDone string
+	messages                 pictureSender       // the daily summary by iMessage, nil when not set up
+	messageRetry             phoneRetry          // the same for iMessage
+	invest                   *invest.Service     // the owner's paper portfolios (D-070)
+	autoinvest               *autoinvest.Service // monthly investing in its own account (D-077)
+	daily                    *daily.Service      // daily strategies on free data (research only, D-067)
+	rsu                      *rsu.Service        // company stock tracker (D-069)
+	lab                      *lab.Lab            // AI strategy lab (lab.go)
+	ops                      *opsState           // heartbeat, phone kill switch, self-check (ops.go)
+	metrics                  *api.Metrics        // API request/error/latency counts (ops.go)
+	corp                     corpActions         // splits and halt watch (corpactions.go)
+	btSplits                 splitCache          // splits for backtests (backtest.go)
 	// tradeStream wakes order processing on Alpaca trade_updates (paper only).
 	tradeStream *alpacapaper.TradeStream
 	orderKick   chan struct{}

@@ -118,7 +118,7 @@ func (s *Sender) Send(ctx context.Context, name string, png []byte, now time.Tim
 		return errors.New("Messages could not deliver the picture")
 	case code == "-1743":
 		return ErrNotAllowed
-	case step == "before", step == "send" && code != "-1712": // -1712: no answer in time
+	case step == "before", code == "-1728": // -1728: no such address; other errors may come after sending
 		return fmt.Errorf("Messages: error %s at step %q", code, step)
 	}
 	return ErrUnknown

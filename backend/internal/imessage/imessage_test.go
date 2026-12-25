@@ -35,6 +35,7 @@ func TestSend(t *testing.T) {
 		{"before -1712 AppleEvent timed out.\n", nil, other},
 		{"send -1712 AppleEvent timed out.\n", nil, ErrUnknown},
 		{"send -1728 Can't get participant.\n", nil, other},
+		{"send -609 Connection is invalid.\n", nil, ErrUnknown},
 		{"", context.DeadlineExceeded, ErrUnknown},
 		{"", exec.ErrNotFound, other},
 	} {

@@ -26,6 +26,10 @@ const (
 	summarySentKey = "daily_summary.sent"
 	// summaryMessagedKey is the same for the card by iMessage.
 	summaryMessagedKey = "daily_summary.imessaged"
+	// summaryMessagingKey is the day whose card is being sent. Found after a
+	// restart, it means that the card may have arrived.
+	summaryMessagingKey = "daily_summary.imessaging"
+	summaryTick         = 5 * time.Minute // between looks at what is due
 	// summaryTries limits how often one summary is sent to the phone: when
 	// only the answer got lost, each try is one more copy.
 	summaryTries = 6
@@ -186,8 +190,8 @@ func (a *App) summaryStep(ctx context.Context, now time.Time) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	phoned := kv[summarySentKey] == date
-	messaged := a.messages == nil || kv[summaryMessagedKey] == date || !a.alerts.Wants("daily_summary")
+	phoned := a.summaryDone == date || kv[summarySentKey] == date
+	messaged := a.messages == nil || a.messageDone == date || kv[summaryMessagedKey] == date || !a.alerts.Wants("daily_summary")
 	if phoned && messaged {
 		return true, nil
 	}
@@ -217,7 +221,7 @@ func (a *App) summaryStep(ctx context.Context, now time.Time) (bool, error) {
 		phoned, phoneErr = a.phoneSummary(ctx, sum, img, now)
 	}
 	if message {
-		messaged, messageErr = a.messageSummary(ctx, date, img, now)
+		messaged, messageErr = a.messageSummary(ctx, date, img, kv[summaryMessagingKey] == date, now)
 	}
 	return phoned && messaged, errors.Join(phoneErr, messageErr)
 }
@@ -255,29 +259,52 @@ func (a *App) phoneSummary(ctx context.Context, sum reports.DaySummary, img []by
 		}
 		a.log.Warn("daily summary: giving up on the phone", "tries", r.tries, "err", err)
 	}
-	return true, a.db.Insights().PutSettings(ctx, map[string]string{summarySentKey: date}, now)
+	a.summaryDone = date
+	return true, a.db.Insights().PutSettings(context.WithoutCancel(ctx), map[string]string{summarySentKey: date}, now)
 }
+
+// errNoCard means that the picture could not be drawn.
+var errNoCard = errors.New("no card")
 
 // messageSummary sends the card by iMessage and returns whether that is
 // settled for the day. Only a card that certainly did not arrive is sent
 // again. The phone alert has the summary too, so a failure loses only the card.
-func (a *App) messageSummary(ctx context.Context, date string, img []byte, now time.Time) (bool, error) {
-	if len(img) > 0 {
-		err := a.messages.Send(ctx, "daily-summary-"+date, img, now)
-		retry := err != nil && !errors.Is(err, imessage.ErrUnknown) && !errors.Is(err, imessage.ErrNotAllowed)
+// interrupted means that the app stopped during an earlier send.
+func (a *App) messageSummary(ctx context.Context, date string, img []byte, interrupted bool, now time.Time) (bool, error) {
+	put := func(kv map[string]string) error {
+		return a.db.Insights().PutSettings(context.WithoutCancel(ctx), kv, now)
+	}
+	var err error
+	switch {
+	case interrupted:
+		err = imessage.ErrUnknown
+	case len(img) == 0:
+		err = errNoCard
+	default:
+		if err := put(map[string]string{summaryMessagingKey: date}); err != nil {
+			return false, fmt.Errorf("iMessage, not sent yet: %w", err)
+		}
+		err = a.messages.Send(ctx, "daily-summary-"+date, img, now)
+		if err != nil && ctx.Err() != nil { // the app is stopping; the next start finds it interrupted
+			return false, err
+		}
 		if a.messageRetry.date != date {
 			a.messageRetry = phoneRetry{date: date}
 		}
-		if r := &a.messageRetry; retry && r.tries < summaryTries-1 {
-			r.tries++
-			r.next = now.Add(summaryAgain)
-			return false, fmt.Errorf("iMessage, trying again at %s: %w", r.next.UTC().Format(time.RFC3339), err)
-		}
-		if err != nil {
-			a.messageProblem(ctx, "Daily summary card not confirmed", err)
+		r := &a.messageRetry
+		r.tries++
+		r.next = now.Add(summaryAgain)
+		again := r.tries < summaryTries && market.ExchangeDate(r.next.Add(summaryTick)) == date // still today
+		if err != nil && again && !errors.Is(err, imessage.ErrUnknown) && !errors.Is(err, imessage.ErrNotAllowed) {
+			return false, errors.Join(fmt.Errorf("iMessage, trying again at %s: %w", r.next.UTC().Format(time.RFC3339), err),
+				put(map[string]string{summaryMessagingKey: ""}))
 		}
 	}
-	return true, a.db.Insights().PutSettings(ctx, map[string]string{summaryMessagedKey: date}, now)
+	a.messageDone = date
+	if err != nil {
+		a.messageProblem(ctx, "Daily summary card not confirmed", err)
+	}
+	return true, put(map[string]string{summaryMessagedKey: date, summaryMessagingKey: ""})
 }
 
 func (a *App) messageProblem(ctx context.Context, title string, err error) {
@@ -286,6 +313,8 @@ func (a *App) messageProblem(ctx context.Context, title string, err error) {
 	switch {
 	case errors.Is(err, imessage.ErrNotAllowed):
 		help = "On the Mac, allow Messages for this app in System Settings, Privacy & Security, Automation."
+	case errors.Is(err, errNoCard):
+		help = "The card could not be drawn. The summary is in the alert as text; the server log has the reason."
 	case errors.Is(err, imessage.ErrUnknown):
 		help = "Messages on the Mac did not say whether the card was sent. Look there."
 	}
@@ -313,7 +342,7 @@ func (a *App) testMessage(ctx context.Context) {
 }
 
 func (a *App) summaryLoop(ctx context.Context) {
-	t := time.NewTicker(5 * time.Minute)
+	t := time.NewTicker(summaryTick)
 	defer t.Stop()
 	done := ""
 	for {
