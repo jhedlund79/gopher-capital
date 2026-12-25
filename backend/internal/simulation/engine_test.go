@@ -398,3 +398,90 @@ func TestNoCostsOnlyInAReplay(t *testing.T) {
 type freeMarket struct{ simulation.Market }
 
 func (freeMarket) NoCosts() bool { return true }
+
+// On 2026-12-23 META was sold by its stop on an IEX bid of 723.05 while
+// trades went on at 729.50 and the ask was 730.15 (D-083).
+func TestFarAwayBidDoesNotTriggerStop(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		bid, ask float64
+		low      float64 // of a completed bar after entry, 0 for none
+		sold     bool
+	}{
+		{"wide quote, ask above the stop", 98.10, 99.95, 0, false},
+		{"wide quote, a bar traded at the stop", 98.10, 99.95, 98.90, true},
+		{"wide quote, ask fell to the stop too", 98.10, 98.95, 0, true},
+		{"narrow quote around the stop", 98.95, 99.05, 0, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ctx := context.Background()
+			ev := newEnv(t, "", nil)
+			mustStart(t, ev)
+			ev.m.quote("AAPL", 99.98, 100.00)
+			entryAt := ev.m.Now()
+			ev.e.HandleSignal(ctx, signal("u1", "AAPL", strategy.ActionEnterLong, entryAt, 99.00, 103.00), true, "ok")
+			if c.low > 0 {
+				ev.m.bars["AAPL"] = []market.Bar{{Symbol: "AAPL", Timeframe: "5Min", Start: entryAt.Truncate(5 * time.Minute).Add(5 * time.Minute),
+					Open: 99.9, High: 100, Low: c.low, Close: 99.8, Volume: 100}}
+			}
+			ev.m.set(entryAt.Add(11 * time.Minute))
+			ev.m.quote("AAPL", c.bid, c.ask)
+			if err := ev.e.Tick(ctx); err != nil {
+				t.Fatal(err)
+			}
+			v, _ := ev.e.Status(ctx)
+			if len(v.Valuation.Positions) == 0 != c.sold {
+				t.Fatalf("sold = %v, want %v", !c.sold, c.sold)
+			}
+			trades, _ := ev.db.Simulation().Trades(ctx, v.Account.ID, 10)
+			if c.sold && (len(trades) != 1 || trades[0].ExitReason != "stop") {
+				t.Fatalf("trades: %+v", trades)
+			}
+		})
+	}
+}
+
+// A far-away bid must not count as a loss while the last trades say otherwise.
+func TestFarAwayBidDoesNotCountAsLoss(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		close float64 // of the last completed bar, 0 for none
+		age   time.Duration
+		mark  float64
+		halt  bool
+	}{
+		{"last trades near the ask", 99.90, 0, 99.90, false},
+		{"last trades above the ask", 101, 0, 100, false},
+		{"no bar: the bid counts", 0, 0, 80, true},
+		{"old bar: the bid counts", 99.90, 20 * time.Minute, 80, true},
+		{"the price really fell", 80.10, 0, 80.10, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ctx := context.Background()
+			ev := newEnv(t, "", nil)
+			mustStart(t, ev)
+			ev.m.quote("AAPL", 99.98, 100.00)
+			entryAt := ev.m.Now()
+			ev.e.HandleSignal(ctx, signal("u1", "AAPL", strategy.ActionEnterLong, entryAt, 99.00, 103.00), true, "ok")
+			start := entryAt.Truncate(5 * time.Minute).Add(5 * time.Minute)
+			if c.close > 0 {
+				ev.m.bars["AAPL"] = []market.Bar{{Symbol: "AAPL", Timeframe: "5Min", Start: start, Open: 100, High: 101, Low: min(c.close, 99.5), Close: c.close, Volume: 100}}
+			}
+			ev.m.set(start.Add(5*time.Minute + time.Second + c.age))
+			ev.m.quote("AAPL", 80, 100) // 2 shares: $40 under cost, over the daily limit
+			v, err := ev.e.Status(ctx)
+			if err != nil || len(v.Valuation.Positions) != 1 {
+				t.Fatalf("%+v %v", v.Valuation, err)
+			}
+			if got := v.Valuation.Positions[0].Mark; got != c.mark {
+				t.Fatalf("mark %v, want %v", got, c.mark)
+			}
+			if err := ev.e.Tick(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if v, _ = ev.e.Status(ctx); v.Day.Halted != c.halt {
+				t.Fatalf("daily loss halt = %v, want %v", v.Day.Halted, c.halt)
+			}
+		})
+	}
+}

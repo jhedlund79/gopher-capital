@@ -130,7 +130,7 @@ type Config struct {
 	AlertsNtfyServer string // e.g. https://ntfy.sh (opt-in)
 	AlertsNtfyTopic  string
 	// IMessageTo gets the daily summary card through this Mac's Messages app
-	// (D-083); "" is off.
+	// (D-084); "" is off.
 	IMessageTo string
 
 	// BackupDir receives a nightly copy of the database ("" disables).

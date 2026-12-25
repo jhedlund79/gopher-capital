@@ -97,7 +97,9 @@ func (e *Engine) raiseStop(ctx context.Context, p broker.Position, pv PositionVi
 		return "", nil
 	}
 	best, since := 0.0, p.OpenedAt
-	if pv.MarkSource == "quote" { // a fallback mark is a bar's close, maybe from before the entry
+	// A fallback mark is a bar's close, maybe from before the entry, and a
+	// far-away bid is no price to follow.
+	if pv.MarkSource == "quote" && !wideQuote(pv.bid, pv.ask) {
 		best = pv.Mark
 	}
 	if e.risingSince.After(since) {
@@ -119,7 +121,10 @@ func (e *Engine) raiseStop(ctx context.Context, p broker.Position, pv PositionVi
 	if next <= p.Stop {
 		return "", nil
 	}
-	if money.Down(pv.Mark) <= next {
+	if money.Down(pv.bid) <= next {
+		if doubtfulBid(pv, next) {
+			return "", nil // neither sell nor raise: wait for a normal quote
+		}
 		return "trailing_stop", nil
 	}
 	if next < p.Stop+max(1, money.Down(raiseStep*r)) {
