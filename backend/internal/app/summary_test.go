@@ -9,14 +9,14 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/textproto"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/jhedlund79/gopher-capital/backend/internal/mail"
+	"github.com/jhedlund79/gopher-capital/backend/internal/imessage"
 	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 	"github.com/jhedlund79/gopher-capital/backend/internal/storage"
 )
@@ -230,13 +230,16 @@ func TestDailySummaryPictureAfterOutage(t *testing.T) {
 	}
 }
 
-type fakeMail struct {
-	errs []error // of the next tries
-	sent []mail.Message
+type fakeMessages struct {
+	errs  []error // of the next tries
+	names []string
 }
 
-func (f *fakeMail) Send(_ context.Context, m mail.Message, _ time.Time) error {
-	f.sent = append(f.sent, m)
+func (f *fakeMessages) Send(_ context.Context, name string, png []byte, _ time.Time) error {
+	if len(png) == 0 {
+		name = "no picture"
+	}
+	f.names = append(f.names, name)
 	if len(f.errs) == 0 {
 		return nil
 	}
@@ -245,19 +248,23 @@ func (f *fakeMail) Send(_ context.Context, m mail.Message, _ time.Time) error {
 	return err
 }
 
-func TestDailySummaryEmail(t *testing.T) {
+func TestDailySummaryIMessage(t *testing.T) {
 	ctx := context.Background()
+	down := io.ErrUnexpectedEOF
 	for _, c := range []struct {
-		name  string
-		errs  []error
-		tries int
-		done  bool // at the first try
-	}{{"sent", nil, 1, true}, {"outage", []error{io.ErrUnexpectedEOF, io.ErrUnexpectedEOF}, 3, false},
-		{"refused", []error{&textproto.Error{Code: 535, Msg: "bad password"}}, 1, true}} {
+		name     string
+		errs     []error
+		tries    int
+		done     bool // at the first try
+		problems int
+	}{{"sent", nil, 1, true, 0}, {"outage", []error{down, down}, 3, false, 0},
+		{"never", slices.Repeat([]error{down}, 20), summaryTries, false, 1},
+		{"unknown", []error{imessage.ErrUnknown}, 1, true, 1}, {"not allowed", []error{imessage.ErrNotAllowed}, 1, true, 1}} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			a := newTestApp(t, nil)
-			f := &fakeMail{errs: c.errs}
-			a.mailer = f
+			f := &fakeMessages{errs: c.errs}
+			a.messages = f
 			if code, _, _ := call(t, a, "POST", "/api/v1/simulation/start", "tok", ""); code != http.StatusCreated {
 				t.Fatal("start failed")
 			}
@@ -270,25 +277,22 @@ func TestDailySummaryEmail(t *testing.T) {
 			if done, _ := a.summaryStep(ctx, evening); done != c.done {
 				t.Fatalf("first try: done %v", done)
 			}
-			for i := range 20 {
+			for i := range 40 {
 				_, _ = a.summaryStep(ctx, evening.Add(time.Duration(i)*5*time.Minute))
 			}
-			if len(f.sent) != c.tries || len(f.sent[0].PNG) == 0 || f.sent[0].ID != "daily-summary-"+date || !strings.Contains(f.sent[0].Text, "Trading run") {
-				t.Errorf("%d tries, first %q", len(f.sent), f.sent[0].ID)
+			if len(f.names) != c.tries || f.names[0] != "daily-summary-"+date {
+				t.Errorf("sent %q", f.names)
 			}
-			summaries, refused := 0, 0
+			summaries, problems := 0, 0
 			for _, x := range a.alerts.Since(0) {
-				switch x.Title {
-				case "Daily summary email refused":
-					refused++
-				default:
-					if x.Kind == "daily_summary" {
-						summaries++
-					}
+				if x.Title == "Daily summary card not confirmed" {
+					problems++
+				} else if x.Kind == "daily_summary" {
+					summaries++
 				}
 			}
-			if summaries != 1 || refused != map[bool]int{true: 1}[c.name == "refused"] {
-				t.Errorf("%d summaries and %d refusals shown on this computer", summaries, refused)
+			if summaries != 1 || problems != c.problems {
+				t.Errorf("%d summaries and %d problems shown on this computer", summaries, problems)
 			}
 		})
 	}

@@ -18,7 +18,7 @@ import (
 	"github.com/joho/godotenv"
 
 	"github.com/jhedlund79/gopher-capital/backend/internal/ai"
-	"github.com/jhedlund79/gopher-capital/backend/internal/mail"
+	"github.com/jhedlund79/gopher-capital/backend/internal/imessage"
 	"github.com/jhedlund79/gopher-capital/backend/internal/money"
 	"github.com/jhedlund79/gopher-capital/backend/internal/risk"
 )
@@ -129,9 +129,9 @@ type Config struct {
 	AlertsDesktop    bool   // macOS notifications on this computer
 	AlertsNtfyServer string // e.g. https://ntfy.sh (opt-in)
 	AlertsNtfyTopic  string
-	// Email carries the daily summary (D-083); off unless its three EMAIL_*
-	// values are set.
-	Email mail.Config
+	// IMessageTo gets the daily summary card through this Mac's Messages app
+	// (D-083); "" is off.
+	IMessageTo string
 
 	// BackupDir receives a nightly copy of the database ("" disables).
 	BackupDir string
@@ -339,26 +339,24 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		AlertsDesktop:             atob("ALERTS_DESKTOP", "true"),
 		AlertsNtfyServer:          strings.TrimRight(get("ALERTS_NTFY_SERVER", "https://ntfy.sh"), "/"),
 		AlertsNtfyTopic:           get("ALERTS_NTFY_TOPIC", ""),
-		Email: mail.Config{Server: get("EMAIL_SERVER", "smtp.gmail.com:465"), User: get("EMAIL_USER", ""), To: get("EMAIL_TO", ""),
-			// Google shows an app password in four groups.
-			Password: strings.ReplaceAll(get("EMAIL_APP_PASSWORD", ""), " ", "")},
-		BackupDir:         get("BACKUP_DIR", "./data/backups"),
-		BackupKeep:        atoi("BACKUP_KEEP", "14"),
-		BackupOffsiteDir:  get("BACKUP_OFFSITE_DIR", ""),
-		BackupOffsiteKeep: atoi("BACKUP_OFFSITE_KEEP", "30"),
-		LogRotateDir:      get("LOG_ROTATE_DIR", ""),
-		LogMaxMB:          atoi("LOG_MAX_MB", "50"),
-		LogKeep:           atoi("LOG_KEEP", "5"),
-		ScreenerEnabled:   atob("SCREENER_ENABLED", "true"),
-		ScreenerMaxPicks:  atoi("SCREENER_MAX_PICKS", "10"),
-		FrontendDir:       get("FRONTEND_DIR", ""),
-		HeartbeatURL:      get("HEARTBEAT_URL", ""),
-		HeartbeatFailURL:  get("HEARTBEAT_FAIL_URL", ""),
-		HeartbeatInterval: atoi("HEARTBEAT_INTERVAL_SECONDS", "60"),
-		RemoteKillServer:  strings.TrimRight(get("REMOTE_KILL_NTFY_SERVER", "https://ntfy.sh"), "/"),
-		RemoteKillTopic:   get("REMOTE_KILL_TOPIC", ""),
-		RemoteKillSecret:  get("REMOTE_KILL_SECRET", ""),
-		MinFreeDiskMB:     atoi("MIN_FREE_DISK_MB", "2048"),
+		IMessageTo:                get("IMESSAGE_TO", ""),
+		BackupDir:                 get("BACKUP_DIR", "./data/backups"),
+		BackupKeep:                atoi("BACKUP_KEEP", "14"),
+		BackupOffsiteDir:          get("BACKUP_OFFSITE_DIR", ""),
+		BackupOffsiteKeep:         atoi("BACKUP_OFFSITE_KEEP", "30"),
+		LogRotateDir:              get("LOG_ROTATE_DIR", ""),
+		LogMaxMB:                  atoi("LOG_MAX_MB", "50"),
+		LogKeep:                   atoi("LOG_KEEP", "5"),
+		ScreenerEnabled:           atob("SCREENER_ENABLED", "true"),
+		ScreenerMaxPicks:          atoi("SCREENER_MAX_PICKS", "10"),
+		FrontendDir:               get("FRONTEND_DIR", ""),
+		HeartbeatURL:              get("HEARTBEAT_URL", ""),
+		HeartbeatFailURL:          get("HEARTBEAT_FAIL_URL", ""),
+		HeartbeatInterval:         atoi("HEARTBEAT_INTERVAL_SECONDS", "60"),
+		RemoteKillServer:          strings.TrimRight(get("REMOTE_KILL_NTFY_SERVER", "https://ntfy.sh"), "/"),
+		RemoteKillTopic:           get("REMOTE_KILL_TOPIC", ""),
+		RemoteKillSecret:          get("REMOTE_KILL_SECRET", ""),
+		MinFreeDiskMB:             atoi("MIN_FREE_DISK_MB", "2048"),
 	}
 
 	// Without a model, AI is off by default; with one, it gates entries.
@@ -426,7 +424,7 @@ func (c Config) validate() []error {
 	if m := c.AutoinvestMode; m != "off" && m != "paper" && m != "live" {
 		errs = append(errs, fmt.Errorf("AUTOINVEST_MODE must be off, paper or live, got %q", m))
 	}
-	if err := c.Email.Validate(); err != nil {
+	if err := imessage.Validate(c.IMessageTo); err != nil {
 		errs = append(errs, err)
 	}
 	if !(c.MarketDataMonthlyCost >= 0 && c.MarketDataMonthlyCost <= 10000) {

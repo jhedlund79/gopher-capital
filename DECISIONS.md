@@ -463,8 +463,10 @@ Applies to every backtest, including those of the autopilot and the strategy lab
 - The page keeps a server's answer to a change only until the next refresh succeeds (P3 from the review of PR 29).
 - Not done: a result against SPY per plan. The comparison, the chart and the phone summary cover the account.
 
-## D-083 The daily summary by email — 2026-12-24
-- **Why:** ntfy.sh deletes pictures after 3 hours, and its iPhone app keeps the card only when the message is opened within that time (ntfy issue 2101). Jason opened his Dec 23 summary after 6.5 hours and saw text only. An inbox keeps the card. Proposed to Jason next to iMessage, a paid ntfy plan and leaving it.
-- Off unless `EMAIL_USER`, `EMAIL_APP_PASSWORD` and `EMAIL_TO` are in `.env`. TLS from the start, an app password, sent from his own account to his own address. Only the daily summary goes by email; ntfy stays as it is. Code: `internal/mail`, `internal/app/summary.go`.
-- Tried every 15 minutes until midnight New York time, unless the server says no (wrong password): then one alert and no more tries that day. The Message-ID is the same for each try, so a lost answer gives no second copy in Gmail. The day sent is stored on its own (`daily_summary.emailed`).
-- "Send test alert" also sends a test email. Password and addresses are never logged or shown in the dashboard.
+## D-083 The daily summary card by iMessage — 2026-12-24
+- **Why:** ntfy.sh deletes pictures after 3 hours, and its iPhone app keeps the card only when the message is opened within that time (ntfy issue 2101). Jason opened his Dec 23 summary after 6.5 hours and saw text only. He chose iMessage over email, a paid ntfy plan and leaving it.
+- Off unless `IMESSAGE_TO` is in `.env`. The server runs `osascript` to send the picture through the Mac's Messages app, from Jason to himself. ntfy stays as it is: a message to yourself may not make the iPhone buzz. Code: `internal/imessage`, `internal/app/summary.go`.
+- The card is saved in `~/Pictures/Gopher Capital` first and stays there. Messages fails on files in most folders, and its own folder needs Full Disk Access. The script reads the transfer's status, because Messages reports success before a file is sent.
+- A card that certainly did not arrive is sent again every 15 minutes, 6 times at most. With no clear answer it is not sent again. Either way one alert says so. The day sent is stored on its own (`daily_summary.imessaged`).
+- macOS asks once whether the app may control Messages. The server binary is not signed with a certificate, so it may ask again after an upgrade.
+- An email version was built and removed (commit 046a8c2).

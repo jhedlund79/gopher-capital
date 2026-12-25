@@ -11,7 +11,7 @@ import (
 	"github.com/jhedlund79/gopher-capital/backend/internal/autoinvest"
 	"github.com/jhedlund79/gopher-capital/backend/internal/card"
 	"github.com/jhedlund79/gopher-capital/backend/internal/daily"
-	"github.com/jhedlund79/gopher-capital/backend/internal/mail"
+	"github.com/jhedlund79/gopher-capital/backend/internal/imessage"
 	"github.com/jhedlund79/gopher-capital/backend/internal/market"
 	"github.com/jhedlund79/gopher-capital/backend/internal/reports"
 	"github.com/jhedlund79/gopher-capital/backend/internal/simulation"
@@ -24,8 +24,8 @@ const (
 	summaryLatest = 20
 	// summarySentKey stores the last day sent, so a restart sends nothing twice.
 	summarySentKey = "daily_summary.sent"
-	// summaryMailedKey is the same for the email.
-	summaryMailedKey = "daily_summary.emailed"
+	// summaryMessagedKey is the same for the card by iMessage.
+	summaryMessagedKey = "daily_summary.imessaged"
 	// summaryTries limits how often one summary is sent to the phone: when
 	// only the answer got lost, each try is one more copy.
 	summaryTries = 6
@@ -43,9 +43,9 @@ type phoneRetry struct {
 	next  time.Time
 }
 
-// mailSender is mail.Sender.
-type mailSender interface {
-	Send(ctx context.Context, m mail.Message, now time.Time) error
+// pictureSender is imessage.Sender.
+type pictureSender interface {
+	Send(ctx context.Context, name string, png []byte, now time.Time) error
 }
 
 // waiting tells whether date's next try is still to come.
@@ -187,12 +187,12 @@ func (a *App) summaryStep(ctx context.Context, now time.Time) (bool, error) {
 		return false, err
 	}
 	phoned := kv[summarySentKey] == date
-	mailed := a.mailer == nil || kv[summaryMailedKey] == date || !a.alerts.Wants("daily_summary")
-	if phoned && mailed {
+	messaged := a.messages == nil || kv[summaryMessagedKey] == date || !a.alerts.Wants("daily_summary")
+	if phoned && messaged {
 		return true, nil
 	}
-	phone, email := !phoned && !a.summaryRetry.waiting(date, now), !mailed && !a.mailRetry.waiting(date, now)
-	if !phone && !email {
+	phone, message := !phoned && !a.summaryRetry.waiting(date, now), !messaged && !a.messageRetry.waiting(date, now)
+	if !phone && !message {
 		return false, nil
 	}
 	rs, spy, upToDate, err := a.summaryOf(ctx, date)
@@ -212,14 +212,14 @@ func (a *App) summaryStep(ctx context.Context, now time.Time) (bool, error) {
 	if err != nil { // the text says it all
 		a.log.Warn("daily summary card", "err", err)
 	}
-	var phoneErr, mailErr error
+	var phoneErr, messageErr error
 	if phone {
 		phoned, phoneErr = a.phoneSummary(ctx, sum, img, now)
 	}
-	if email {
-		mailed, mailErr = a.mailSummary(ctx, sum, img, now)
+	if message {
+		messaged, messageErr = a.messageSummary(ctx, date, img, now)
 	}
-	return phoned && mailed, errors.Join(phoneErr, mailErr)
+	return phoned && messaged, errors.Join(phoneErr, messageErr)
 }
 
 // phoneSummary shows the summary on this computer and sends it to the phone.
@@ -258,37 +258,56 @@ func (a *App) phoneSummary(ctx context.Context, sum reports.DaySummary, img []by
 	return true, a.db.Insights().PutSettings(ctx, map[string]string{summarySentKey: date}, now)
 }
 
-// mailSummary sends the summary by email and returns whether that is settled
-// for the day. Sending it again is harmless (mail.Message), so it is tried
-// until midnight unless the server says no.
-func (a *App) mailSummary(ctx context.Context, sum reports.DaySummary, img []byte, now time.Time) (bool, error) {
-	err := a.mailer.Send(ctx, mail.Message{ID: "daily-summary-" + sum.Date, Subject: sum.Title(), Text: sum.Text(), PNG: img}, now)
-	switch {
-	case mail.Refused(err):
-		a.alerts.Send(ctx, "health", "Daily summary email refused", mailHelp)
-		a.log.Warn("daily summary email", "err", err)
-	case err != nil:
-		a.mailRetry = phoneRetry{date: sum.Date, next: now.Add(summaryAgain)}
-		return false, fmt.Errorf("email, trying again: %w", err)
+// messageSummary sends the card by iMessage and returns whether that is
+// settled for the day. Only a card that certainly did not arrive is sent
+// again. The phone alert has the summary too, so a failure loses only the card.
+func (a *App) messageSummary(ctx context.Context, date string, img []byte, now time.Time) (bool, error) {
+	if len(img) > 0 {
+		err := a.messages.Send(ctx, "daily-summary-"+date, img, now)
+		retry := err != nil && !errors.Is(err, imessage.ErrUnknown) && !errors.Is(err, imessage.ErrNotAllowed)
+		if a.messageRetry.date != date {
+			a.messageRetry = phoneRetry{date: date}
+		}
+		if r := &a.messageRetry; retry && r.tries < summaryTries-1 {
+			r.tries++
+			r.next = now.Add(summaryAgain)
+			return false, fmt.Errorf("iMessage, trying again at %s: %w", r.next.UTC().Format(time.RFC3339), err)
+		}
+		if err != nil {
+			a.messageProblem(ctx, "Daily summary card not confirmed", err)
+		}
 	}
-	return true, a.db.Insights().PutSettings(ctx, map[string]string{summaryMailedKey: sum.Date}, now)
+	return true, a.db.Insights().PutSettings(ctx, map[string]string{summaryMessagedKey: date}, now)
 }
 
-const mailHelp = "The mail server did not accept it. Check EMAIL_USER, EMAIL_APP_PASSWORD and EMAIL_TO in .env, then restart the app."
+func (a *App) messageProblem(ctx context.Context, title string, err error) {
+	a.log.Warn("iMessage", "err", err)
+	help := "Check that Messages on the Mac is signed in and that IMESSAGE_TO in .env is right."
+	switch {
+	case errors.Is(err, imessage.ErrNotAllowed):
+		help = "On the Mac, allow Messages for this app in System Settings, Privacy & Security, Automation."
+	case errors.Is(err, imessage.ErrUnknown):
+		help = "Messages on the Mac did not say whether the card was sent. Look there."
+	}
+	a.alerts.Send(ctx, "health", title, help)
+}
 
-// testMail sends a test email in the background when email is set up.
-func (a *App) testMail(ctx context.Context) {
-	if a.mailer == nil {
+// testMessage sends a sample card by iMessage, in the background, when that
+// is set up. The first time, macOS asks whether the app may use Messages.
+func (a *App) testMessage(ctx context.Context) {
+	if a.messages == nil {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
 	go func() {
 		now := time.Now()
-		err := a.mailer.Send(ctx, mail.Message{ID: fmt.Sprintf("test-%d", now.UnixNano()), Subject: "Test email",
-			Text: "Email works. The daily summary arrives here after each trading day."}, now)
+		img, err := card.PNG(reports.DaySummary{Date: market.ExchangeDate(now), Running: []reports.Running{
+			{Name: "Test card", Date: market.ExchangeDate(now), Value: 1000_00, Before: 1000_00, Start: 1000_00}}})
+		if err == nil {
+			err = a.messages.Send(ctx, "test", img, now)
+		}
 		if err != nil {
-			a.log.Warn("test email", "err", err)
-			a.alerts.Send(ctx, "health", "Test email failed", mailHelp)
+			a.messageProblem(ctx, "Test card not confirmed", err)
 		}
 	}()
 }

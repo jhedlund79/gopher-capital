@@ -87,8 +87,8 @@ type App struct {
 	// summaryRetry is the daily summary that may not have reached the phone.
 	// Used by summaryLoop only.
 	summaryRetry phoneRetry
-	mailer       mailSender          // the daily summary by email, nil when not set up
-	mailRetry    phoneRetry          // the same for the email
+	messages     pictureSender       // the daily summary by iMessage, nil when not set up
+	messageRetry phoneRetry          // the same for iMessage
 	invest       *invest.Service     // the owner's paper portfolios (D-070)
 	autoinvest   *autoinvest.Service // monthly investing in its own account (D-077)
 	daily        *daily.Service      // daily strategies on free data (research only, D-067)
@@ -221,7 +221,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			Monthly: a.MonthlyReports, SendMonth: a.SendMonthNow,
 			Alerts: a.alerts.Since, TestAlert: func(ctx context.Context) {
 				a.alerts.Send(ctx, "health", "Test alert", "Alerts are working. You will be notified about trades, halts and problems.")
-				a.testMail(ctx)
+				a.testMessage(ctx)
 			},
 			Backup: a.Backup, BackupDrill: a.BackupDrill, Backups: func() ([]storage.BackupInfo, error) { return storage.ListBackups(a.cfg.BackupDir) },
 		},
