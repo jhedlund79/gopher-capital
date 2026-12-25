@@ -10,6 +10,7 @@ import (
 
 	"github.com/jhedlund79/gopher-capital/backend/internal/broker"
 	"github.com/jhedlund79/gopher-capital/backend/internal/market"
+	"github.com/jhedlund79/gopher-capital/backend/internal/risk"
 	"github.com/jhedlund79/gopher-capital/backend/internal/simulation"
 	"github.com/jhedlund79/gopher-capital/backend/internal/strategy"
 )
@@ -431,5 +432,46 @@ func TestRisingStopWaitsOnAFarAwayBid(t *testing.T) {
 	}
 	if p, ok := ev.position(t); !ok || p.Stop <= 10100 {
 		t.Fatalf("a normal quote must raise the stop: held %v, stop %s", ok, p.Stop)
+	}
+}
+
+func TestRisingStopDoesNotFollowAWideQuote(t *testing.T) {
+	ev := enterAAPL(t, risingStop)
+	ev.m.quote("AAPL", 103, 104.10) // no bar yet
+	if err := ev.e.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := ev.position(t); !ok || p.Stop != 9900 {
+		t.Fatalf("held %v, stop %s", ok, p.Stop)
+	}
+}
+
+// modelled is a market with made-up quotes, like a backtest.
+type modelled struct{ *fakeMarket }
+
+func (modelled) HalfSpread(string, float64) float64 { return 0 }
+
+func TestModelledWideSpreadStillUsesTheBid(t *testing.T) {
+	ctx := context.Background()
+	ev := newEnv(t, "", nil)
+	lim := risk.DefaultLimits()
+	lim.FractionalShares = false
+	e, err := simulation.NewEngine(ev.db.Simulation(), modelled{ev.m}, simulation.Config{Limits: lim, Timeframe: "5Min", StartingCapital: 100000, DurationDays: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev.e = e
+	mustStart(t, ev)
+	ev.m.quote("AAPL", 99.98, 100.00)
+	ev.e.HandleSignal(ctx, signal("u1", "AAPL", strategy.ActionEnterLong, ev.m.Now(), 99.00, 103.00), true, "ok")
+	ev.m.quote("AAPL", 98.10, 99.95)
+	if v, _ := ev.e.Status(ctx); len(v.Valuation.Positions) != 1 || v.Valuation.Positions[0].Mark != 98.10 {
+		t.Fatalf("%+v", v.Valuation)
+	}
+	if err := ev.e.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if tr := ev.lastExit(t); tr.ExitReason != "stop" {
+		t.Fatalf("%+v", tr)
 	}
 }

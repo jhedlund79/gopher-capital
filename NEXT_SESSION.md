@@ -1,6 +1,6 @@
 # NEXT_SESSION
 
-**False stops (branch `claude/project-thread-sjctfp`, 2026-12-23, D-083):** a far-away IEX bid no longer triggers a stop; tested, no migration. Next: Jason merges, then install with `make upgrade` after a close. Then check that stop exits happen at or below the stop. Open question for Jason: open positions are still valued at the bid, so such a quote can overstate the day's loss.
+**False stops and values from far-away IEX bids (branch `claude/project-thread-sjctfp`, D-083):** the stop part is PR 32, merged 2026-12-25; the valuation part is a second PR from the same branch. No migration. Not installed. Next: `make upgrade` after a close, then check that stop exits happen at or below the stop.
 
 **Several monthly plans (branch `claude/project-thread-g54zn1`, 2026-12-23, D-082):** built and tested, no migration. **Next exact task:** Jason's yes (tribunal is done, its findings are fixed) for merge and install. At the upgrade the saved plan becomes plan 1 and the SPY in Jason's paper account becomes a second, paused plan "S&P 500". After the install check that, that the account comparison is clean and that the mode is still paper. To run both, Jason raises the total limit and switches the S&P 500 plan on. The wrong-funds fix is PR 29, merged on 2026-12-23 (1cc5ac6).
 

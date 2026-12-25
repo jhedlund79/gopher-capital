@@ -440,3 +440,48 @@ func TestFarAwayBidDoesNotTriggerStop(t *testing.T) {
 		})
 	}
 }
+
+// A far-away bid must not count as a loss while the last trades say otherwise.
+func TestFarAwayBidDoesNotCountAsLoss(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		close float64 // of the last completed bar, 0 for none
+		age   time.Duration
+		mark  float64
+		halt  bool
+	}{
+		{"last trades near the ask", 99.90, 0, 99.90, false},
+		{"last trades above the ask", 101, 0, 100, false},
+		{"no bar: the bid counts", 0, 0, 80, true},
+		{"old bar: the bid counts", 99.90, 20 * time.Minute, 80, true},
+		{"the price really fell", 80.10, 0, 80.10, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ctx := context.Background()
+			ev := newEnv(t, "", nil)
+			mustStart(t, ev)
+			ev.m.quote("AAPL", 99.98, 100.00)
+			entryAt := ev.m.Now()
+			ev.e.HandleSignal(ctx, signal("u1", "AAPL", strategy.ActionEnterLong, entryAt, 99.00, 103.00), true, "ok")
+			start := entryAt.Truncate(5 * time.Minute).Add(5 * time.Minute)
+			if c.close > 0 {
+				ev.m.bars["AAPL"] = []market.Bar{{Symbol: "AAPL", Timeframe: "5Min", Start: start, Open: 100, High: 101, Low: min(c.close, 99.5), Close: c.close, Volume: 100}}
+			}
+			ev.m.set(start.Add(5*time.Minute + time.Second + c.age))
+			ev.m.quote("AAPL", 80, 100) // 2 shares: $40 under cost, over the daily limit
+			v, err := ev.e.Status(ctx)
+			if err != nil || len(v.Valuation.Positions) != 1 {
+				t.Fatalf("%+v %v", v.Valuation, err)
+			}
+			if got := v.Valuation.Positions[0].Mark; got != c.mark {
+				t.Fatalf("mark %v, want %v", got, c.mark)
+			}
+			if err := ev.e.Tick(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if v, _ = ev.e.Status(ctx); v.Day.Halted != c.halt {
+				t.Fatalf("daily loss halt = %v, want %v", v.Day.Halted, c.halt)
+			}
+		})
+	}
+}
