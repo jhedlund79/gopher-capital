@@ -345,6 +345,7 @@ func (a *App) buildEngine(ctx context.Context) error {
 		Execution: sim.Config{SlippageBps: c.SimSlippageBps, CommissionCents: money.Nearest(c.SimCommission),
 			SellFeeBps: c.SimSellFeeBps, PartialFills: c.SimPartialFills, Fractional: c.SimFractionalShares},
 		Logger: a.log.With("component", "simulation"), NewBroker: newBroker, ManualOrders: c.LiveBrokerActive(), RealMoney: c.LiveBrokerActive(),
+		WholeSharesOnly: a.market.WholeSharesOnly,
 	})
 	if err != nil {
 		return err

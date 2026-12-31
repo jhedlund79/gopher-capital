@@ -485,3 +485,24 @@ func TestFarAwayBidDoesNotCountAsLoss(t *testing.T) {
 		})
 	}
 }
+
+// Alpaca refuses fractions of some stocks (KORU, 2026-12-24): those entries
+// are sized in whole shares, others stay fractional.
+func TestWholeSharesOnlyStock(t *testing.T) {
+	ctx := context.Background()
+	ev := newEnv(t, "", func(c *simulation.Config) {
+		c.Limits.FractionalShares, c.Execution.Fractional = true, true
+		c.WholeSharesOnly = func(s string) bool { return s == "KORU" }
+	})
+	mustStart(t, ev)
+	for _, sym := range []string{"KORU", "AAPL"} {
+		ev.m.quote(sym, 29.98, 30.00)
+		out := ev.e.HandleSignal(ctx, signal("u-"+sym, sym, strategy.ActionEnterLong, ev.m.Now(), 29.30, 32.00), true, "ok")
+		if out.Status != "order_submitted" {
+			t.Fatalf("%s: %+v", sym, out)
+		}
+		if whole := out.Order.Qty%money.ShareUnit == 0; whole != (sym == "KORU") {
+			t.Errorf("%s: bought %s shares", sym, out.Order.Qty)
+		}
+	}
+}

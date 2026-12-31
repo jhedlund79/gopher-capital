@@ -109,6 +109,8 @@ type Asset struct {
 	Status     string
 	Tradable   bool
 	ProviderID string
+	// NotFractionable means the broker takes orders for whole shares only.
+	NotFractionable bool
 }
 
 // Session is one regular trading session.

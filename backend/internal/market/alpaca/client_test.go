@@ -127,6 +127,15 @@ func TestAsset(t *testing.T) {
 	}
 }
 
+func TestAssetFractionable(t *testing.T) {
+	for body, want := range map[string]bool{`{"fractionable":false}`: true, `{"fractionable":true}`: false, `{}`: false} {
+		c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) })
+		if a, err := c.Asset(context.Background(), "KORU"); err != nil || a.NotFractionable != want {
+			t.Errorf("%s: %+v %v", body, a, err)
+		}
+	}
+}
+
 func TestCalendarV3DetectsEarlyClose(t *testing.T) {
 	c, fake := newTestClient(t, func(w http.ResponseWriter, r *http.Request) { w.Write(fixture(t, "calendar_v3.json")) })
 	got, err := c.Calendar(context.Background(), time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC), time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC))

@@ -23,6 +23,7 @@ type fakeProvider struct {
 	calendarHits int
 	failAsset    bool
 	refuseSIP    bool
+	wholeOnly    bool
 }
 
 func (f *fakeProvider) Name() string { return "fake" }
@@ -54,7 +55,7 @@ func (f *fakeProvider) Asset(_ context.Context, s string) (market.Asset, error) 
 	if f.failAsset {
 		return market.Asset{}, errors.New("not found")
 	}
-	return market.Asset{Symbol: s, Name: s + " Inc", Exchange: "NASDAQ", Class: "us_equity", Status: "active", Tradable: true}, nil
+	return market.Asset{Symbol: s, Name: s + " Inc", Exchange: "NASDAQ", Class: "us_equity", Status: "active", Tradable: true, NotFractionable: f.wholeOnly}, nil
 }
 func (f *fakeProvider) Calendar(context.Context, time.Time, time.Time) ([]market.Session, error) {
 	f.calendarHits++
@@ -161,6 +162,19 @@ func TestRefreshQuotesValidates(t *testing.T) {
 	}
 	if !got["AAPL"].Usable || got["MSFT"].Usable {
 		t.Errorf("%+v", got)
+	}
+}
+
+func TestSyncSymbolsNotesWholeSharesOnly(t *testing.T) {
+	now := time.Now()
+	p := &fakeProvider{}
+	svc := newService(t, p, &now)
+	for _, want := range []bool{false, true, false} {
+		p.wholeOnly = want
+		svc.SyncSymbols(context.Background(), []string{"KORU"})
+		if got := svc.WholeSharesOnly("KORU"); got != want {
+			t.Errorf("got %v, want %v", got, want)
+		}
 	}
 }
 

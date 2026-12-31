@@ -330,6 +330,8 @@ func (c *Client) Asset(ctx context.Context, symbol string) (market.Asset, error)
 		Name     string `json:"name"`
 		Status   string `json:"status"`
 		Tradable bool   `json:"tradable"`
+		// A pointer: a missing field must not read as "whole shares only".
+		Fractionable *bool `json:"fractionable"`
 	}
 	if err := c.get(ctx, c.cfg.TradingURL, "/v2/assets/"+url.PathEscape(symbol), nil, &a); err != nil {
 		return market.Asset{}, err
@@ -337,6 +339,7 @@ func (c *Client) Asset(ctx context.Context, symbol string) (market.Asset, error)
 	return market.Asset{
 		Symbol: a.Symbol, Name: a.Name, Exchange: a.Exchange, Class: a.Class,
 		Status: a.Status, Tradable: a.Tradable, ProviderID: a.ID,
+		NotFractionable: a.Fractionable != nil && !*a.Fractionable,
 	}, nil
 }
 

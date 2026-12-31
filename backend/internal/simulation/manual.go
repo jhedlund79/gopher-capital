@@ -61,7 +61,7 @@ func (e *Engine) ManualBuy(ctx context.Context, id, symbol string, amount money.
 	if usable {
 		req.EstPrice = e.b.EstimateBuy(q)
 	}
-	d := e.cfg.Limits.CheckManual(st, req)
+	d := e.limitsFor(symbol).CheckManual(st, req)
 	if d.Allowed {
 		e.guard(ctx, &d, GuardRequest{AccountID: e.acct, Symbol: symbol, Qty: d.Qty, EstPrice: d.EstPrice,
 			EstCost: d.EstCost, Quote: q, QuoteOK: usable, Now: st.Now, OpenBuys: openBuys, Manual: true})

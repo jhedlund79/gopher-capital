@@ -60,6 +60,9 @@ type Config struct {
 	// RealMoney is set only for the live broker. It refuses every entry of a
 	// retired strategy (D-079); exits and purchases by hand go on.
 	RealMoney bool
+	// WholeSharesOnly, if set, names stocks the broker refuses in fractions;
+	// their entries are sized in whole shares.
+	WholeSharesOnly func(symbol string) bool
 }
 
 // ExecBroker is what the engine needs from an execution broker: the
@@ -599,6 +602,15 @@ func (e *Engine) positionStrategy(ctx context.Context, p broker.Position) string
 	return ""
 }
 
+// limitsFor is the risk limits for an entry in symbol.
+func (e *Engine) limitsFor(symbol string) risk.Limits {
+	l := e.cfg.Limits
+	if e.cfg.WholeSharesOnly != nil && e.cfg.WholeSharesOnly(symbol) {
+		l.FractionalShares = false
+	}
+	return l
+}
+
 func (e *Engine) enter(ctx context.Context, sig strategy.Signal, aiAllowed bool, aiReason string) SignalOutcome {
 	if e.cfg.RealMoney {
 		for _, id := range []string{sig.StrategyID, strategy.IDFromSignalUID(sig.UID)} {
@@ -623,7 +635,7 @@ func (e *Engine) enter(ctx context.Context, sig strategy.Signal, aiAllowed bool,
 		req.Gates = e.cfg.EntryFilter(ctx, sig.Symbol, st.Now)
 	}
 	req.Gates = append(req.Gates, e.protectionGates(ctx, sig.Symbol, st.Now)...)
-	d := e.cfg.Limits.CheckEntry(st, req)
+	d := e.limitsFor(sig.Symbol).CheckEntry(st, req)
 	if !d.Allowed {
 		e.event(ctx, "entry_rejected", sig.Symbol, sig.UID, true, d.Reason, map[string]any{"checks": d.Checks})
 		return SignalOutcome{Status: "rejected_risk", Reason: d.Reason, Decision: &d}

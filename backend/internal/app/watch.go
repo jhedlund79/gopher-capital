@@ -72,14 +72,15 @@ func (a *App) watchLoop(ctx context.Context) {
 
 		now := time.Now()
 		open := false
+		var sess market.Session
 		cal, calErr := a.market.CachedCalendar(ctx)
 		if calErr == nil {
-			_, open = cal.SessionAt(now)
+			sess, open = cal.SessionAt(now)
 		}
 		// Stale data while the market is open and polling is on.
 		if open && a.poller != nil {
 			if r := a.poller.Last(); r != nil {
-				if age := now.Sub(r.FinishedAt); age > 3*time.Duration(a.cfg.MarketSyncInterval)*time.Second+time.Minute {
+				if age := syncAge(r.FinishedAt, now, sess); age > a.staleAfter() {
 					a.alerts.Send(ctx, "data_stale", "Market data is stale",
 						fmt.Sprintf("Last sync %s ago. Entries are blocked until fresh quotes arrive.", age.Round(time.Minute)))
 				} else if !r.OK {
@@ -133,6 +134,22 @@ func (a *App) watchLoop(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// syncAge is how long market data has been overdue while the session is open.
+// The poller rests while the market is closed, so time before the open does
+// not count: otherwise the first check of every day finds old data.
+func syncAge(finishedAt, now time.Time, s market.Session) time.Duration {
+	if finishedAt.Before(s.Open) {
+		return now.Sub(s.Open)
+	}
+	return now.Sub(finishedAt)
+}
+
+// staleAfter is the syncAge at which market data counts as stale: three
+// missed syncs and a minute.
+func (a *App) staleAfter() time.Duration {
+	return 3*time.Duration(a.cfg.MarketSyncInterval)*time.Second + time.Minute
 }
 
 // Backup copies the database into BACKUP_DIR now.

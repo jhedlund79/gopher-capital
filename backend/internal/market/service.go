@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 	_ "time/tzdata" // exchange time zone must be available on every platform
 )
@@ -55,6 +56,9 @@ type Service struct {
 	p   Provider
 	s   Store
 	cfg ServiceConfig
+
+	mu          sync.RWMutex
+	wholeShares map[string]bool // stocks the broker does not sell in fractions
 }
 
 // NewService builds a Service.
@@ -164,6 +168,7 @@ func (s *Service) SyncSymbols(ctx context.Context, symbols []string) []SymbolRes
 		r := SymbolResult{Symbol: sym}
 		a, err := s.p.Asset(ctx, sym)
 		if err == nil {
+			s.noteFractions(sym, a)
 			err = s.s.UpsertAsset(ctx, a)
 		}
 		if err != nil {
@@ -177,6 +182,27 @@ func (s *Service) SyncSymbols(ctx context.Context, symbols []string) []SymbolRes
 		out = append(out, r)
 	}
 	return out
+}
+
+func (s *Service) noteFractions(symbol string, a Asset) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !a.NotFractionable {
+		delete(s.wholeShares, symbol)
+		return
+	}
+	if s.wholeShares == nil {
+		s.wholeShares = map[string]bool{}
+	}
+	s.wholeShares[symbol] = true
+}
+
+// WholeSharesOnly reports whether the broker refuses fractions of symbol, as
+// of the last SyncSymbols. An unknown symbol counts as fractionable.
+func (s *Service) WholeSharesOnly(symbol string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.wholeShares[symbol]
 }
 
 // SyncBars fetches bars newer than what is stored (or the last lookback

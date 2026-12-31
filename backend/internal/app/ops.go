@@ -109,8 +109,8 @@ func (a *App) health(ctx context.Context) heartbeat.Health {
 	if a.poller != nil {
 		if cal, err := a.market.CachedCalendar(cctx); err == nil {
 			now := time.Now()
-			if _, open := cal.SessionAt(now); open {
-				if r := a.poller.Last(); r != nil && now.Sub(r.FinishedAt) > 3*time.Duration(a.cfg.MarketSyncInterval)*time.Second+time.Minute {
+			if sess, open := cal.SessionAt(now); open {
+				if r := a.poller.Last(); r != nil && syncAge(r.FinishedAt, now, sess) > a.staleAfter() {
 					problems = append(problems, "market data stale")
 				}
 			}
